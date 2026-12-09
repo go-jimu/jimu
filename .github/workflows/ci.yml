@@ -1,6 +1,8 @@
 name: CI
-# A merged pull request is tested and released once, by the push to master it
-# creates. Pull request runs test the change only.
+# A pull request is tested; the push to master its merge creates releases it
+# without testing it again. On that push unittest and e2e run only when their
+# cache key changed (go.sum or the skeleton), to save the cache the next pull
+# requests restore: a pull request's own cache is invisible to the others.
 on:
   push:
     branches:
@@ -33,13 +35,16 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       # The contract/breaking tests run buf.
-      - uses: bufbuild/buf-action@v1
+      - if: ${{ github.event_name == 'pull_request' || steps.go.outputs.cache-hit != 'true' }}
+        uses: bufbuild/buf-action@v1
         with:
           version: ${{ env.BUF_VERSION }}
           setup_only: true
       - name: Test
+        if: ${{ github.event_name == 'pull_request' || steps.go.outputs.cache-hit != 'true' }}
         run: make test
       - name: Vet
+        if: ${{ github.event_name == 'pull_request' || steps.go.outputs.cache-hit != 'true' }}
         run: make vet
       - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
@@ -49,6 +54,7 @@ jobs:
             ~/.cache/go-build
           key: ${{ steps.go.outputs.cache-key }}
   lint:
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,11 +81,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       # jimu add runs buf.
-      - uses: bufbuild/buf-action@v1
+      - if: ${{ github.event_name == 'pull_request' || steps.go.outputs.cache-hit != 'true' }}
+        uses: bufbuild/buf-action@v1
         with:
           version: ${{ env.BUF_VERSION }}
           setup_only: true
       - name: End to end
+        if: ${{ github.event_name == 'pull_request' || steps.go.outputs.cache-hit != 'true' }}
         run: make e2e
       - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
@@ -91,6 +99,7 @@ jobs:
   # The skeleton with every capability is the template's infrastructure at
   # the commit the Makefile pins (TEMPLATE_REF).
   follow:
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -102,7 +111,7 @@ jobs:
   # Branch protection requires this job alone, so adding or renaming a job
   # never leaves a pull request waiting on a check that no longer runs.
   ci-ok:
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [unittest, lint, e2e, follow]
     runs-on: ubuntu-latest
     steps:
@@ -113,7 +122,6 @@ jobs:
   # merge commit message, so major/ and breaking/ bump the major version,
   # release/ the minor version, and any other branch the patch version.
   auto_release:
-    needs: [unittest, lint, e2e, follow]
     runs-on: ubuntu-latest
     permissions:
       contents: write
