@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-jimu/jimu/internal/usage"
 	"golang.org/x/tools/go/ast/astutil"
 )
 
@@ -52,7 +53,7 @@ func findEntry(dir, entryDir, module string) (entry, error) {
 		}
 	}
 	if found == nil {
-		return entry{}, usage(fmt.Errorf("no file in %s imports %s and lists pkg.Lifecycle; the entry lists every Fx module before pkg.Lifecycle, so restore that list or pass another entry with --cmd", entryDir, pkgPath))
+		return entry{}, usage.Wrap(fmt.Errorf("no file in %s imports %s and lists pkg.Lifecycle; the entry lists every Fx module before pkg.Lifecycle, so restore that list or pass another entry with --cmd", entryDir, pkgPath))
 	}
 	found.taken = taken
 	return *found, nil
@@ -125,7 +126,7 @@ func (e entry) insertModule(contextPath, name string) ([]byte, error) {
 		return nil, err
 	}
 	if importName(file, contextPath) != "" {
-		return nil, usage(fmt.Errorf("%s already imports %s; the context is wired, so add a context under another name", e.path, contextPath))
+		return nil, usage.Wrap(fmt.Errorf("%s already imports %s; the context is wired, so add a context under another name", e.path, contextPath))
 	}
 	alias, named := name, ""
 	if e.taken[name] {

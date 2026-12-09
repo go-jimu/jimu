@@ -31,6 +31,14 @@ const (
 	LayerUnknown        Layer = "unknown"
 )
 
+// BusinessDir is the module-relative directory that holds the bounded contexts.
+const BusinessDir = "internal/business"
+
+// ContextDir returns the module-relative directory of the bounded context name.
+func ContextDir(name string) string {
+	return BusinessDir + "/" + name
+}
+
 // Role locates a package in the service layout.
 type Role struct {
 	Area    Area
@@ -62,8 +70,8 @@ func Classify(module, importPath string) Role {
 		return Role{Area: AreaGen, Sub: rest}
 	case rel == "internal/pkg" || strings.HasPrefix(rel, "internal/pkg/"):
 		return Role{Area: AreaPkg, Sub: strings.TrimPrefix(strings.TrimPrefix(rel, "internal/pkg"), "/")}
-	case rel == "internal/business" || strings.HasPrefix(rel, "internal/business/"):
-		return classifyBusiness(strings.TrimPrefix(strings.TrimPrefix(rel, "internal/business"), "/"))
+	case rel == BusinessDir || strings.HasPrefix(rel, BusinessDir+"/"):
+		return classifyBusiness(strings.TrimPrefix(strings.TrimPrefix(rel, BusinessDir), "/"))
 	}
 	return Role{Area: AreaOther, Sub: rel}
 }

@@ -23,7 +23,6 @@ var useCtxAndLoggingError = Rule{
 	ID:          "log/use-ctx-and-logging-error",
 	Checks:      "services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechSymbol,
 	Cost:        CostTypes,
 	Scope:       ScopePackage,

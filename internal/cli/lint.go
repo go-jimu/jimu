@@ -29,14 +29,17 @@ func runLint(env Env, args []string) int {
 	asJSON := flags.Bool("json", false, "print the result as one JSON object")
 	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
 	fix := flags.Bool("fix", false, "apply the fixes rules mark safe, then lint again and report what remains")
-	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
+	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF in a pull request, origin/$GITHUB_REF_NAME on a push, else origin/HEAD, by default")
 	patterns, err := parseInterspersed(flags, args)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
 	}
-	selected, unknown := rules.Select(*selector)
+	selected, unknown, renamed := rules.Select(*selector)
 	if len(unknown) > 0 {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--rules %q matches no rule; go tool jimu explain lists the rule IDs and groups", strings.Join(unknown, ",")))
+	}
+	for _, notice := range renamed {
+		writeNote(env.Stderr, *asJSON, "warning", notice)
 	}
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
@@ -47,12 +50,13 @@ func runLint(env Env, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	changes, err := changedFiles(ctx, dir, *base)
+	explicit := *base != ""
+	if !explicit {
+		*base = toolchain.DefaultBase()
+	}
+	changes, err := changedFiles(ctx, dir, *base, explicit)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
-	}
-	if *base == "" {
-		*base = toolchain.DefaultBase()
 	}
 	cfg := lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Base: *base, Fix: *fix, Version: cacheVersion(env.Jimu.Version)}
 	cfg.CacheDir, err = cacheDir()
@@ -108,11 +112,7 @@ func cacheVersion(version string) string {
 	return "build-" + hex.EncodeToString(sum[:])
 }
 
-func changedFiles(ctx context.Context, dir, base string) (*lint.Changes, error) {
-	explicit := base != ""
-	if !explicit {
-		base = toolchain.DefaultBase()
-	}
+func changedFiles(ctx context.Context, dir, base string, explicit bool) (*lint.Changes, error) {
 	files, err := toolchain.Git{}.ChangedFiles(ctx, dir, base)
 	if err != nil {
 		if explicit || errors.Is(err, context.Canceled) {

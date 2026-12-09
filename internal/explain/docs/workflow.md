@@ -32,8 +32,8 @@ the generators cannot make have a topic; read it before deciding:
   outbox.
 - `go tool jimu explain optimistic-vs-pessimistic-locking`: version columns
   or row locks.
-- `go tool jimu explain port-and-acl`: how a context calls another context
-  or system.
+- `go tool jimu explain ports`: how a context calls another context or
+  system.
 - `go tool jimu explain read-models`: queries and projections.
 - `go tool jimu explain polling-deadlines`: waiting for an outcome another
   system decides.
@@ -59,8 +59,8 @@ teaches the design behind the rule and the question that leads to it.
 `go tool jimu lint --fix ./...` applies the fixes a rule marks safe (such as
 `uuid.Must(uuid.NewV7())` for `uuid.New()`), lints again and reports what
 remains.
-Experimental rules report warnings for one minor version and become errors
-in the next, so fix warnings in the change that introduced them. `--json`
+An `error` fails lint and a `warning` informs; fix both in the change that
+introduced them. `--json`
 prints the same result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
 

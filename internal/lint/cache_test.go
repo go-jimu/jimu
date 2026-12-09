@@ -27,7 +27,6 @@ const (
 var funcNames = rules.Rule{
 	ID:        "fake/func-names",
 	Severity:  rules.SeverityWarning,
-	Stage:     rules.StageStable,
 	Mechanism: rules.MechRegistry,
 	Cost:      rules.CostSyntax,
 	Scope:     rules.ScopeGlobal,

@@ -6,8 +6,7 @@ overwritten, and every rule explains itself.
 
 > Status: `new` creates a service with any of the capabilities
 > (`--with outbox,idempotency,messaging,tasks`) and `add` adds a bounded
-> context; `lint` and `explain` work, with the dependency-boundary rules
-> (`arch/*`, `test/no-prod-import-test-pkgs`) as experimental.
+> context; `lint` and `explain` work.
 > [docs/rules.md](docs/rules.md) shows which rules are implemented.
 
 ## Usage

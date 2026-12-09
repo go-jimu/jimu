@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 var (
@@ -36,16 +38,16 @@ type names struct {
 
 func newNames(name, aggregate string) (names, error) {
 	if !namePattern.MatchString(name) {
-		return names{}, usage(fmt.Errorf("context name %q is not a lowercase word; pass one such as order, matching [a-z][a-z0-9]*, since it names the Go package, the proto package and the table", name))
+		return names{}, usage.Wrap(fmt.Errorf("context name %q is not a lowercase word; pass one such as order, matching [a-z][a-z0-9]*, since it names the Go package, the proto package and the table", name))
 	}
 	if token.IsKeyword(name) || types.Universe.Lookup(name) != nil || name == "main" {
-		return names{}, usage(fmt.Errorf("context name %q is a Go keyword or predeclared name; pass another word, such as %sing or %ss", name, name, name))
+		return names{}, usage.Wrap(fmt.Errorf("context name %q is a Go keyword or predeclared name; pass another word, such as %sing or %ss", name, name, name))
 	}
 	if aggregate == "" {
 		aggregate = strings.ToUpper(name[:1]) + name[1:]
 	}
 	if !aggregatePattern.MatchString(aggregate) {
-		return names{}, usage(fmt.Errorf("aggregate %q is not an exported Go identifier; pass --aggregate in UpperCamelCase, such as Order", aggregate))
+		return names{}, usage.Wrap(fmt.Errorf("aggregate %q is not an exported Go identifier; pass --aggregate in UpperCamelCase, such as Order", aggregate))
 	}
 	n := names{Name: name, Aggregate: aggregate, Plural: plural(aggregate), Snake: snake(aggregate)}
 	n.Words = strings.ReplaceAll(n.Snake, "_", " ")

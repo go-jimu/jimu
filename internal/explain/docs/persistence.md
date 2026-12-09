@@ -41,7 +41,7 @@ head each patch segment like the example above.
 A DO or constant SQL naming another context's table shares one persistence
 model across a boundary. Does this context need its own copy of the facts,
 or the owner's answer? A copy is a projection table fed by the owner's
-events; an answer comes through the owner's contract from an ACL. When this
+events; an answer comes through the owner's contract from a Port adapter. When this
 context alone maps the table, the `-- Owner:` moves to it.
 
 ## schema/naming-and-comments

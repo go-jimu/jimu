@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -28,6 +29,8 @@ type Artifacts struct {
 	BufYAML    string
 	BufVersion string
 	Readme     *Readme
+	// BusinessDirs maps each context to the sorted directories under internal/business/<ctx> holding non-test Go files.
+	BusinessDirs map[string][]string
 }
 
 // GenFile is a Go file under gen/ and whether it carries a generated-code header.
@@ -36,17 +39,19 @@ type GenFile struct {
 	Generated bool
 }
 
-// GoMod is what go.mod requires.
+// GoMod is the module go.mod declares and what it requires.
 type GoMod struct {
+	Module   string
 	Go       string
 	Requires []Requirement
 }
 
-// Requirement is one require line of go.mod.
+// Requirement is one require line of go.mod and the line number it sits on.
 type Requirement struct {
 	Path     string
 	Version  string
 	Indirect bool
+	Line     int
 }
 
 // Readme is the module root's README.md and its headings.
@@ -147,9 +152,25 @@ func (a *Artifacts) readSources(dir string) error {
 				return err
 			}
 			a.Gen = append(a.Gen, GenFile{Path: rel, Generated: generated})
+		case strings.HasPrefix(rel, BusinessDir+"/") && strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go"):
+			a.addBusinessDir(path.Dir(rel))
 		}
 		return nil
 	})
+}
+
+func (a *Artifacts) addBusinessDir(dir string) {
+	ctx, _, _ := strings.Cut(strings.TrimPrefix(dir, BusinessDir+"/"), "/")
+	if dir == BusinessDir {
+		return
+	}
+	if a.BusinessDirs == nil {
+		a.BusinessDirs = map[string][]string{}
+	}
+	dirs := a.BusinessDirs[ctx]
+	if i, found := slices.BinarySearch(dirs, dir); !found {
+		a.BusinessDirs[ctx] = slices.Insert(dirs, i, dir)
+	}
 }
 
 func skipDir(root *os.Root, rel, name string) bool {
@@ -180,38 +201,61 @@ func hasGeneratedHeader(root *os.Root, rel string) (bool, error) {
 }
 
 func (a *Artifacts) readGoMod(root string) error {
+	gomod, err := ReadGoMod(root)
+	a.GoMod = gomod
+	return err
+}
+
+// ReadGoMod reads the go.mod at the module root; a missing file is an fs.ErrNotExist error.
+func ReadGoMod(root string) (GoMod, error) {
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
-		return err
+		return GoMod{}, fmt.Errorf("read go.mod: %w", err)
 	}
 	f, err := modfile.ParseLax("go.mod", data, nil)
 	if err != nil {
-		return fmt.Errorf("read go.mod: %w", err)
+		return GoMod{}, fmt.Errorf("read go.mod: %w", err)
+	}
+	var gomod GoMod
+	if f.Module != nil {
+		gomod.Module = f.Module.Mod.Path
 	}
 	if f.Go != nil {
-		a.GoMod.Go = f.Go.Version
+		gomod.Go = f.Go.Version
 	}
 	for _, r := range f.Require {
-		a.GoMod.Requires = append(a.GoMod.Requires, Requirement{Path: r.Mod.Path, Version: r.Mod.Version, Indirect: r.Indirect})
+		gomod.Requires = append(gomod.Requires, Requirement{Path: r.Mod.Path, Version: r.Mod.Version, Indirect: r.Indirect, Line: r.Syntax.Start.Line})
 	}
-	return nil
+	return gomod, nil
 }
 
 func (a *Artifacts) readBuf(root string) error {
 	if _, err := os.Stat(filepath.Join(root, "buf.yaml")); err == nil {
 		a.BufYAML = "buf.yaml"
 	}
+	version, err := ReadBufVersion(root)
+	a.BufVersion = version
+	return err
+}
+
+// ReadBufVersion returns the BUF_VERSION the module root's Makefile pins, or "" when it pins none.
+func ReadBufVersion(root string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(root, "Makefile"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", fmt.Errorf("read Makefile: %w", err)
 	}
-	if m := bufVersionLine.FindSubmatch(data); m != nil {
-		a.BufVersion = string(m[1])
+	return BufVersionIn(data), nil
+}
+
+// BufVersionIn returns the BUF_VERSION a Makefile assigns with ?=, := or =, or "" when it assigns none.
+func BufVersionIn(makefile []byte) string {
+	if m := bufVersionLine.FindSubmatch(makefile); m != nil {
+		return string(m[1])
 	}
-	return nil
+	return ""
 }
 
 func (a *Artifacts) readReadme(root string) error {

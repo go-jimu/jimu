@@ -38,7 +38,6 @@ func recordingRule(id string, cost rules.Cost, rec *recorder) rules.Rule {
 	return rules.Rule{
 		ID:        id,
 		Severity:  rules.SeverityWarning,
-		Stage:     rules.StageStable,
 		Mechanism: rules.MechCustom,
 		Cost:      cost,
 		Scope:     rules.ScopePackage,

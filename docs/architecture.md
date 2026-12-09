@@ -46,22 +46,27 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; `cli`, `create`, `add`, `contract`, `render`, `plan`,
-`skeleton`, `toolchain`, `lint` (the engine), `rules`, `project` and
-`explain` (with the embedded documents) exist so far, all under
-`internal/`. `contract` loads an external contract for `add --contract`
-with `go list` (`go/packages`).
+All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
+`render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
+`project`, `explain` (with the embedded documents) and `usage`. `contract`
+loads an external contract for `add --contract` with `go list`
+(`go/packages`). `usage` marks the errors every command exits 2 on; every
+package that reports one imports it, so the diagram leaves it out. The
+arrows are the imports.
 
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
     cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
-    create --> render & plan & toolchain
-    addc --> render & plan & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
-    lintc --> project & ruleset["rules"] & toolchain
-    explainc --> docsfs[("docs/ embed")]
+    cli -. "selectors, capability names, default base" .-> ruleset & skel & toolchain
+    create --> render & plan & skel
+    addc --> render & plan & skel & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
+    lintc --> project & ruleset["rules"]
+    ruleset --> project & toolchain & skel
+    explainc --> ruleset & docsfs[("docs/ embed")]
     ruleset -. "every ID has a doc (tested)" .-> docsfs
-    render["render<br/>text/template, gofmt"] --> skel[("skeleton/ embed<br/>base, capabilities, context")]
+    skel[("skeleton/ embed<br/>base, capabilities, context")] --> project
+    render["render<br/>text/template, gofmt"]
     plan["plan<br/>file operations, rollback"]
     project["project<br/>facts read from the repository"]
     toolchain["toolchain<br/>go, git, buf subprocesses"]
@@ -134,7 +139,9 @@ the checks themselves honest.
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
-`make integration` (selected by the `integration` build tag only). `make
+`make integration` (only the `Test` functions declared in files behind
+`//go:build integration`, found with grep and passed to `-run`, so unit
+tests run once, in `make test`). `make
 lint` is `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
 the service. CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
@@ -176,8 +183,14 @@ flowchart LR
 
 Every rule enforces a Domain-Driven Design principle: layer
 responsibility, aggregate and transaction boundaries, bounded-context
-isolation, ports and anti-corruption layers. A rule's scope follows from what
-each layer is for, and its explain doc names the principle.
+isolation, Ports and their adapters. A rule's scope follows from what
+each layer is for, and its explain doc names the principle. Vocabulary
+follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
+Port (named with the `Port` suffix) in `application`, and each is
+implemented by a Port adapter in `infrastructure`. Contracts and clients are
+judged by layer, never by file name: other contexts' contracts and external
+clients belong anywhere in infrastructure and never in domain or
+application; transport serves only its own context's contracts.
 
 Most candidate rules share a handful of shapes, so each shape is one
 mechanism and a new rule is usually a table row plus test data.
@@ -192,18 +205,18 @@ mechanism and a new rule is usually a table row plus test data.
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
-Every rule carries metadata: ID (`group/name`), severity, stage, cost
-(`syntax`, `types`, `ssa`, `artifacts`, `network`), the capabilities or known
-symbols it needs, scope (`package` or `global`), whether it has a safe fix,
-its doc and its test data.
+Every rule carries metadata: ID (`group/name`) and deprecated aliases,
+severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
+capabilities or known symbols it needs, scope (`package` or `global`),
+whether it has a safe fix, its doc and its test data.
 
-```mermaid
-flowchart LR
-    e["experimental<br/>warning"] -- "next minor" --> s["stable<br/>error"] --> d["deprecated<br/>alias + notice"]
-```
-
-- A new rule warns for one minor version before it fails builds; IDs are a
-  public contract and are never renamed or removed.
+- Severity is fixed per rule and is the only dimension: `error` fails lint,
+  `warning` informs. A rule ships once its false positives are fixed; a
+  service adopting a new or tightened rule (at least a minor version)
+  records its existing findings as exemptions with a reason and `until`.
+- IDs are a public contract and are never removed. A renamed rule keeps its
+  old ID as an alias: `--rules`, `explain` and `jimu.lint.json` accept it
+  and print a notice naming the current ID.
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
   roles, SSA and transaction regions are computed once per package and
@@ -249,7 +262,9 @@ too easily and a reviewer sees too rarely.
   `count` fail, so new violations in the same scope are not absorbed.
 - A full run prints how many exemptions applied and fails on an entry that no
   longer matches anything.
-- After `until`, a PR touching the scope fails; other PRs warn.
+- After `until`, a PR touching the scope fails; other PRs warn. With
+  `CI=true` and no merge-base to list the changed files, an expired entry
+  is an environment error (exit 2) instead.
 - `contract/*` rules cannot be exempted: a PR merged on an exemption leaves an
   entry that matches nothing and blocks every later PR. Breaking a contract
   means a new package version (`v2`).
@@ -280,7 +295,8 @@ flowchart LR
 - stderr: diagnostics about the run, such as load errors and unknown build
   tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
-  environment error (unknown command, missing or old `buf`).
+  environment error (unknown command, missing or old `buf`, contracts
+  that do not compile, no merge-base under `CI=true`).
 - No prompts; existing files are never overwritten.
 - jimu writes no agent instruction file (`AGENTS.md`, `CLAUDE.md`); a
   service owns its own. The workflow (scaffold with `new`/`add`, `make
@@ -309,15 +325,15 @@ behaviour and makes it more available.
   imports net/http (net/http). The domain model describes how a capability
   is reached instead of what the business needs, so a port is missing:
   domain expresses business capabilities and rules in its own language.
-  Name the capability as a domain port in business terms (such as
-  PaymentStatus), implement it in an infrastructure ACL or repository, and
-  inject it. See go tool jimu explain arch/domain-denylist.`
+  Name the capability as a Domain-owned Port in business terms (such as
+  PaymentStatus), implement it with a Port adapter or repository in
+  infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`
 - `explain` teaches design through a handful of principle documents, one
   per DDD principle (layers and dependency direction, aggregates,
   transactions and consistency, events and async reliability, contracts and
   context boundaries, persistence and schema, runtime), plus `workflow`.
   Judgment topics are sections of the principle they belong to, and their
-  names (`aggregate-boundaries`, `port-and-acl`, ...) print that section.
+  names (`aggregate-boundaries`, `ports`, ...) print that section.
   Each rule is a short section of one document: the misfit signal, the
   design question it raises, and the go-jimu shape that answers it.
   `explain <rule>` prints the rule's metadata, the document's opening and

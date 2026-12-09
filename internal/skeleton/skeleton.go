@@ -1,6 +1,13 @@
 package skeleton
 
-import "embed"
+import (
+	"embed"
+	"errors"
+	"fmt"
+	"path"
+
+	"github.com/go-jimu/jimu/internal/project"
+)
 
 // Base is the layer every service starts from.
 const Base = "base"
@@ -20,3 +27,18 @@ const Table = "context/table.sql.tmpl"
 //
 //go:embed all:base all:outbox all:idempotency all:messaging all:tasks all:context all:context-local all:context-external all:buf
 var FS embed.FS
+
+// BufVersion returns pinned, or the BUF_VERSION the skeleton's Makefile pins when the service pins none.
+func BufVersion(pinned string) (string, error) {
+	if pinned != "" {
+		return pinned, nil
+	}
+	data, err := FS.ReadFile(path.Join(Base, "files", "Makefile.tmpl"))
+	if err != nil {
+		return "", fmt.Errorf("read the skeleton Makefile: %w", err)
+	}
+	if version := project.BufVersionIn(data); version != "" {
+		return version, nil
+	}
+	return "", errors.New("the skeleton Makefile pins no BUF_VERSION; add BUF_VERSION ?= <version> to internal/skeleton/base/files/Makefile.tmpl")
+}

@@ -10,5 +10,5 @@ import (
 	_ "github.com/go-jimu/components/transaction"          // allowed
 	_ "github.com/go-jimu/contrib/transaction/xorm"        // want "the contract between them is missing"
 	_ "github.com/hibiken/asynq"                           // want "let internal/pkg or infrastructure supply the adapter"
-	_ "net/http"                                           // want "infrastructure ACL \\(<other>_acl.go\\) that makes the HTTP call"
+	_ "net/http"                                           // want "Port adapter in infrastructure that makes the HTTP call"
 )

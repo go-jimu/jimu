@@ -20,8 +20,8 @@ import (
 
 var legacyFunc = rules.Rule{
 	ID:        "fake/legacy-func",
+	Aliases:   []string{"fake/old-func"},
 	Severity:  rules.SeverityError,
-	Stage:     rules.StageStable,
 	Mechanism: rules.MechCustom,
 	Cost:      rules.CostSyntax,
 	Scope:     rules.ScopePackage,
@@ -42,7 +42,6 @@ var legacyFunc = rules.Rule{
 var packageCount = rules.Rule{
 	ID:        "fake/package-count",
 	Severity:  rules.SeverityWarning,
-	Stage:     rules.StageStable,
 	Mechanism: rules.MechRegistry,
 	Cost:      rules.CostSyntax,
 	Scope:     rules.ScopeGlobal,
@@ -119,12 +118,28 @@ func TestFullRunReportsEveryRuleIncludingGlobalOnes(t *testing.T) {
 	}
 }
 
-func TestExperimentalRulesWarn(t *testing.T) {
+func TestRulesReportTheSeverityTheyDeclare(t *testing.T) {
 	res := run(t, []string{"./..."}, "", nil)
 	for _, d := range res.Diagnostics {
-		if strings.HasPrefix(d.Rule, "arch/") && d.Severity != rules.SeverityWarning {
-			t.Errorf("%s is experimental and reports %s, want warning", d.Rule, d.Severity)
+		want := rules.SeverityError
+		if d.Rule == "fake/package-count" {
+			want = rules.SeverityWarning
 		}
+		if d.Severity != want {
+			t.Errorf("%s reports %s, want %s", d.Rule, d.Severity, want)
+		}
+	}
+}
+
+func TestExemptionsAcceptADeprecatedRuleIDWithANotice(t *testing.T) {
+	res := run(t, []string{"./..."}, "alias.json", nil)
+	if slices.Contains(keys(res), "fake/legacy-func internal/business/order/domain/order.go") || res.Applied != 1 {
+		t.Errorf("diagnostics %q, applied %d: want the entry naming fake/old-func to absorb fake/legacy-func", keys(res), res.Applied)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool {
+		return strings.Contains(w, "fake/old-func") && strings.Contains(w, "fake/legacy-func")
+	}) {
+		t.Errorf("warnings = %q, want a notice pointing fake/old-func to fake/legacy-func", res.Warnings)
 	}
 }
 
@@ -166,6 +181,7 @@ func TestExemptionsAbsorbDiagnosticsInScope(t *testing.T) {
 }
 
 func TestExemptionProblems(t *testing.T) {
+	t.Setenv("CI", "")
 	tests := []struct {
 		name     string
 		file     string
@@ -197,11 +213,23 @@ func TestExemptionProblems(t *testing.T) {
 	}
 }
 
+func TestAnExpiredExemptionWithUnknownChangesIsAnEnvironmentErrorInCI(t *testing.T) {
+	t.Setenv("CI", "true")
+	dir, _ := filepath.Abs("testdata/svc")
+	file, _ := filepath.Abs("testdata/exemptions/expired.json")
+	_, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: rules.InGroup("arch"), ExemptionFile: file, Base: "origin/main"})
+	if err == nil || !strings.Contains(err.Error(), "expired on 2020-01-31") || !strings.Contains(err.Error(), "fetch-depth: 0") {
+		t.Fatalf("Run error = %v, want an environment error naming the expired entry and fetch-depth: 0", err)
+	}
+	if res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: rules.InGroup("arch"), ExemptionFile: file, Changes: &lint.Changes{}}); err != nil || len(res.Problems) != 1 {
+		t.Errorf("Run with known changes = %v, %v; want the expired entry reported as a warning", res, err)
+	}
+}
+
 func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testing.T) {
 	heuristic := rules.Rule{
 		ID:        "fake/heuristic",
 		Severity:  rules.SeverityError,
-		Stage:     rules.StageStable,
 		Mechanism: rules.MechArtifact,
 		Cost:      rules.CostArtifacts,
 		Scope:     rules.ScopeGlobal,
@@ -245,7 +273,6 @@ func TestContractRulesRejectExemptions(t *testing.T) {
 var legacyRegistry = rules.Rule{
 	ID:        "fake/legacy-registry",
 	Severity:  rules.SeverityWarning,
-	Stage:     rules.StageStable,
 	Mechanism: rules.MechRegistry,
 	Cost:      rules.CostSyntax,
 	Scope:     rules.ScopeGlobal,
@@ -304,7 +331,6 @@ func TestGlobalRuleWithAnAnalyzerReadsItsResultsAsFacts(t *testing.T) {
 var legacyRename = rules.Rule{
 	ID:        "fake/legacy-rename",
 	Severity:  rules.SeverityError,
-	Stage:     rules.StageStable,
 	Mechanism: rules.MechCustom,
 	Cost:      rules.CostSyntax,
 	Scope:     rules.ScopePackage,

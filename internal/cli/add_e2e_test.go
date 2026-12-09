@@ -72,6 +72,7 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	}
 	sh("git", "rm", "-q", "cmd/server/broken.go")
 	commit("fix the entry")
+	sh("git", "update-ref", "refs/remotes/origin/main", "HEAD")
 
 	jimu(cli.ExitOK, "add", "order")
 	commit("add order")
@@ -89,7 +90,7 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	} {
 		cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off")
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GITHUB_BASE_REF=main")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", command, err, output)

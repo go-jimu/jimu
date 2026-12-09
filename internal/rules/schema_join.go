@@ -12,7 +12,6 @@ var tableOwnerExclusive = Rule{
 	ID:        "schema/table-owner-exclusive",
 	Checks:    "`TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic)",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},
@@ -24,7 +23,6 @@ var doDDLAndCapabilitySync = Rule{
 	ID:          "schema/do-ddl-and-capability-sync",
 	Checks:      "DO columns match the owning table; each enabled store capability has its tables",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechArtifact,
 	Cost:        CostArtifacts,
 	When:        []project.Capability{project.CapSchema},
@@ -109,7 +107,7 @@ func ownedGuide(ctx, table, owner string) Guidance {
 	return Guidance{
 		Design:    "This context maps another context's table, so the two share a persistence model across their boundary",
 		Principle: "a context reads and writes the tables it owns and reaches other data through the owner's published contract",
-		Change:    fmt.Sprintf("Read %s through %s's contract or an ACL in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
+		Change:    fmt.Sprintf("Read %s through %s's contract or a Port adapter in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
 	}
 }
 

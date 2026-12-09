@@ -3,7 +3,6 @@ package add
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -13,8 +12,10 @@ import (
 
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/render"
 	"github.com/go-jimu/jimu/internal/skeleton"
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 // Data is what the context layers' templates see.
@@ -49,7 +50,7 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 		return Context{}, err
 	}
 	if svc.connect == "" {
-		return Context{}, usage(fmt.Errorf("go.mod requires no %s module; the context serves ConnectRPC, so require it first with go get %s/v2", connectModule, connectModule))
+		return Context{}, usage.Wrap(fmt.Errorf("go.mod requires no %s module; the context serves ConnectRPC, so require it first with go get %s/v2", connectModule, connectModule))
 	}
 	if err := checkClean(ctx, req.Dir, tools.Git, []string{ent.path, schemaPath, "go.mod", "go.sum"}); err != nil {
 		return Context{}, err
@@ -58,6 +59,9 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 	layers := []string{skeleton.Context}
 	if local {
 		if err := checkBuf(ctx, req.Dir, tools.Buf); err != nil {
+			return Context{}, err
+		}
+		if err := checkBufGen(req.Dir, n.Name); err != nil {
 			return Context{}, err
 		}
 		data.Message = contract.Import{Alias: n.Name + "v1", Path: svc.module + "/gen/" + n.Name + "/private/v1"}
@@ -73,9 +77,6 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 			Dir: req.Dir, ImportPath: req.Contract, Service: req.Service, Runtime: svc.connect,
 			Reserved: []string{"application", "query", "infrastructure", "fx", "sharedconnectrpc", n.Name + "connectrpc"},
 		})
-		if errors.Is(err, contract.ErrUsage) {
-			return Context{}, usage(err)
-		}
 		if err != nil {
 			return Context{}, err
 		}
@@ -107,13 +108,13 @@ func locate(req Request, module string) (entry, string, error) {
 }
 
 func checkFree(dir, name string, local bool) error {
-	taken := []string{"internal/business/" + name}
+	taken := []string{project.ContextDir(name)}
 	if local {
 		taken = append(taken, "proto/"+name, "gen/"+name)
 	}
 	for _, p := range taken {
 		if exists(dir, p) {
-			return usage(fmt.Errorf("%s exists; add writes a new context and never overwrites, so pick another name", p))
+			return usage.Wrap(fmt.Errorf("%s exists; add writes a new context and never overwrites, so pick another name", p))
 		}
 	}
 	return nil
@@ -138,11 +139,11 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 	c := Context{Dir: req.Dir, Name: data.Name, Plan: plan.Plan{Preserve: []string{"go.mod", "go.sum"}}}
 	for _, f := range files {
 		if exists(req.Dir, f.Path) {
-			return Context{}, usage(fmt.Errorf("%s exists; add never overwrites, so move it away or pick another name", f.Path))
+			return Context{}, usage.Wrap(fmt.Errorf("%s exists; add never overwrites, so move it away or pick another name", f.Path))
 		}
 		c.Plan.Files = append(c.Plan.Files, plan.File{Path: f.Path, Data: f.Data})
 	}
-	contextPath := svc.module + "/internal/business/" + data.Name
+	contextPath := svc.module + "/" + project.ContextDir(data.Name)
 	mainSrc, err := ent.insertModule(contextPath, data.Name)
 	if err != nil {
 		return Context{}, err
@@ -157,7 +158,7 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 		c.Plan.Dirs = []string{"gen/" + data.Name}
 	}
 	c.Get = gets(svc)
-	c.Build = []string{"./" + path.Dir(ent.path), "./internal/business/" + data.Name + "/..."}
+	c.Build = []string{"./" + path.Dir(ent.path), "./" + project.ContextDir(data.Name) + "/..."}
 	c.Fill = fill(data, schemaPath, local)
 	return c, nil
 }
@@ -169,7 +170,7 @@ func appendTable(dir, schemaPath string, data Data) ([]byte, error) {
 	}
 	table := regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?`?" + regexp.QuoteMeta(data.Name) + "`?\\s*\\(")
 	if table.Match(src) {
-		return nil, usage(fmt.Errorf("%s already creates the table %s, which the context would own; pick another name", schemaPath, data.Name))
+		return nil, usage.Wrap(fmt.Errorf("%s already creates the table %s, which the context would own; pick another name", schemaPath, data.Name))
 	}
 	text, err := render.Text(skeleton.FS, skeleton.Table, data)
 	if err != nil {
@@ -190,14 +191,14 @@ func gets(svc service) []string {
 		case !ok:
 			queries = append(queries, r.path+"@"+r.version)
 		case current.Indirect:
-			queries = append(queries, r.path+"@"+current.Mod.Version)
+			queries = append(queries, r.path+"@"+current.Version)
 		}
 	}
 	return queries
 }
 
 func fill(data Data, schemaPath string, local bool) []string {
-	base := "internal/business/" + data.Name
+	base := project.ContextDir(data.Name)
 	places := []string{
 		base + "/domain/" + data.Name + ".go: the " + data.Aggregate + "'s fields, invariants and behavior, each change recording a Domain Event",
 		schemaPath + ": the `" + data.Name + "` table's columns, matching " + base + "/infrastructure/do.go",

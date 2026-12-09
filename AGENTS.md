@@ -16,14 +16,18 @@ in go-jimu/jimu#1.
   0, 1 and 2 as documented in `internal/cli`; no prompts; never overwrite.
 - **Rules come from DDD**: every rule and `explain` document enforces a
   Domain-Driven Design principle (layer responsibility, aggregate and
-  transaction boundaries, context isolation, ports and anti-corruption
-  layers). Name that principle in the rule's explain doc, and scope the rule
-  by what each layer is for: infrastructure implements ports and ACLs, so it
-  may use any client (HTTP, gRPC, connect).
+  transaction boundaries, context isolation, Ports and their adapters).
+  Name that principle in the rule's explain doc, and scope the rule by what
+  each layer is for: infrastructure adapts Domain-owned and Application
+  Ports, so any infrastructure file may use other contexts' contracts and
+  any client (HTTP, gRPC, connect); domain and application never do, and
+  transport serves only its own context's contracts.
 - **Rules**: implementing, changing or deprecating a rule updates its row in
-  `docs/rules.md` and the `CHANGELOG.md` in the same change. Rule IDs are
-  never renamed or removed. A new rule ships as experimental (warning) and
-  becomes stable (error) in the next minor version.
+  `docs/rules.md` and the `CHANGELOG.md` in the same change. A rule's
+  severity is fixed: `error` fails lint, `warning` informs; there is no
+  stage. A rule ships once its false positives are fixed, and adding or
+  tightening one is at least a minor version. Rule IDs are never removed: a
+  renamed rule keeps its old ID in `Rule.Aliases`.
 - **Docs**: write for agents. Package docs live in `doc.go`; a function doc
   is one sentence; no comments inside function bodies.
 - **Wording**: diagnostics and `explain` documents lead from what was found

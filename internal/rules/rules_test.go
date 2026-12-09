@@ -22,7 +22,11 @@ var (
 func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 	t.Parallel()
 	for _, r := range rules.All() {
-		if r.Analyzer == nil {
+		analyzer := r.Analyzer
+		if analyzer == nil && r.Global != nil && r.Mechanism != rules.MechArtifact {
+			analyzer = r.Global.Facts
+		}
+		if analyzer == nil {
 			continue
 		}
 		t.Run(r.ID, func(t *testing.T) {
@@ -45,7 +49,7 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 			}
 			reported := 0
 			var facts []any
-			for _, res := range run(t, dir, r.Analyzer(p.Model), "./...") {
+			for _, res := range run(t, dir, analyzer(p.Model), "./...") {
 				facts = append(facts, res.Result)
 				for _, d := range res.Diagnostics {
 					reported++
@@ -55,7 +59,7 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 			if r.Global != nil {
 				assertGlobal(t, r, dir, r.Global.Run(p.Model, facts))
 			}
-			if reported == 0 {
+			if reported == 0 && r.Analyzer != nil {
 				t.Errorf("rule %s reported nothing on its fixture", r.ID)
 			}
 		})
@@ -73,7 +77,7 @@ func assertMarkers(t *testing.T, dir string) {
 		if err != nil {
 			return err
 		}
-		want += strings.Count(string(data), "// want ")
+		want += strings.Count(string(data), "// want ") + strings.Count(string(data), "// global `")
 		allowed += strings.Count(string(data), "// allowed")
 		return nil
 	})
@@ -81,7 +85,7 @@ func assertMarkers(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	if want == 0 || allowed == 0 {
-		t.Errorf("fixture %s has %d cases against the rule (// want) and %d for it (// allowed); it needs both", dir, want, allowed)
+		t.Errorf("fixture %s has %d cases against the rule (// want or // global) and %d for it (// allowed); it needs both", dir, want, allowed)
 	}
 }
 

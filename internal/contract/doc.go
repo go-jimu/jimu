@@ -11,5 +11,5 @@
 //
 // What the caller must change before Load can succeed (a module not yet
 // required, several services and no service named, a contract generated for
-// another connect major version) is reported as ErrUsage.
+// another connect major version) is a usage.ErrUsage error.
 package contract

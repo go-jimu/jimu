@@ -38,7 +38,9 @@ func List(ctx context.Context, cfg Config) (*Listing, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.recogniseContracts(pkgs)
+	if err := m.recogniseContracts(pkgs); err != nil {
+		return nil, err
+	}
 	if m.Artifacts, err = readArtifacts(m.Root); err != nil {
 		return nil, fmt.Errorf("read artifacts: %w", err)
 	}

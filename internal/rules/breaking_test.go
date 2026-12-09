@@ -148,7 +148,7 @@ func TestContractBreakingNeedsBuf(t *testing.T) {
 		version string
 		want    string
 	}{
-		{"missing", "", "contract/breaking needs buf v1.0.0 or newer on PATH; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
+		{"missing", "", "contract/breaking: buf v1.0.0 or newer is missing from PATH; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
 		{"old", "0.9.0", "buf 0.9.0 is older than BUF_VERSION v1.0.0; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
 	}
 	for _, tt := range tests {
@@ -165,6 +165,39 @@ func TestContractBreakingNeedsBuf(t *testing.T) {
 			_, err := lintBreaking(t, module)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Run error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestContractBreakingReportsACompileFailureAsAnEnvironmentError(t *testing.T) {
+	requireBuf(t)
+	repo, module := nestedService(t, map[string]string{"proto/order/public/v1/order.proto": publicOrder})
+	writeFiles(t, module, map[string]string{
+		"proto/order/public/v1/order.proto": strings.Replace(publicOrder, "option go_package", "import \"admission/v1/admission.proto\";\n\noption go_package", 1),
+	})
+	gitIn(t, repo, "commit", "-qam", "import a missing file")
+	res, err := lintBreaking(t, module)
+	if err == nil || !strings.Contains(err.Error(), "admission/v1/admission.proto") || !strings.Contains(err.Error(), "file does not exist") {
+		t.Fatalf("Run = %+v, %v; want an error with buf's compile message", res, err)
+	}
+}
+
+func TestContractBreakingWithoutAMergeBaseWarnsLocallyAndFailsInCI(t *testing.T) {
+	r, _ := rules.Lookup("contract/breaking")
+	for _, ci := range []string{"", "true"} {
+		t.Run("CI="+ci, func(t *testing.T) {
+			_, module := nestedService(t, map[string]string{"proto/order/public/v1/order.proto": publicOrder})
+			t.Setenv("CI", ci)
+			res, err := lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Base: "origin/main"})
+			if ci == "true" {
+				if err == nil || !strings.Contains(err.Error(), "fetch-depth: 0") {
+					t.Fatalf("Run = %+v, %v; want an environment error naming fetch-depth: 0", res, err)
+				}
+				return
+			}
+			if err != nil || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "fetch-depth: 0") {
+				t.Fatalf("Run = %+v, %v; want one warning naming fetch-depth: 0", res, err)
 			}
 		})
 	}

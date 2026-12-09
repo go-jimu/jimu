@@ -16,7 +16,6 @@ var uuidV7Only = Rule{
 	ID:          "ddd/uuid-v7-only",
 	Checks:      "new IDs come from `uuid.NewV7()`, written `uuid.Must(uuid.NewV7())`, in place of `uuid.New()` or `NewString()`",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechSymbol,
 	Cost:        CostTypes,
 	Scope:       ScopePackage,
@@ -60,7 +59,6 @@ var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",
 	Checks:    "business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database`",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapTransaction},
@@ -82,7 +80,6 @@ var appTransactorOnly = Rule{
 	ID:        "tx/app-transactor-only",
 	Checks:    "application depends on the `transaction.Transactor` port; the module provides `*transaction.Manager` behind it",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapTransaction},
@@ -102,9 +99,8 @@ var appTransactorOnly = Rule{
 
 var publisherPlacement = Rule{
 	ID:        "message/publisher-placement",
-	Checks:    "business code uses `message.Publisher` in `infrastructure/publication` and `infrastructure/*_acl.go`",
+	Checks:    "business code uses `message.Publisher` in infrastructure: `publication` and Port adapters",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapMessaging},
@@ -113,7 +109,7 @@ var publisherPlacement = Rule{
 		{
 			match: known("message.Publisher"),
 			where: func(s Source) bool {
-				return inArea(project.AreaBusiness)(s) && !inSub(project.LayerInfrastructure, "publication")(s) && !isACL(s)
+				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerInfrastructure)(s)
 			},
 			Guidance: Guidance{
 				Design:    "Business code publishes integration messages itself, so the translation from Domain Events into the published language is missing",
@@ -128,7 +124,6 @@ var noExecInfoInDomain = Rule{
 	ID:        "task/no-exec-info-in-domain",
 	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in `transport/taskhandler` and `internal/pkg`; business decisions take their inputs from the task payload",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapTasks},
@@ -152,7 +147,6 @@ var cqrsQueryReadOnly = Rule{
 	ID:        "ddd/cqrs-query-read-only",
 	Checks:    "`application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
@@ -173,7 +167,6 @@ var transportThinAdapter = Rule{
 	ID:        "ddd/transport-thin-adapter",
 	Checks:    "transport calls application use cases and queries, which own domain Repositories and the Transactor",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
@@ -194,7 +187,6 @@ var noORMAutosync = Rule{
 	ID:          "sql/no-orm-autosync",
 	Checks:      "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechSymbol,
 	Cost:        CostTypes,
 	When:        []project.Capability{project.CapXorm},

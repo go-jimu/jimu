@@ -30,7 +30,7 @@
   base branch) plus the text the patches gained since must build what
   `schema.sql` builds, and `information_schema` must show only the allowed
   physical properties. This ships `schema/mysql-storage-and-collation` and
-  `schema/index-caps` as stable; see `docs/rules.md`. Capabilities with
+  `schema/index-caps`; see `docs/rules.md`. Capabilities with
   tables test them against the contrib store schema.
 - Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
   with `go run`, so it stays out of the service's `go.mod`.
@@ -54,14 +54,14 @@
   `workflow` and one per DDD principle (layers, aggregates, transactions,
   events, contexts, persistence, runtime), under 6,000 words in all; the
   judgment topics (aggregate boundaries, best-effort vs must-run, optimistic
-  vs pessimistic locking, ports and ACLs, read models, polling deadlines,
+  vs pessimistic locking, ports, read models, polling deadlines,
   expand/contract) are sections of them.
 - Added: every diagnostic leads from what was found to the abstraction it
   reveals as missing or misplaced, the DDD principle behind the rule, and
   the design change that resolves it; engineering rules (tooling, security,
   hygiene) state the target instead. Tests check every rule's messages and
   its explain section against this shape.
-- Added (experimental, warns): `arch/context-isolation`,
+- Added: `arch/context-isolation`,
   `arch/layer-direction`, `arch/domain-denylist`,
   `arch/core-no-contrib-or-sdk`, `arch/provider-placement`,
   `arch/contract-visibility`, `arch/entrypoint-and-pkg-isolation`,
@@ -76,6 +76,15 @@
 - Changed: `arch/contract-visibility` accepts an unconventionally named
   external contract in the context module `<ctx>.go` too, which registers
   the handler serving it, as `add --contract` writes.
+- Changed: rules, diagnostics and `explain` use the ddd-expert vocabulary
+  (Domain-owned Port, Application Port with the `Port` suffix, Port adapter
+  in infrastructure) and judge contracts and clients by layer, never by
+  file name: `arch/contract-visibility` accepts other contexts' private,
+  public and integration contracts in any infrastructure file,
+  `arch/provider-placement` accepts connect clients anywhere in
+  infrastructure, and `message/publisher-placement` accepts
+  `message.Publisher` anywhere in infrastructure; no rule asks for
+  `<other>_acl.go`. The `port-and-acl` topic is now `ports`.
 - Added: `go tool jimu add <name>` adds a bounded context: a domain
   Aggregate with a factory, `Validate()`, one Domain Event and a
   Repository; the `Create<Aggregate>` use case saving and dispatching in
@@ -108,16 +117,16 @@
   (with `${VAR:default}` defaults), local `.proto` files, `gen/` headers,
   `go.mod`, `buf.yaml`, `BUF_VERSION` and `README.md` headings. The
   `schema`, `MySQL` and `local contracts` capabilities come from them.
-- Added (experimental, warns): `schema/layout-and-owner`,
+- Added: `schema/layout-and-owner`,
   `schema/table-owner-exclusive`, `schema/naming-and-comments`,
   `schema/prohibited-types-and-ddl`, `schema/columns-by-table-role`,
   `schema/do-ddl-and-capability-sync`, `config/capability-and-topics-sync`,
   `config/timeout-budgets`, `proto/layout-and-no-internal`,
   `proto/public-no-secret-fields` and `hygiene/readme-pointers`, as global
   rules that join artifact facts with facts from Go code (full runs only).
-  Constant-SQL table names in `schema/table-owner-exclusive` stay warnings
-  when the rule becomes stable.
-- Added (experimental, warns): `contract/breaking` runs `buf breaking`
+  Constant-SQL table names in `schema/table-owner-exclusive` are warnings
+  (heuristic) in an error rule.
+- Added: `contract/breaking` runs `buf breaking`
   against the merge-base of `--base` for local public, integration and task
   contracts, with `subdir=` for a module below the git root. A missing or
   older buf than the Makefile's `BUF_VERSION` exits 2 with the install
@@ -139,7 +148,7 @@
 - Added: `jimu lint --fix` applies the fixes of rules marked safe, lints
   again and reports the remaining diagnostics with the number fixed
   (`fixed` in `--json`).
-- Added (experimental, warns): `tx/no-raw-db-in-business`,
+- Added: `tx/no-raw-db-in-business`,
   `tx/app-transactor-only`, `message/publisher-placement`,
   `task/no-exec-info-in-domain`, `ddd/uuid-v7-only` (safe fix to
   `uuid.Must(uuid.NewV7())`), `ddd/cqrs-query-read-only`,
@@ -166,11 +175,11 @@
   and follows them into the package's private functions, methods and
   closures, tracking which ctx carries the transaction; a call moved into a
   helper is still inside the region.
-- Added (experimental, warns), on transaction regions:
+- Added, on transaction regions:
   `tx/no-nested-within`, `tx/single-aggregate-per-within`,
   `tx/no-background-ctx-in-within`, `tx/no-external-io-in-within`,
   `outbox/dispatch-inside-tx` and `outbox/markdone-tail`.
-- Added (experimental, warns), as custom analyzers:
+- Added, as custom analyzers:
   `wiring/context-module-shape`, `wiring/handlers-bound-in-module`,
   `lifecycle/last-in-fx-options`, `ddd/handler-single-delegation`,
   `ddd/aggregate-mutate-via-methods`, `ddd/no-literal-aggregate-new`,
@@ -188,7 +197,15 @@
   reports a wrap of an error the module already wrapped at its origin, and
   accepts the first wrap of a library error a private helper passes through.
   `sql/query-shape` activates with the `schema` capability.
-- Added (experimental, warns): `health/retracted-deps` asks the module
+- Added: `ddd/one-port-per-authority` (warning) groups a context's Ports by
+  owning layer (domain, application) and authority, the contract or client
+  module their infrastructure adapters depend on, and reports each Port of
+  a group with more than one, as when one adapter implements several Ports:
+  Ports follow the collaborator and expose its capabilities as methods.
+  Adapters reaching only `net/http`, persistence and go-jimu components are
+  not judged. The project model records the module of each imported
+  package for it.
+- Added: `health/retracted-deps` asks the module
   proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
   service selects on every full run: a `[critical]` retraction fails every
   run, another retraction fails a change to `go.mod` and warns otherwise,
@@ -210,6 +227,40 @@
   The skeleton CI's verify job checks out the full history, so lint's
   merge-base comparisons (`contract/breaking`, expired exemptions,
   `go.mod` retractions) run in CI.
+- Added: a rule's severity is fixed and is its only dimension: `error`
+  fails lint, `warning` informs, as `docs/rules.md` lists; there is no
+  experimental stage and `docs/rules.md` Status is `implemented` or
+  `planned`. A renamed rule keeps its old ID in `Rule.Aliases`; `--rules`,
+  `explain` and `jimu.lint.json` accept the alias and print a notice naming
+  the current ID.
+- Fixed: `add` reads go.mod and `BUF_VERSION` through the project model,
+  so a Makefile pinning buf with `?=`, `:=` or `=` is honoured by `add` as
+  by `contract/breaking`; both check buf through one toolchain check, and
+  a skeleton Makefile without `BUF_VERSION` is an error instead of a
+  silently skipped check.
+- Fixed: lint stops on files it cannot read where it used to treat them
+  as empty: a Go file whose generated-code header decides contract
+  recognition, and the context directories `wiring/context-module-shape`
+  looks for a root package in, which the project model now records
+  (`Artifacts.BusinessDirs`) for partial runs too.
+- Fixed: `CI=true` no longer passes what lint could not check. Without a
+  merge-base, `contract/breaking` and an expired `jimu.lint.json` entry
+  are environment errors (exit 2) instead of a warning, and contracts that
+  `buf` cannot compile are an environment error carrying buf's message
+  instead of a `contract/breaking` finding. On a push the default `--base`
+  is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
+  `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
+  of `new`, `add`, external contracts and missing tools for exit 2.
+- Fixed: `health/retracted-deps` treats a retraction as critical only when
+  its own rationale starts with `[critical]`, so a rationale that mentions
+  the word, or another retraction of the same version, no longer fails
+  every run.
+- Fixed: the skeleton's `make integration` runs only the tests declared in
+  files behind `//go:build integration`, passed to `go test -run`, instead
+  of every unit test again.
+- Fixed: `add` with a local contract exits 2 before writing when the
+  service's `buf.gen.yaml` sets `clean: true`, since `buf generate --path`
+  would then delete the code generated for every other contract.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

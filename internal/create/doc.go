@@ -2,8 +2,8 @@
 // writes it into a new directory, then runs go mod tidy and go build there.
 //
 // Request.Capabilities names the capability layers to add to the base; Plan
-// resolves them with skeleton.Resolve (an unknown name is ErrUsage) and
-// reports the resolved list in Service.Capabilities.
+// resolves them with skeleton.Resolve (an unknown name is a usage.ErrUsage
+// error) and reports the resolved list in Service.Capabilities.
 //
 // Plan writes nothing, so --dry-run prints exactly the files Write creates.
 // Write removes the directory when tidy or build fails, leaving the file

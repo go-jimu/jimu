@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -45,6 +46,7 @@ type Model struct {
 	contexts     map[string]bool
 	pkgs         map[string]bool
 	names        map[string]string
+	modules      map[string]string
 }
 
 // ErrNoPackages reports patterns that match no package.
@@ -77,7 +79,7 @@ func buildFlags() []string {
 func newModel(pkgs []*packages.Package) (*Model, error) {
 	m := &Model{
 		contracts: map[string]Contract{}, capabilities: map[Capability]bool{}, imported: map[string]bool{},
-		contexts: map[string]bool{}, pkgs: map[string]bool{}, names: map[string]string{},
+		contexts: map[string]bool{}, pkgs: map[string]bool{}, names: map[string]string{}, modules: map[string]string{},
 	}
 	for _, pkg := range pkgs {
 		if pkg.Module != nil && pkg.Module.Main && m.Module == "" {
@@ -85,6 +87,9 @@ func newModel(pkgs []*packages.Package) (*Model, error) {
 		}
 		for _, imp := range pkg.Imports {
 			m.addImport(imp.PkgPath)
+			if imp.Module != nil && !imp.Module.Main {
+				m.modules[imp.PkgPath] = imp.Module.Path
+			}
 		}
 	}
 	if m.Module == "" {
@@ -117,7 +122,7 @@ func (m *Model) addImport(path string) {
 	}
 }
 
-func (m *Model) recogniseContracts(roots []*packages.Package) {
+func (m *Model) recogniseContracts(roots []*packages.Package) error {
 	listed := map[string]*packages.Package{}
 	packages.Visit(roots, nil, func(pkg *packages.Package) {
 		if _, ok := listed[pkg.PkgPath]; !ok || pkg.ForTest == "" {
@@ -130,20 +135,30 @@ func (m *Model) recogniseContracts(roots []*packages.Package) {
 			continue
 		}
 		seen[pkg.PkgPath] = true
-		m.addContract(pkg.PkgPath, pkg.GoFiles)
+		if err := m.addContract(pkg.PkgPath, pkg.GoFiles); err != nil {
+			return err
+		}
 	}
 	for path := range m.imported {
 		if pkg, ok := listed[path]; ok && !seen[path] && !isStandard(path) {
 			m.names[path] = pkg.Name
-			m.addContract(path, pkg.GoFiles)
+			if err := m.addContract(path, pkg.GoFiles); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
-func (m *Model) addContract(path string, files []string) {
-	if c, ok := recogniseContract(files); ok {
+func (m *Model) addContract(path string, files []string) error {
+	c, ok, err := recogniseContract(files)
+	if err != nil {
+		return fmt.Errorf("recognise the contract in %s: %w", path, err)
+	}
+	if ok {
 		m.contracts[path] = c
 	}
+	return nil
 }
 
 func analysisUnits(pkgs []*packages.Package) []*packages.Package {
@@ -183,6 +198,11 @@ func (m *Model) Role(importPath string) Role {
 func (m *Model) Contract(importPath string) (Contract, bool) {
 	c, ok := m.contracts[importPath]
 	return c, ok
+}
+
+// ModuleOf returns the path of the dependency module providing the imported package at importPath, or "" for the standard library and the service's own packages.
+func (m *Model) ModuleOf(importPath string) string {
+	return m.modules[importPath]
 }
 
 // Has reports whether the service uses a capability.

@@ -31,6 +31,9 @@ func (m *Model) Fingerprint() (string, error) {
 	for _, path := range slices.Sorted(maps.Keys(m.names)) {
 		fmt.Fprintf(h, "name %s %s\n", path, m.names[path])
 	}
+	for _, path := range slices.Sorted(maps.Keys(m.modules)) {
+		fmt.Fprintf(h, "dependency %s %s\n", path, m.modules[path])
+	}
 	artifacts, err := json.Marshal(m.Artifacts)
 	if err != nil {
 		return "", fmt.Errorf("fingerprint the artifacts: %w", err)

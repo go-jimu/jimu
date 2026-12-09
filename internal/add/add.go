@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
+	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
-	"golang.org/x/mod/semver"
+	"github.com/go-jimu/jimu/internal/usage"
 )
-
-// ErrUsage marks a request add cannot carry out as given; the error names the change that lets it run.
-var ErrUsage = errors.New("usage error")
 
 // requires are the modules the context imports beyond the base skeleton's go.mod, at the version add pins when the service has none.
 var requires = []struct{ path, version string }{
@@ -123,40 +127,52 @@ func Next() []string {
 func checkClean(ctx context.Context, dir string, git Git, paths []string) error {
 	changed, err := git.Changed(ctx, dir, paths...)
 	if errors.Is(err, toolchain.ErrNotRepository) {
-		return usage(errors.New("the service is not in a git work tree; add edits committed files so git can restore an interrupted run, so run git init and commit the service first"))
+		return usage.Wrap(errors.New("the service is not in a git work tree; add edits committed files so git can restore an interrupted run, so run git init and commit the service first"))
 	}
 	if err != nil {
 		return err
 	}
 	if len(changed) > 0 {
-		return usage(fmt.Errorf("add edits %s, which have uncommitted changes:\n  %s\ncommit or stash them first, so git can restore an interrupted run", strings.Join(paths, ", "), strings.Join(changed, "\n  ")))
+		return usage.Wrap(fmt.Errorf("add edits %s, which have uncommitted changes:\n  %s\ncommit or stash them first, so git can restore an interrupted run", strings.Join(paths, ", "), strings.Join(changed, "\n  ")))
+	}
+	return nil
+}
+
+func checkBufGen(dir, name string) error {
+	data, err := os.ReadFile(filepath.Join(dir, "buf.gen.yaml")) //nolint:gosec // The service's own buf.gen.yaml.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var gen struct {
+		Clean bool `yaml:"clean"`
+	}
+	if err := yaml.Unmarshal(data, &gen); err != nil {
+		return usage.Wrap(fmt.Errorf("buf.gen.yaml: %w", err))
+	}
+	if gen.Clean {
+		return usage.Wrap(fmt.Errorf("buf.gen.yaml sets clean: true, so buf generate --path proto/%s would delete the code generated for every other contract, which add cannot restore; remove clean: true, since add generates one contract at a time and make generate regenerates them all", name))
 	}
 	return nil
 }
 
 func checkBuf(ctx context.Context, dir string, buf Buf) error {
-	want, err := bufVersion(dir)
+	pinned, err := project.ReadBufVersion(dir)
 	if err != nil {
 		return err
 	}
-	install := fmt.Sprintf("make tools (go install github.com/bufbuild/buf/cmd/buf@%s)", want)
-	got, err := buf.Version(ctx, dir)
-	if errors.Is(err, toolchain.ErrMissing) {
-		return usage(fmt.Errorf("a local contract needs buf %s or newer on PATH; install it with %s, or bind an external contract with --contract", want, install))
-	}
+	want, err := skeleton.BufVersion(pinned)
 	if err != nil {
 		return err
 	}
-	if version := "v" + strings.TrimPrefix(got, "v"); !semver.IsValid(version) || semver.Compare(version, want) < 0 {
-		return usage(fmt.Errorf("buf %s is older than BUF_VERSION %s; install %s with %s", got, want, want, install))
+	err = toolchain.RequireBuf(ctx, buf, dir, want)
+	switch {
+	case errors.Is(err, toolchain.ErrMissing):
+		return usage.Wrap(fmt.Errorf("a local contract needs buf: %w; or bind an external contract with --contract", err))
+	case errors.Is(err, toolchain.ErrOutdated):
+		return usage.Wrap(err)
 	}
-	return nil
+	return err
 }
-
-type usageError struct{ err error }
-
-func (e usageError) Error() string        { return e.err.Error() }
-func (e usageError) Unwrap() error        { return e.err }
-func (e usageError) Is(target error) bool { return target == ErrUsage }
-
-func usage(err error) error { return usageError{err} }

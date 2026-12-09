@@ -71,13 +71,17 @@ generate:
 test:
 	go test -race ./...
 
-# integration adds the tests behind the integration build tag; they start
+# integration runs only the tests behind the integration build tag: the Test
+# functions declared in files that start with //go:build integration, so
+# make test covers the rest. Give them names no unit test uses. They start
 # MySQL with testcontainers, so they need Docker. The schema check replays
 # the patches added since the merge-base with SCHEMA_BASE (origin/HEAD by
 # default).
+INTEGRATION_TESTS = $(shell grep -rl --include='*_test.go' '^//go:build integration' . | xargs sed -n 's/^func \(Test[A-Za-z0-9_]*\).*/\1/p' | sort -u | paste -sd'|' -)
+
 .PHONY: integration
 integration:
-	go test -race -tags integration ./...
+	go test -race -tags integration -run '^($(INTEGRATION_TESTS))$$' ./...
 
 .PHONY: vet
 vet:
@@ -2387,12 +2391,7 @@ import (
 // migrations is the directory of the database the schema checks cover.
 const migrations = "../../../../migrations/mysql"
 
-// schema.sql equals the merge-base schema plus the patches added since and keeps
-// the physical conventions; both checks reject a fixture that breaks them.
-//
-// SCHEMA_BASE names the branch the change merges into, origin/HEAD by default;
-// without a merge-base with it, as in a clone without history, the replay
-// check skips.
+// schema.sql equals the schema at the merge-base with SCHEMA_BASE (origin/HEAD by default, skipped without one) plus the patches added since, and keeps the physical conventions that the fixtures break.
 func TestMySQLSchema(t *testing.T) {
 	server := mysqltest.NewServer(t)
 

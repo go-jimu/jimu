@@ -11,9 +11,12 @@ import (
 // Git answers questions about the repository a module lives in.
 type Git struct{}
 
-// DefaultBase returns the git revision a change is compared against: origin/$GITHUB_BASE_REF in a pull request, else origin/HEAD.
+// DefaultBase returns the git revision a change is compared against: origin/$GITHUB_BASE_REF in a pull request, origin/$GITHUB_REF_NAME on a push, else origin/HEAD.
 func DefaultBase() string {
 	if ref := os.Getenv("GITHUB_BASE_REF"); ref != "" {
+		return "origin/" + ref
+	}
+	if ref := os.Getenv("GITHUB_REF_NAME"); ref != "" && os.Getenv("GITHUB_EVENT_NAME") == "push" {
 		return "origin/" + ref
 	}
 	return "origin/HEAD"

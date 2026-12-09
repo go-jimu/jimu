@@ -25,8 +25,9 @@ type Exemption struct {
 	Reason string `json:"reason"`
 	Until  string `json:"until,omitempty"`
 
-	scope scope
-	until time.Time
+	scope   scope
+	until   time.Time
+	renamed string
 }
 
 type scopeKind int
@@ -83,27 +84,26 @@ func ParseExemptions(data []byte, registry []rules.Rule) ([]Exemption, []string)
 	if err := dec.Decode(&doc); err != nil {
 		return nil, []string{"the file is a JSON object with an \"exemptions\" array (" + err.Error() + ")"}
 	}
-	known := map[string]bool{}
-	for _, r := range registry {
-		known[r.ID] = true
-	}
 	var issues []string
 	for i := range doc.Exemptions {
 		e := &doc.Exemptions[i]
-		for _, issue := range e.validate(known) {
+		for _, issue := range e.validate(registry) {
 			issues = append(issues, fmt.Sprintf("exemptions[%d]: %s", i, issue))
 		}
 	}
 	return doc.Exemptions, issues
 }
 
-func (e *Exemption) validate(known map[string]bool) []string {
+func (e *Exemption) validate(registry []rules.Rule) []string {
 	var issues []string
+	r, known := rules.Find(registry, e.Rule)
 	switch {
-	case strings.HasPrefix(e.Rule, "contract/"):
-		issues = append(issues, e.Rule+" takes no exemptions. A breaking contract change ships as a new package version (v2); move the change into a v2 package and delete this entry")
-	case !ruleID.MatchString(e.Rule) || !known[e.Rule]:
+	case !ruleID.MatchString(e.Rule) || !known:
 		issues = append(issues, fmt.Sprintf("rule %q names a registered rule ID; pick one from go tool jimu explain", e.Rule))
+	case r.Group() == "contract":
+		issues = append(issues, e.Rule+" takes no exemptions. A breaking contract change ships as a new package version (v2); move the change into a v2 package and delete this entry")
+	case r.ID != e.Rule:
+		e.renamed, e.Rule = e.Rule, r.ID
 	}
 	s, err := parseScope(e.Scope)
 	if err != nil {
@@ -124,6 +124,16 @@ func (e *Exemption) validate(known map[string]bool) []string {
 		e.until = t
 	}
 	return issues
+}
+
+func renameNotices(exemptions []Exemption, registry []rules.Rule) []string {
+	var notices []string
+	for i, e := range exemptions {
+		if r, ok := rules.Find(registry, e.Rule); ok && e.renamed != "" {
+			notices = append(notices, fmt.Sprintf("%s exemptions[%d]: %s", ExemptionFileName, i, rules.Renamed(e.renamed, r)))
+		}
+	}
+	return notices
 }
 
 func parseScope(s string) (scope, error) {

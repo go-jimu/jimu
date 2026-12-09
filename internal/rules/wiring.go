@@ -3,10 +3,8 @@ package rules
 import (
 	"go/ast"
 	"go/types"
-	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -22,7 +20,6 @@ var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
 	Checks:    "each context has `<ctx>.go` exposing `fx.Module(\"business.<ctx>\", ...)`, and `application.go` when it has `application/`",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
@@ -52,7 +49,7 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 		reportAt(pass, files[0].Name.Pos(), "context "+role.Context+" has no "+role.Context+".go", Guidance{
 			Design:    "The context's module file is missing, so the context lacks its single composition point",
 			Principle: modulePrinciple,
-			Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
+			Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
 		})
 	case role.Layer == project.LayerApplication && role.Sub == "":
 		checkContextRootExists(pass, m, role, files[0])
@@ -97,46 +94,22 @@ func declaresModule(f *ast.File, module string) bool {
 }
 
 func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.Role, first *ast.File) {
-	ctxDir := filepath.Join(m.Root, "internal", "business", role.Context)
-	if hasGoFile(ctxDir) {
-		return
-	}
-	var dirs []string
-	_ = filepath.WalkDir(ctxDir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() && hasGoFile(p) {
-			dirs = append(dirs, p)
-		}
-		return nil
-	})
-	sort.Strings(dirs)
-	if len(dirs) == 0 || dirs[0] != filepath.Dir(pass.Fset.Position(first.Package).Filename) {
+	dirs := m.Artifacts.BusinessDirs[role.Context]
+	rel, err := filepath.Rel(m.Root, filepath.Dir(pass.Fset.Position(first.Package).Filename))
+	if len(dirs) == 0 || dirs[0] == project.ContextDir(role.Context) || err != nil || dirs[0] != filepath.ToSlash(rel) {
 		return
 	}
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
 		Design:    "The context's root package is missing, so the context lacks its single composition point",
 		Principle: modulePrinciple,
-		Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
+		Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
 	})
-}
-
-func hasGoFile(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
-			return true
-		}
-	}
-	return false
 }
 
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
 	Checks:    "every eventhandler, messagehandler, taskhandler and connectrpc handler reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in `<context>.go`; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
@@ -272,7 +245,6 @@ var lastInFxOptions = Rule{
 	Engineering: true,
 	Checks:      "the entry's `Lifecycle` module comes after every capability and context module",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechCustom,
 	Cost:        CostSyntax,
 	Scope:       ScopePackage,

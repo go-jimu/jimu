@@ -24,27 +24,36 @@ const bufFoundAnnotations = 100
 
 // Breaking runs buf breaking in dir against the input, limited to paths, and returns the breaking changes it finds.
 func (Buf) Breaking(ctx context.Context, dir, against string, paths []string) ([]BufAnnotation, error) {
-	path, err := exec.LookPath("buf")
-	if err != nil {
-		return nil, fmt.Errorf("%w: install buf and put it on PATH: %w", ErrMissing, err)
-	}
 	args := []string{"breaking", "--error-format=json", "--against", against}
 	for _, p := range paths {
 		args = append(args, "--path", p)
 	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The command is fixed; the against input and paths come from git and the module's own files.
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
+	stdout, stderr, err := execute(ctx, dir, "buf", args...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		return nil, nil
 	case errors.As(err, &exit) && exit.ExitCode() == bufFoundAnnotations:
-		return parseAnnotations(stdout.Bytes())
+		annotations, err := parseAnnotations([]byte(stdout))
+		if err != nil {
+			return nil, err
+		}
+		return annotations, compileError(annotations)
 	}
-	return nil, fmt.Errorf("buf %s in %s: %w\n%s", strings.Join(args, " "), dir, err, strings.TrimSpace(stdout.String()+stderr.String()))
+	return nil, failed(dir, "buf", args, stdout, stderr, err)
+}
+
+func compileError(annotations []BufAnnotation) error {
+	var failures []string
+	for _, a := range annotations {
+		if a.Type == "COMPILE" {
+			failures = append(failures, fmt.Sprintf("%s:%d:%d: %s", a.Path, a.Line, a.Column, a.Message))
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	return fmt.Errorf("buf breaking compares only contracts that compile, and buf build fails on:\n  %s\nfix the imports or the module paths in buf.yaml until buf build passes", strings.Join(failures, "\n  "))
 }
 
 func parseAnnotations(out []byte) ([]BufAnnotation, error) {

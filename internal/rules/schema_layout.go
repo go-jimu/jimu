@@ -10,7 +10,6 @@ var layoutAndOwner = Rule{
 	ID:        "schema/layout-and-owner",
 	Checks:    "every `CREATE TABLE` in `migrations/<db>/schema.sql` has a valid `-- Owner:`; patches carry `Intent`, `Compatibility`, `Reversal`",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},

@@ -2,6 +2,7 @@ package project
 
 import (
 	"bufio"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -45,14 +46,17 @@ var (
 	thirdParty       = []string{"google", "grpc", "opentelemetry", "buf", "envoy", "xds", "validate"}
 )
 
-func recogniseContract(files []string) (Contract, bool) {
+func recogniseContract(files []string) (Contract, bool, error) {
 	var (
 		pkg   string
 		rpc   bool
 		found bool
 	)
 	for _, f := range files {
-		gen := generator(f)
+		gen, err := generator(f)
+		if err != nil {
+			return Contract{}, false, err
+		}
 		if gen == "" {
 			continue
 		}
@@ -63,32 +67,35 @@ func recogniseContract(files []string) (Contract, bool) {
 		pkg, rpc, found = p, rpc || hasService, true
 	}
 	if !found || isThirdParty(pkg) {
-		return Contract{}, false
+		return Contract{}, false, nil
 	}
 	c := Contract{ProtoPackage: pkg, RPC: rpc}
 	if m := conventionalName.FindStringSubmatch(pkg); m != nil {
 		c.Context, c.Audience = m[1], Audience(m[2])
 	}
-	return c, true
+	return c, true, nil
 }
 
-func generator(file string) string {
+func generator(file string) (string, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read the generated-code header: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	s := bufio.NewScanner(f)
 	for s.Scan() {
 		line := strings.TrimSpace(s.Text())
 		if m := generatedHeader.FindStringSubmatch(line); m != nil {
-			return m[1]
+			return m[1], nil
 		}
 		if strings.HasPrefix(line, "package ") {
-			return ""
+			return "", nil
 		}
 	}
-	return ""
+	if err := s.Err(); err != nil {
+		return "", fmt.Errorf("read the generated-code header of %s: %w", file, err)
+	}
+	return "", nil
 }
 
 func protoPackageOf(file, gen string) (string, bool, bool) {

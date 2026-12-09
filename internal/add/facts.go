@@ -5,48 +5,40 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/go-jimu/jimu/internal/skeleton"
-	"golang.org/x/mod/modfile"
+	"github.com/go-jimu/jimu/internal/project"
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 const connectModule = "connectrpc.com/connect"
-
-var bufVersionLine = regexp.MustCompile(`(?m)^BUF_VERSION\s*\?=\s*(\S+)`)
 
 // service is what add reads from the service before planning.
 type service struct {
 	module  string
 	connect string
-	require map[string]modfile.Require
+	require map[string]project.Requirement
 }
 
 func readService(dir string) (service, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod")) //nolint:gosec // go.mod of the directory add runs in.
+	gomod, err := project.ReadGoMod(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return service{}, usage(fmt.Errorf("%s has no go.mod; run add from the service's module root", dir))
+		return service{}, usage.Wrap(fmt.Errorf("%s has no go.mod; run add from the service's module root", dir))
 	}
 	if err != nil {
 		return service{}, err
 	}
-	file, err := modfile.Parse("go.mod", data, nil)
-	if err != nil {
-		return service{}, err
+	if gomod.Module == "" {
+		return service{}, usage.Wrap(errors.New("go.mod declares no module; run add from the service's module root"))
 	}
-	if file.Module == nil {
-		return service{}, usage(errors.New("go.mod declares no module; run add from the service's module root"))
-	}
-	s := service{module: file.Module.Mod.Path, require: map[string]modfile.Require{}}
-	for _, r := range file.Require {
-		s.require[r.Mod.Path] = *r
-		isConnect := r.Mod.Path == connectModule || strings.HasPrefix(r.Mod.Path, connectModule+"/v")
-		if isConnect && !r.Indirect && r.Mod.Path > s.connect {
-			s.connect = r.Mod.Path
+	s := service{module: gomod.Module, require: map[string]project.Requirement{}}
+	for _, r := range gomod.Requires {
+		s.require[r.Path] = r
+		isConnect := r.Path == connectModule || strings.HasPrefix(r.Path, connectModule+"/v")
+		if isConnect && !r.Indirect && r.Path > s.connect {
+			s.connect = r.Path
 		}
 	}
 	return s, nil
@@ -63,15 +55,15 @@ func (c choice) pick(value string, found []string) (string, error) {
 		if slices.Contains(found, value) {
 			return value, nil
 		}
-		return "", usage(fmt.Errorf("%s/%s holds no %s; pass one of %s with %s", c.parent, value, c.holds, strings.Join(found, ", "), c.flag))
+		return "", usage.Wrap(fmt.Errorf("%s/%s holds no %s; pass one of %s with %s", c.parent, value, c.holds, strings.Join(found, ", "), c.flag))
 	}
 	switch len(found) {
 	case 0:
-		return "", usage(fmt.Errorf("the service has no %s under %s/; add runs in a service jimu new created", c.kind, c.parent))
+		return "", usage.Wrap(fmt.Errorf("the service has no %s under %s/; add runs in a service jimu new created", c.kind, c.parent))
 	case 1:
 		return found[0], nil
 	}
-	return "", usage(fmt.Errorf("the service has the %s %s under %s/; pick the one for this context with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
+	return "", usage.Wrap(fmt.Errorf("the service has the %s %s under %s/; pick the one for this context with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
 }
 
 // subdirs returns the directories under dir/parent that hold a file matching pattern.
@@ -97,26 +89,6 @@ func subdirs(dir, parent, pattern string) ([]string, error) {
 		}
 	}
 	return found, nil
-}
-
-// bufVersion returns the BUF_VERSION the service's Makefile pins, or the skeleton's when the Makefile pins none.
-func bufVersion(dir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "Makefile")) //nolint:gosec // Makefile of the directory add runs in.
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	if m := bufVersionLine.FindSubmatch(data); m != nil {
-		return string(m[1]), nil
-	}
-	data, err = fs.ReadFile(skeleton.FS, path.Join(skeleton.Base, "files", "Makefile.tmpl"))
-	if err != nil {
-		return "", err
-	}
-	m := bufVersionLine.FindSubmatch(data)
-	if m == nil {
-		return "", errors.New("the skeleton Makefile pins no BUF_VERSION")
-	}
-	return string(m[1]), nil
 }
 
 func exists(dir, rel string) bool {

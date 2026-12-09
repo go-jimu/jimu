@@ -23,6 +23,9 @@ func Write(w io.Writer, name string) error {
 		return nil
 	}
 	if r, ok := rules.Lookup(name); ok {
+		if r.ID != name {
+			fmt.Fprintf(w, "%s\n\n", rules.Renamed(name, r))
+		}
 		return writeRule(w, r)
 	}
 	d, s, ok := Lookup(name)
@@ -84,7 +87,7 @@ func wrap(w io.Writer, items []string) {
 func writeGroup(w io.Writer, group string) {
 	fmt.Fprintf(w, "%s rules (go tool jimu explain <rule> for one):\n\n", group)
 	for _, r := range rules.InGroup(group) {
-		fmt.Fprintf(w, "  %-40s %-12s %s\n", r.ID, r.Stage, r.Checks)
+		fmt.Fprintf(w, "  %-40s %-8s %s\n", r.ID, r.Severity, r.Checks)
 	}
 }
 
@@ -95,7 +98,7 @@ func writeRule(w io.Writer, r rules.Rule) error {
 	}
 	fmt.Fprintf(w, "%s\n\n", r.ID)
 	fmt.Fprintf(w, "Checks:    %s\n", r.Checks)
-	fmt.Fprintf(w, "Status:    %s\n", statusText(r))
+	fmt.Fprintf(w, "Severity:  %s\n", severityText(r))
 	fmt.Fprintf(w, "Active:    %s\n", activeText(r))
 	fmt.Fprintf(w, "Mechanism: %s, cost %s, %s scope\n\n", r.Mechanism, r.Cost, r.Scope)
 	writeSection(w, d, *s)
@@ -110,11 +113,11 @@ func writeSection(w io.Writer, d Document, s Section) {
 	fmt.Fprint(w, s.Body)
 }
 
-func statusText(r rules.Rule) string {
-	if r.Stage == rules.StageExperimental && r.Severity == rules.SeverityError {
-		return "experimental, reports a warning now and an error from the next minor version"
+func severityText(r rules.Rule) string {
+	if r.Severity == rules.SeverityError {
+		return "error, fails lint"
 	}
-	return fmt.Sprintf("%s, reports %s", r.Stage, r.Effective())
+	return "warning, informs without failing lint"
 }
 
 func activeText(r rules.Rule) string {
