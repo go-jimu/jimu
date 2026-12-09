@@ -54,7 +54,7 @@ func run(t *testing.T, dir, name string, args ...string) []byte {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "SCHEMA_BASE=HEAD")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "SCHEMA_BASE=HEAD", "JIMU_CACHE=")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, output)

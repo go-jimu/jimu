@@ -20,6 +20,14 @@ lint:
 e2e:
 	JIMU_E2E=1 go test -count=1 -timeout 30m -parallel 4 -run TestNewServicePassesItsOwnGates ./internal/cli/
 
+# budget counts the modules jimu adds to a service's go.mod (the template
+# checkout named by JIMU_BUDGET_SERVICE, else a service jimu new generates
+# with every capability) and fails over budget, or when jimu or a dependency
+# needs a newer Go than services support; it needs the network.
+.PHONY: budget
+budget:
+	JIMU_BUDGET=1 go test -count=1 -run TestDependencyBudget ./internal/cli/
+
 # verify is the definition of done for a change.
 .PHONY: verify
 verify: test vet lint

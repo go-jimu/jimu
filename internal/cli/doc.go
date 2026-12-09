@@ -15,5 +15,8 @@
 // --json, as one JSON object; load errors and warnings about the run go to
 // stderr, as JSON lines with --json. lint exits 1 when an error-severity
 // finding or exemption problem remains, and 2 for an invalid jimu.lint.json.
-// explain exits 2 for a name that is no rule, group or topic.
+// explain exits 2 for a name that is no rule, group or topic. lint caches
+// results in os.UserCacheDir()/jimu, or in JIMU_CACHE (off disables it),
+// keyed by the released jimu version or, for other builds, the executable's
+// hash.
 package cli

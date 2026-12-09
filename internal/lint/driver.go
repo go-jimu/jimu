@@ -6,9 +6,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,6 +28,7 @@ type plan struct {
 	roots    []*analysis.Analyzer
 	globals  []rules.Rule
 	byGlobal map[string]*analysis.Analyzer
+	modules  []rules.Rule
 }
 
 type unit struct {
@@ -49,20 +52,85 @@ func newPlan(m *project.Model, active []rules.Rule) *plan {
 			pl.byGlobal[r.ID] = a
 			pl.roots = append(pl.roots, a)
 			pl.globals = append(pl.globals, r)
+		case r.Module != nil:
+			pl.modules = append(pl.modules, r)
 		}
 	}
 	return pl
 }
 
-func analyze(ctx context.Context, p *project.Project, active []rules.Rule) ([]Diagnostic, error) {
-	pl := newPlan(p.Model, active)
-	units := make([]*unit, len(p.Packages))
+type outcome struct {
+	diags    []Diagnostic
+	errors   []packages.Error
+	analysed []string
+	cached   []string
+	warning  string
+}
+
+func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *plan, st *store) (*outcome, error) {
+	out := &outcome{}
+	units := make([]*unit, len(l.Units))
+	keys := make([]string, len(l.Units))
+	misses := map[string]int{}
+	h := newHasher()
+	for i, pkg := range l.Units {
+		units[i] = &unit{pkg: pkg, results: map[*analysis.Analyzer]any{}}
+		if st != nil {
+			if sum, err := h.pkg(pkg); err == nil {
+				keys[i] = st.key(pkg.ID, sum)
+				if e, ok := st.get(keys[i]); ok && decodeEntry(e, units[i], pl) {
+					out.cached = append(out.cached, pkg.ID)
+					continue
+				}
+			}
+		}
+		misses[pkg.ID] = i
+	}
+	if len(misses) > 0 && len(pl.roots) > 0 {
+		parsed, errs, err := l.Parse(ctx, slices.Collect(maps.Keys(misses)), mode)
+		if err != nil {
+			return nil, err
+		}
+		out.errors = errs
+		var fresh []*unit
+		for _, pkg := range parsed {
+			u := units[misses[pkg.ID]]
+			u.pkg = pkg
+			fresh = append(fresh, u)
+			out.analysed = append(out.analysed, pkg.ID)
+		}
+		if err := pl.runAll(ctx, fresh); err != nil {
+			return nil, err
+		}
+		if st != nil {
+			for _, u := range fresh {
+				if key := keys[misses[u.pkg.ID]]; key != "" && len(u.pkg.Errors) == 0 && len(u.pkg.TypeErrors) == 0 {
+					e, err := encodeEntry(u, pl)
+					if err != nil {
+						st.fail(err)
+						continue
+					}
+					st.put(key, e)
+				}
+			}
+			out.warning = st.warning()
+		}
+	}
+	for _, u := range units {
+		out.diags = append(out.diags, u.diags...)
+	}
+	out.diags = append(out.diags, pl.runGlobals(units)...)
+	slices.Sort(out.analysed)
+	slices.Sort(out.cached)
+	return out, nil
+}
+
+func (pl *plan) runAll(ctx context.Context, units []*unit) error {
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var wg sync.WaitGroup
-	for i, pkg := range p.Packages {
-		units[i] = &unit{pkg: pkg, results: map[*analysis.Analyzer]any{}}
+	for _, u := range units {
 		wg.Add(1)
-		go func(u *unit) {
+		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -71,17 +139,15 @@ func analyze(ctx context.Context, p *project.Project, active []rules.Rule) ([]Di
 				return
 			}
 			u.err = pl.run(u)
-		}(units[i])
+		}()
 	}
 	wg.Wait()
-	var diags []Diagnostic
 	for _, u := range units {
 		if u.err != nil {
-			return nil, u.err
+			return u.err
 		}
-		diags = append(diags, u.diags...)
 	}
-	return append(diags, pl.runGlobals(units)...), nil
+	return nil
 }
 
 func (pl *plan) run(u *unit) error {
@@ -197,18 +263,22 @@ func (pl *plan) runGlobals(units []*unit) []Diagnostic {
 			}
 		}
 		for _, f := range r.Global.Run(pl.model, facts) {
-			diags = append(diags, Diagnostic{
-				Rule:     r.ID,
-				Severity: r.Effective(),
-				File:     pl.relative(f.Position.Filename),
-				Line:     f.Position.Line,
-				Column:   f.Position.Column,
-				Message:  f.Message,
-				Table:    f.Table,
-			})
+			diags = append(diags, pl.finding(r, f))
 		}
 	}
 	return diags
+}
+
+func (pl *plan) finding(r rules.Rule, f rules.Finding) Diagnostic {
+	return Diagnostic{
+		Rule:     r.ID,
+		Severity: r.Report(f.Severity),
+		File:     pl.relative(f.Position.Filename),
+		Line:     f.Position.Line,
+		Column:   f.Position.Column,
+		Message:  f.Message,
+		Table:    f.Table,
+	}
 }
 
 func enclosingSymbol(files []*ast.File, pos token.Pos) string {

@@ -3,8 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"fmt"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -51,36 +49,21 @@ var ErrNoPackages = errors.New("the patterns match no packages; pass package pat
 // ErrNoModule reports that the directory is not inside a Go module.
 var ErrNoModule = errors.New("not inside a Go module; run jimu from the service's module root")
 
-// Load reads the packages matching cfg.Patterns and builds the service model.
+// Load reads the packages matching cfg.Patterns, with syntax and, under ModeTypes, types, and builds the service model.
 func Load(ctx context.Context, cfg Config) (*Project, error) {
-	mode := packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-		packages.NeedSyntax | packages.NeedModule
-	if cfg.Mode >= ModeTypes {
-		mode |= packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes
-	}
-	pkgs, err := packages.Load(&packages.Config{
-		Context:    ctx,
-		Mode:       mode,
-		Dir:        cfg.Dir,
-		Tests:      true,
-		BuildFlags: buildFlags(),
-	}, cfg.Patterns...)
-	if err != nil {
-		return nil, fmt.Errorf("load packages: %w", err)
-	}
-	if len(pkgs) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrNoPackages, strings.Join(cfg.Patterns, " "))
-	}
-	m, err := newModel(pkgs)
+	l, err := List(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.recogniseContracts(ctx, cfg.Dir, pkgs); err != nil {
+	ids := make([]string, len(l.Units))
+	for i, u := range l.Units {
+		ids[i] = u.ID
+	}
+	pkgs, errs, err := l.Parse(ctx, ids, cfg.Mode)
+	if err != nil {
 		return nil, err
 	}
-	p := &Project{Model: m, Packages: analysisUnits(pkgs)}
-	packages.Visit(p.Packages, nil, func(pkg *packages.Package) { p.Errors = append(p.Errors, pkg.Errors...) })
-	return p, nil
+	return &Project{Model: l.Model, Packages: pkgs, Errors: MergeErrors(l.Errors, errs)}, nil
 }
 
 func buildFlags() []string {
@@ -110,7 +93,13 @@ func (m *Model) addImport(path string) {
 	}
 }
 
-func (m *Model) recogniseContracts(ctx context.Context, dir string, roots []*packages.Package) error {
+func (m *Model) recogniseContracts(roots []*packages.Package) {
+	listed := map[string]*packages.Package{}
+	packages.Visit(roots, nil, func(pkg *packages.Package) {
+		if _, ok := listed[pkg.PkgPath]; !ok || pkg.ForTest == "" {
+			listed[pkg.PkgPath] = pkg
+		}
+	})
 	seen := map[string]bool{}
 	for _, pkg := range roots {
 		if seen[pkg.PkgPath] || pkg.Module == nil || !pkg.Module.Main {
@@ -119,29 +108,11 @@ func (m *Model) recogniseContracts(ctx context.Context, dir string, roots []*pac
 		seen[pkg.PkgPath] = true
 		m.addContract(pkg.PkgPath, pkg.GoFiles)
 	}
-	var candidates []string
 	for path := range m.imported {
-		if !seen[path] && !isStandard(path) {
-			candidates = append(candidates, path)
+		if pkg, ok := listed[path]; ok && !seen[path] && !isStandard(path) {
+			m.addContract(path, pkg.GoFiles)
 		}
 	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	sort.Strings(candidates)
-	deps, err := packages.Load(&packages.Config{
-		Context:    ctx,
-		Mode:       packages.NeedName | packages.NeedFiles,
-		Dir:        dir,
-		BuildFlags: buildFlags(),
-	}, candidates...)
-	if err != nil {
-		return fmt.Errorf("load imported packages: %w", err)
-	}
-	for _, pkg := range deps {
-		m.addContract(pkg.PkgPath, pkg.GoFiles)
-	}
-	return nil
 }
 
 func (m *Model) addContract(path string, files []string) {

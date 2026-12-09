@@ -16,6 +16,7 @@ var registry = []Rule{
 	noGenericPackageNames,
 	forbiddenDeps,
 	noProdImportTestPkgs,
+	retractedDeps,
 }
 
 // All returns every registered rule in catalog order.

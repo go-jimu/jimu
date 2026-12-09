@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -23,6 +24,8 @@ type Config struct {
 	ExemptionFile string
 	Now           time.Time
 	Changes       *Changes
+	CacheDir      string
+	Version       string
 }
 
 // Changes lists the module-relative files a change touches; a nil *Changes means they are unknown.
@@ -51,6 +54,8 @@ type Result struct {
 	Applied     int
 	Warnings    []string
 	LoadErrors  []string
+	Analysed    []string
+	Cached      []string
 }
 
 // Failed reports whether the run found an error-severity diagnostic, an exemption problem or a package that failed to load.
@@ -82,28 +87,39 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	if cfg.Now.IsZero() {
 		cfg.Now = time.Now()
 	}
-	p, err := project.Load(ctx, project.Config{Dir: cfg.Dir, Patterns: cfg.Patterns, Mode: loadMode(cfg.Rules)})
+	l, err := project.List(ctx, project.Config{Dir: cfg.Dir, Patterns: cfg.Patterns})
 	if err != nil {
 		return nil, err
 	}
 	if cfg.ExemptionFile == "" {
-		cfg.ExemptionFile = filepath.Join(p.Model.Root, ExemptionFileName)
+		cfg.ExemptionFile = filepath.Join(l.Model.Root, ExemptionFileName)
 	}
 	exemptions, err := ReadExemptions(cfg.ExemptionFile, cfg.Registry)
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Full: isFull(cfg, p.Model.Root)}
-	active := activeRules(cfg.Rules, p.Model, res.Full)
+	res := &Result{Full: isFull(cfg, l.Model.Root)}
+	active := activeRules(cfg.Rules, l.Model, res.Full)
 	res.Rules = len(active)
-	res.Warnings = unknownBuildTags(p)
-	for _, e := range p.Errors {
-		res.LoadErrors = append(res.LoadErrors, e.Error())
-	}
-	diags, err := analyze(ctx, p, active)
+	res.Warnings = unknownBuildTags(l.Model.Root, l.Units)
+	mode := loadMode(active)
+	pl := newPlan(l.Model, active)
+	out, err := analyze(ctx, l, mode, pl, openStore(cfg, pl, mode, l.Model))
 	if err != nil {
 		return nil, err
 	}
+	for _, e := range project.MergeErrors(l.Errors, out.errors) {
+		res.LoadErrors = append(res.LoadErrors, e.Error())
+	}
+	if out.warning != "" {
+		res.Warnings = append(res.Warnings, out.warning)
+	}
+	res.Analysed, res.Cached = out.analysed, out.cached
+	modules, err := pl.runModules(ctx, cfg.Changes)
+	if err != nil {
+		return nil, err
+	}
+	diags := slices.Concat(out.diags, modules)
 	sortDiagnostics(diags)
 	res.Diagnostics, res.Problems, res.Applied = applyExemptions(diags, exemptions, selectedIDs(cfg.Rules), res.Full, cfg.Now, cfg.Changes)
 	return res, nil

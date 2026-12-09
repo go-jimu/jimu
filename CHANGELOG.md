@@ -64,6 +64,28 @@
   texts in `docs/rules.md` state the target layout. `arch/core-no-contrib-or-sdk`
   also keeps `net/http` out of application, as the template's architecture
   test did.
+- Added (experimental, warns): `health/retracted-deps` asks the module
+  proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
+  service selects on every full run: a `[critical]` retraction fails every
+  run, another retraction fails a change to `go.mod` and warns otherwise,
+  and a `Deprecated` notice warns; each finding carries the rationale and
+  the `go get` command. Replaced modules are skipped, `GOPROXY=off` skips
+  the check, an unreachable proxy warns locally and fails with `CI=true`,
+  and partial runs never touch the network.
+- Added: `jimu lint` caches each package's results in
+  `os.UserCacheDir()/jimu` (`JIMU_CACHE` names another directory, `off`
+  disables it), keyed by jimu version, rule set, project model and the hash
+  of the package and its dependencies. An unchanged second run reads no
+  source; editing a package re-analyses it and its dependents. The load
+  mode is the union of the active rules' costs: syntax-only runs never
+  type-check, and packages are parsed only on a cache miss.
+- Added: the skeleton's `make verify` runs `make lint`
+  (`go tool jimu lint ./...`), so a new service checks itself with the jimu
+  version it pins; `make e2e` runs it for every capability combination.
+- Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
+  template, fails when that brings more than three modules into its
+  `go.mod`, and fails when the service's `go` directive or a module jimu
+  requires (`x/tools` among them) needs a Go newer than 1.26.
 
 ## v0.1.0
 

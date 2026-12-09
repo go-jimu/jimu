@@ -2,14 +2,19 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/go-jimu/jimu/internal/lint"
 	"github.com/go-jimu/jimu/internal/rules"
@@ -45,7 +50,12 @@ func runLint(env Env, args []string) int {
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
 	}
-	res, err := lint.Run(ctx, lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes})
+	cfg := lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Version: cacheVersion(env.Jimu.Version)}
+	cfg.CacheDir, err = cacheDir()
+	if err != nil {
+		writeNote(env.Stderr, *asJSON, "warning", err.Error())
+	}
+	res, err := lint.Run(ctx, cfg)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, err)
 	}
@@ -61,6 +71,37 @@ func runLint(env Env, args []string) int {
 		return ExitFailure
 	}
 	return ExitOK
+}
+
+func cacheDir() (string, error) {
+	switch dir := os.Getenv("JIMU_CACHE"); dir {
+	case "off":
+		return "", nil
+	case "":
+	default:
+		return dir, nil
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("lint runs without a cache: %w; set JIMU_CACHE to a writable directory to cache results", err)
+	}
+	return filepath.Join(dir, "jimu"), nil
+}
+
+func cacheVersion(version string) string {
+	if semver.IsValid(version) && semver.Build(version) == "" {
+		return version
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(exe) //nolint:gosec // The path is this process's own executable.
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return "build-" + hex.EncodeToString(sum[:])
 }
 
 func changedFiles(ctx context.Context, dir, base string) (*lint.Changes, error) {

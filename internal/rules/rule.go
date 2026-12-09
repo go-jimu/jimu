@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"context"
 	"go/token"
 	"strings"
 
@@ -78,6 +79,7 @@ type Rule struct {
 	Fix       bool
 	Analyzer  func(*project.Model) *analysis.Analyzer
 	Global    *Global
+	Module    *Module
 }
 
 // Global is the global-phase part of a rule: it reads per-package facts, never source.
@@ -86,11 +88,23 @@ type Global struct {
 	Run   func(m *project.Model, facts []any) []Finding
 }
 
-// Finding is a global-phase diagnostic.
+// Module is the part of a global rule that checks the module as a whole, such as its requirements against the module proxy.
+type Module struct {
+	Run func(ctx context.Context, in ModuleInput) ([]Finding, error)
+}
+
+// ModuleInput is what a module check reads: the model and whether the change touches a module-relative file.
+type ModuleInput struct {
+	Model   *project.Model
+	Changed func(file string) bool
+}
+
+// Finding is a global-phase diagnostic; an empty Severity means the rule's.
 type Finding struct {
 	Position token.Position
 	Message  string
 	Table    string
+	Severity Severity
 }
 
 // Group returns the rule's group, the part of its ID before the slash.
@@ -101,10 +115,18 @@ func (r Rule) Group() string {
 
 // Effective returns the severity a diagnostic of this rule carries now.
 func (r Rule) Effective() Severity {
+	return r.Report("")
+}
+
+// Report returns the severity a finding of severity s carries now, the rule's when s is empty; experimental and deprecated rules only warn.
+func (r Rule) Report(s Severity) Severity {
 	if r.Stage == StageExperimental || r.Stage == StageDeprecated {
 		return SeverityWarning
 	}
-	return r.Severity
+	if s == "" {
+		return r.Severity
+	}
+	return s
 }
 
 // Active reports whether the service uses a capability the rule needs.

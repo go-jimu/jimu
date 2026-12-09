@@ -2,11 +2,19 @@ package cli_test
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/cli"
 )
+
+func TestMain(m *testing.M) {
+	if err := os.Setenv("JIMU_CACHE", "off"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 func TestRun(t *testing.T) {
 	tests := []struct {

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/go-jimu/jimu/internal/project"
 )
 
@@ -27,10 +29,10 @@ func init() {
 	}
 }
 
-func unknownBuildTags(p *project.Project) []string {
+func unknownBuildTags(root string, units []*packages.Package) []string {
 	seen := map[string]bool{}
 	var warnings []string
-	for _, pkg := range p.Packages {
+	for _, pkg := range units {
 		files := append(append([]string(nil), pkg.GoFiles...), pkg.IgnoredFiles...)
 		for _, file := range files {
 			if seen[file] || !strings.HasSuffix(file, ".go") {
@@ -38,7 +40,7 @@ func unknownBuildTags(p *project.Project) []string {
 			}
 			seen[file] = true
 			for _, tag := range unknownTagsIn(file) {
-				rel, err := filepath.Rel(p.Model.Root, file)
+				rel, err := filepath.Rel(root, file)
 				if err != nil {
 					rel = file
 				}

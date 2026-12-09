@@ -70,6 +70,21 @@ func TestLintFullRunPrintsDiagnosticsAndSummary(t *testing.T) {
 	}
 }
 
+func TestLintCachesResultsWhereJIMUCACHESays(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("JIMU_CACHE", cache)
+	dir := tempModule(t, "")
+	for range 2 {
+		if code, stdout, stderr := runIn(t, dir, "lint"); code != cli.ExitOK {
+			t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(cache, "lint"))
+	if err != nil || len(entries) == 0 {
+		t.Errorf("JIMU_CACHE=%s holds no lint cache (%v)", cache, err)
+	}
+}
+
 func TestLintPartialRunSaysSo(t *testing.T) {
 	code, stdout, _ := runIn(t, fixture(t), "lint", "./internal/business/order/...")
 	if code != cli.ExitOK || !strings.Contains(stdout, "partial run: ") {

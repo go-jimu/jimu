@@ -132,9 +132,9 @@ the checks themselves honest.
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
-`make integration` (selected by the `integration` build tag only). `lint`
-joins `verify` with `jimu lint`; until then `verify` is generate, test and
-vet. CI also runs `make vulncheck`, which is `go run
+`make integration` (selected by the `integration` build tag only). `make
+lint` is `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
+the service. CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
 never enters `go.mod`.
 
@@ -196,10 +196,18 @@ flowchart LR
 
 - A new rule warns for one minor version before it fails builds; IDs are a
   public contract and are never renamed or removed.
-- The load mode is the union of the selected rules' costs; roles, SSA and
-  transaction regions are computed once per package and shared.
-- Results are cached in `os.UserCacheDir()` by jimu version, rule set and the
-  hash of the package and its dependencies' facts.
+- The load mode is the union of the active rules' costs: syntax-only rules
+  never type-check, and network or artifact rules alone parse no package;
+  roles, SSA and transaction regions are computed once per package and
+  shared.
+- Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
+  another directory, `off` disables it) by jimu version, rule set, project
+  model and the hash of the package's files and its dependencies (module
+  versions outside the service). A run lists packages first and parses and
+  type-checks only those the cache misses, so an unchanged run reads no
+  source and editing one package re-analyses it and its dependents.
+  Packages that fail to load are never cached; entries unused for five days
+  are deleted.
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
@@ -297,9 +305,12 @@ code should be, and the change that gets it there.
 jimu lands in every service's module graph, so its dependencies are limited
 to the standard library, `golang.org/x/tools`, `golang.org/x/mod`,
 `google.golang.org/protobuf` and `go.yaml.in/yaml/v3` (the last two are
-already in every service). CI will count the modules jimu adds to the
-template's `go.mod` and fail over budget; the `go` directive and `x/tools`
-version must not require a newer Go than services support (1.26).
+already in every service). CI (`make budget`) adds jimu as a tool to a
+checkout of the template, counts the modules that brings into its `go.mod`
+and fails over budget (three today: `x/mod`, `x/sync`, `x/tools`); it also
+fails when jimu's `go` directive, the service's after the upgrade, or a
+module jimu requires (`x/tools` among them) needs a newer Go than services
+support (1.26).
 SQL is checked lexically; physical schema properties are checked against a
 real MySQL through `information_schema` in the skeleton's integration tests.
 
