@@ -68,10 +68,7 @@ func WriteJSON(w io.Writer, res *Result) error {
 	}
 	out.Errors, out.Warnings = res.counts()
 	for _, d := range res.Diagnostics {
-		out.Diagnostics = append(out.Diagnostics, jsonDiagnostic{
-			Rule: d.Rule, Severity: d.Severity, File: d.File, Line: d.Line, Column: d.Column,
-			Message: d.Message, Symbol: d.Symbol, Table: d.Table, See: d.See,
-		})
+		out.Diagnostics = append(out.Diagnostics, jsonDiagnostic(d))
 	}
 	out.Exemptions.Applied = res.Applied
 	out.Exemptions.Problems = []jsonProblem{}

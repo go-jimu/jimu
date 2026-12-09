@@ -12,20 +12,6 @@ func within(path, prefix string) bool {
 	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
-func inPkg(subs ...string) func(Source) bool {
-	return func(s Source) bool {
-		if s.Role.Area != project.AreaPkg {
-			return false
-		}
-		for _, sub := range subs {
-			if within(s.Role.Sub, sub) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
 func anyOf(preds ...func(Source) bool) func(Source) bool {
 	return func(s Source) bool {
 		for _, p := range preds {

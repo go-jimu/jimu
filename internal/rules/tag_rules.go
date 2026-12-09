@@ -13,21 +13,7 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-var quotedColumn = regexp.MustCompile(`^(-|'[a-z][a-z0-9_]*'( pk)?)$`)
-
 var plainColumn = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-
-var xormTagWords = map[string]bool{
-	"pk": true, "null": true, "notnull": true, "not": true, "autoincr": true, "unique": true, "index": true,
-	"extends": true, "deleted": true, "created": true, "updated": true, "version": true, "default": true,
-	"comment": true, "json": true, "jsonb": true, "cache": true, "nocache": true, "local": true, "utc": true,
-	"unsigned": true, "bool": true, "int": true, "integer": true, "bigint": true, "smallint": true, "tinyint": true,
-	"mediumint": true, "varchar": true, "char": true, "text": true, "mediumtext": true, "longtext": true,
-	"blob": true, "mediumblob": true, "longblob": true, "bytea": true, "binary": true, "varbinary": true,
-	"date": true, "datetime": true, "timestamp": true, "timestampz": true, "time": true, "decimal": true,
-	"numeric": true, "float": true, "double": true, "real": true, "bit": true, "enum": true, "set": true,
-	"uuid": true, "serial": true, "bigserial": true,
-}
 
 var infraTagKeys = []string{"xorm", "db", "gorm", "sql", "yaml", "toml", "protobuf"}
 
@@ -166,7 +152,7 @@ func checkTableRows(pass *analysis.Pass, m *project.Model, _ project.Role) {
 				return true
 			}
 			fn, ok := calleeOf(pass.TypesInfo, call).(*types.Func)
-			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "xorm.io/xorm" || !(rowWrites[fn.Name()] || fn.Name() == "Get" && byKey(pass.TypesInfo, call)) {
+			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "xorm.io/xorm" || !rowWrites[fn.Name()] && (fn.Name() != "Get" || !byKey(pass.TypesInfo, call)) {
 				return true
 			}
 			for _, arg := range call.Args {

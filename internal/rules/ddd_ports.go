@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -162,73 +161,6 @@ func matchedErrors(info *types.Info, n ast.Node) []types.Object {
 			}
 		}
 	}
-	return out
-}
-
-func assertedTypes(files []*ast.File) map[string]bool {
-	out := map[string]bool{}
-	for _, f := range files {
-		for _, d := range f.Decls {
-			gd, ok := d.(*ast.GenDecl)
-			if !ok || gd.Tok != token.VAR {
-				continue
-			}
-			for _, spec := range gd.Specs {
-				vs := spec.(*ast.ValueSpec)
-				for i, name := range vs.Names {
-					if name.Name == "_" && i < len(vs.Values) {
-						out[assertedName(vs.Values[i])] = true
-					}
-				}
-			}
-		}
-	}
-	return out
-}
-
-func assertedName(e ast.Expr) string {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.CallExpr:
-		if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "new" && len(e.Args) == 1 {
-			return localTypeName(e.Args[0])
-		}
-		return localTypeName(e.Fun)
-	case *ast.UnaryExpr:
-		return assertedName(e.X)
-	case *ast.CompositeLit:
-		return localTypeName(e.Type)
-	}
-	return ""
-}
-
-func localTypeName(e ast.Expr) string {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.StarExpr:
-		return localTypeName(e.X)
-	case *ast.Ident:
-		return e.Name
-	}
-	return ""
-}
-
-func returnedLiterals(fd *ast.FuncDecl) []string {
-	seen := map[string]bool{}
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		if _, ok := n.(*ast.FuncLit); ok {
-			return false
-		}
-		if ret, ok := n.(*ast.ReturnStmt); ok && len(ret.Results) > 0 {
-			if name := assertedName(ret.Results[0]); name != "" {
-				seen[name] = true
-			}
-		}
-		return true
-	})
-	var out []string
-	for name := range seen {
-		out = append(out, name)
-	}
-	sort.Strings(out)
 	return out
 }
 

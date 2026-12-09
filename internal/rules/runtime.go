@@ -2,7 +2,6 @@ package rules
 
 import (
 	"go/ast"
-	"go/types"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -34,20 +33,4 @@ func checkNoInit(pass *analysis.Pass, m *project.Model, _ project.Role) {
 			}
 		}
 	}
-}
-
-func isPkgFuncCall(info *types.Info, e ast.Expr, pkgPath string) bool {
-	call, ok := ast.Unparen(e).(*ast.CallExpr)
-	if !ok || pkgPath == "" {
-		return false
-	}
-	fn, ok := calleeOf(info, call).(*types.Func)
-	return ok && fn.Pkg() != nil && fn.Pkg().Path() == pkgPath
-}
-
-func objectOfIdent(info *types.Info, id *ast.Ident) types.Object {
-	if obj := info.Defs[id]; obj != nil {
-		return obj
-	}
-	return info.Uses[id]
 }
