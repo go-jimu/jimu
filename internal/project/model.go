@@ -225,6 +225,23 @@ func (m *Model) ComponentsBeforeV1() (Requirement, bool) {
 	return Requirement{}, false
 }
 
+// Recognises reports whether jimu reads the package at importPath by the layout it knows: a go-jimu components package is unrecognised while go.mod requires components below v1.
+func (m *Model) Recognises(importPath string) bool {
+	if importPath != ComponentsModule && !strings.HasPrefix(importPath, ComponentsModule+"/") {
+		return true
+	}
+	_, old := m.ComponentsBeforeV1()
+	return !old
+}
+
+// Categorize returns the dependency categories of the package at importPath, none for a package Recognises rejects.
+func (m *Model) Categorize(importPath string) []Category {
+	if !m.Recognises(importPath) {
+		return nil
+	}
+	return Categorize(importPath)
+}
+
 // Uses reports whether the service imports the package of the known symbol registered under name.
 func (m *Model) Uses(name string) bool {
 	s, ok := LookupSymbol(name)

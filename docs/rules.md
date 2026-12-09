@@ -3,7 +3,7 @@
 The catalog of `jimu lint` rules. IDs are `group/name` and are a public
 contract once released: never removed; a renamed rule keeps its old ID as
 an alias (`Rule.Aliases`), which `--rules`, `explain` and `jimu.lint.json`
-still accept with a notice naming the current ID. Until v0.2.0, the first
+still accept with a notice naming the current ID. Until v0.1.0, the first
 release with lint, IDs change freely; the rules removed before it are listed
 at the end.
 
@@ -96,10 +96,10 @@ the same change as the rule.
 | `ddd/handler-single-delegation` | design | each transport method and event handler calls at most one Application or Query method; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call | error | custom | ssa | always | implemented |
 | `ddd/no-infra-tags-in-domain` | design | domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events | error | tag | types | always | implemented |
 | `ddd/no-validate-tags-outside-domain` | design | in `internal/business`, `validate:"..."` tags state business invariants on domain types; transport input states wire checks in its contract | error | tag | syntax | always | implemented |
-| `ddd/change-through-methods` | design | outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain | error | custom | types | always | implemented |
-| `ddd/create-through-factory` | design | application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes | error | custom | types | always | implemented |
-| `ddd/pure-mapping` | design | functions mapping between a domain type and a DTO or data object map values only: Repositories, Transactors and I/O live in the callers; application maps entities to DTOs in that direction only | error | custom | types | always | implemented |
-| `ddd/convert-copy-mutable-fields` | design | functions mapping between a domain type and a data object copy `[]byte`, slices and maps | warning | custom | types | always | implemented |
+| `ddd/change-through-methods` | design | outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/create-through-factory` | design | application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/pure-mapping` | design | a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/convert-copy-mutable-fields` | design | a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies `[]byte`, slices and maps | warning | custom | types | always | implemented |
 | `ddd/no-stale-aggregate-reuse` | design | a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, `agg` is only read, assembled or drained | error | custom | ssa | always | implemented |
 | `ddd/cqrs-query-read-only` | design | `application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases | error | symbol | types | always | implemented |
 | `ddd/transport-thin-adapter` | design | transport calls application use cases and queries, which own domain Repositories and the Transactor | error | symbol | types | always | implemented |
@@ -112,7 +112,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt | warning | custom | ssa | always | implemented |
+| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, and errors combined with `fmt.Errorf` `%w` or `errors.Join`, pass up unchanged; test support packages are exempt | warning | custom | ssa | always | implemented |
 | `log/no-pii-in-logs-or-oops` | style | `slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out | error | custom | syntax | always | implemented |
 | `log/use-ctx-and-logging-error` | style | services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case | error | symbol | types | always | implemented |
 | `log/no-log-and-return-or-silent-drop` | style | a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it | warning | custom | ssa | always | implemented |
@@ -146,7 +146,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive | error | artifact | artifacts | always | implemented |
+| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, every rule and rule clause keyed on component package paths (capabilities, dependency categories, known symbols) stays inactive | error | artifact | artifacts | always | implemented |
 | `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
 | `hygiene/readme-pointers` | style | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | implemented |
 

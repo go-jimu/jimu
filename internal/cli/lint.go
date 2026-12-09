@@ -43,7 +43,7 @@ func runLint(env Env, args []string) int {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	dir, err := os.Getwd()
+	dir, err := env.workDir()
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, err)
 	}
@@ -73,6 +73,9 @@ func runLint(env Env, args []string) int {
 		}
 	} else {
 		lint.WriteText(env.Stdout, res)
+	}
+	if len(res.Environment) > 0 {
+		return report(env, "lint", *asJSON, ExitUsage, errors.Join(res.Environment...))
 	}
 	if res.Failed() {
 		return ExitFailure

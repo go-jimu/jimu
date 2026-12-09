@@ -64,11 +64,12 @@ func newPlan(m *project.Model, active []rules.Rule) *plan {
 }
 
 type outcome struct {
-	diags    []Diagnostic
-	errors   []packages.Error
-	analysed []string
-	cached   []string
-	warnings []string
+	diags       []Diagnostic
+	errors      []packages.Error
+	environment []error
+	analysed    []string
+	cached      []string
+	warnings    []string
 }
 
 func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *plan, st *store, env rules.Env) (*outcome, error) {
@@ -125,10 +126,11 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 	for _, u := range units {
 		out.diags = append(out.diags, u.diags...)
 	}
-	globals, warnings, err := pl.runGlobals(ctx, units, env)
-	if err != nil {
+	globals, warnings, envErrs := pl.runGlobals(ctx, units, env)
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	out.environment = envErrs
 	out.diags = append(out.diags, globals...)
 	out.warnings = append(out.warnings, warnings...)
 	slices.Sort(out.analysed)
@@ -264,10 +266,11 @@ func (pl *plan) relative(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-func (pl *plan) runGlobals(ctx context.Context, units []*unit, env rules.Env) ([]Diagnostic, []string, error) {
+func (pl *plan) runGlobals(ctx context.Context, units []*unit, env rules.Env) ([]Diagnostic, []string, []error) {
 	var (
 		diags    []Diagnostic
 		warnings []string
+		envErrs  []error
 	)
 	for _, r := range pl.globals {
 		var findings []rules.Finding
@@ -277,7 +280,8 @@ func (pl *plan) runGlobals(ctx context.Context, units []*unit, env rules.Env) ([
 		if r.Global.Command != nil {
 			found, warned, err := r.Global.Command(ctx, env)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %w", r.ID, err)
+				envErrs = append(envErrs, fmt.Errorf("%s: %w", r.ID, err))
+				continue
 			}
 			findings = append(findings, found...)
 			warnings = append(warnings, warned...)
@@ -286,7 +290,7 @@ func (pl *plan) runGlobals(ctx context.Context, units []*unit, env rules.Env) ([
 			diags = append(diags, pl.globalDiagnostic(r, f))
 		}
 	}
-	return diags, warnings, nil
+	return diags, warnings, envErrs
 }
 
 func (pl *plan) factsOf(r rules.Rule, units []*unit) []any {

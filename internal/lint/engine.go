@@ -56,6 +56,7 @@ type Result struct {
 	Applied     int
 	Warnings    []string
 	LoadErrors  []string
+	Environment []error
 	Analysed    []string
 	Cached      []string
 }
@@ -122,6 +123,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 		res.LoadErrors = append(res.LoadErrors, e.Error())
 	}
 	res.Warnings = append(res.Warnings, out.warnings...)
+	res.Environment = out.environment
 	res.Analysed, res.Cached = out.analysed, out.cached
 	diags := out.diags
 	for i := range diags {

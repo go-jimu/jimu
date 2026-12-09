@@ -27,7 +27,7 @@ func TestSkeletonMatchesGolden(t *testing.T) {
 				Module:       "example.com/acme/order",
 				Dir:          filepath.Join(t.TempDir(), "order"),
 				Capabilities: capabilities,
-				Jimu:         create.Jimu{Version: "v0.2.0"},
+				Jimu:         create.Jimu{Version: "v0.1.0"},
 			})
 			if err != nil {
 				t.Fatal(err)

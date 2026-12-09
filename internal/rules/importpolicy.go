@@ -25,6 +25,7 @@ type Source struct {
 // Target is the imported side of an import edge, classified by the project model; Blank marks an import for its side effects, such as a database driver registering itself.
 type Target struct {
 	Path       string
+	Recognised bool
 	Blank      bool
 	Role       project.Role
 	Categories []project.Category
@@ -125,7 +126,7 @@ func checkImport(pass *analysis.Pass, spec *ast.ImportSpec, src Source, t Target
 }
 
 func target(m *project.Model, path string) Target {
-	t := Target{Path: path, Role: m.Role(path), Categories: project.Categorize(path)}
+	t := Target{Path: path, Role: m.Role(path), Categories: m.Categorize(path), Recognised: m.Recognises(path)}
 	if c, ok := m.Contract(path); ok {
 		t.Contract = &c
 	}

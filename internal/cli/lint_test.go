@@ -144,7 +144,7 @@ func TestLintExitCodes(t *testing.T) {
 	}
 }
 
-func TestLintWithLocalContractsAndNoBufExitsWithTheInstallCommand(t *testing.T) {
+func TestLintWithLocalContractsAndNoBufPrintsTheOtherFindingsAndExitsWithTheInstallCommand(t *testing.T) {
 	dir := tempModule(t, "")
 	contract := "syntax = \"proto3\";\n\npackage order.public.v1;\n\nmessage Order {\n  string id = 1;\n}\n"
 	for name, content := range map[string]string{
@@ -180,9 +180,12 @@ func TestLintWithLocalContractsAndNoBufExitsWithTheInstallCommand(t *testing.T) 
 		}
 	}
 	t.Setenv("PATH", bin)
-	code, _, stderr := runIn(t, dir, "lint", "--rules", "contract/breaking", "--base", "main")
+	code, stdout, stderr := runIn(t, dir, "lint", "--base", "main")
 	if code != cli.ExitUsage || !strings.Contains(stderr, "go install github.com/bufbuild/buf/cmd/buf@") {
 		t.Errorf("exit %d, stderr:\n%s\nwant 2 and the buf install command", code, stderr)
+	}
+	if !strings.Contains(stdout, "full run:") || !strings.Contains(stdout, "proto/layout-and-no-internal") {
+		t.Errorf("stdout:\n%s\nwant the other rules' findings and the summary before the environment error", stdout)
 	}
 }
 

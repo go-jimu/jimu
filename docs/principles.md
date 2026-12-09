@@ -111,7 +111,7 @@ What lint expects of a service, independent of the directories `new` and
 - IDs are a public contract once released and are never removed. A renamed
   rule keeps its old ID as an alias: `--rules`, `explain` and
   `jimu.lint.json` accept it and print a notice naming the current ID.
-  Before the first release that ships lint (v0.2.0), IDs change freely.
+  Before the first release that ships lint (v0.1.0), IDs change freely.
 - Implementing, changing or deprecating a rule updates its row in
   `docs/rules.md` and the `CHANGELOG.md` in the same change.
 

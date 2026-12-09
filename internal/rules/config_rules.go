@@ -128,7 +128,7 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 		}
 		for _, e := range all {
 			for _, c := range e.Consumers {
-				if c.Message.resolve(m) != messagePackage {
+				if c.Message.resolve(m) != messagePackage || !m.Recognises(messagePackage) {
 					continue
 				}
 				contract, ok := m.Contract(c.Payload.resolve(m))

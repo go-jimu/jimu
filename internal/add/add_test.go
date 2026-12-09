@@ -107,7 +107,7 @@ var billing = contract.Contract{
 func newService(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "shop")
-	service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: dir, Jimu: create.Jimu{Version: "v0.2.0"}})
+	service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: dir, Jimu: create.Jimu{Version: "v0.1.0"}})
 	if err != nil {
 		t.Fatal(err)
 	}

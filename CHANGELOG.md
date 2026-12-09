@@ -1,7 +1,11 @@
 # Change log
 
-## v0.2.0
+## v0.1.0
 
+- Changed (breaking): replaced the 2022 interactive prototype, which
+  downloaded the template's master branch and rewrote its module path,
+  with the CLI below; see `docs/architecture.md` for the design and
+  `docs/rules.md` for the rule catalog.
 - Added: `jimu new <module>` creates a service from the embedded base
   skeleton (ConnectRPC, MySQL, in-memory Domain Event dispatcher; no
   bounded context, no local proto, no deployment manifests) in a new
@@ -15,8 +19,11 @@
   `go tool jimu explain workflow` among its next steps.
 - Added: the skeleton is layered for the capabilities and contexts to come:
   a layer creates its own files and fills slots the base opens. A golden
-  txtar file pins the base output, and `make e2e` (in CI) runs `new`, then
-  the service's `make verify` and `make integration`.
+  txtar file pins the base output. `make e2e` (in CI, within a minute) runs
+  `new` without capabilities and with every capability, then `go build`,
+  `go vet` and `go tool jimu lint` on each; the template's CI runs the
+  service gates (`make verify`, `make integration`, `make vulncheck`) on
+  its infrastructure, which is `new` with every capability.
 - Added: `jimu new --with outbox,idempotency,messaging,tasks` adds
   capabilities as layers: each brings its `internal/pkg` package
   (`outbox`, `idempotency`, `messagebus`, `task`) with its tests, its
@@ -24,7 +31,7 @@
   `schema.sql` tables; a capability not chosen leaves no trace.
   `messaging` implies `outbox`; an unknown capability exits 2. `--json`
   reports the resolved capabilities. A golden txtar file pins each of the
-  12 combinations, and `make e2e` runs every one.
+  12 combinations.
 - Added: the skeleton's `make integration` checks the schema: the
   merge-base `schema.sql` (`SCHEMA_BASE`, set by CI to the pull request's
   base branch) plus the text the patches gained since must build what
@@ -35,8 +42,9 @@
 - Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
   with `go run`, so it stays out of the service's `go.mod`.
 - Added: the skeleton's `make lint` runs golangci-lint after
-  `go tool jimu lint`, through `go run` at `GOLANGCI_LINT_VERSION`
-  (v2.15.0), with a `.golangci.yml` carrying the general Go checks jimu
+  `go tool jimu lint`, through `GOLANGCI_LINT` (by default `go run` at
+  `GOLANGCI_LINT_VERSION`, v2.15.0; set it to an installed binary to skip
+  the build) with `--allow-parallel-runners`, with a `.golangci.yml` carrying the general Go checks jimu
   leaves to it: `forbidigo` asks for `uuid.NewV7` over `uuid.New` and
   `uuid.NewString`, `depguard` names the successor of each retired module
   (`github.com/pkg/errors` and others) and keeps test support packages
@@ -54,8 +62,7 @@
   highest existing patch and headed by `Intent`, `Compatibility` and
   `Reversal`, so the merge-base schema plus the patches still builds
   `schema.sql` and existing databases gain the table. A failed `add`
-  removes the patch with the rest; the `add` end-to-end test runs the
-  schema replay check again.
+  removes the patch with the rest.
 - Added: `jimu lint` runs the rules on a service. It loads packages with
   the `integration` build tag and test files, builds the project model
   (package roles, capabilities, known components symbols, contracts
@@ -141,8 +148,8 @@
   entry and the new context; on failure it removes what it created and
   restores every modified file byte for byte. `--dry-run` lists every
   change and command; `--json` structures the output. `make e2e` runs
-  `new`, `add order`, `add --contract` against a test IDL module, and the
-  service's `make verify` and `make integration`.
+  `new` with every capability, `add order`, `add --contract` against a
+  test IDL module, then `go build`, `go vet` and `go tool jimu lint`.
 - Added: the lint project model reads artifact facts: `schema.sql` and
   patches (lexical; generated columns, partitions, prefix or descending
   indexes and escaped quotes read cleanly, unknown clauses are skipped),
@@ -219,15 +226,22 @@
   `ddd/change-through-methods` and `ddd/create-through-factory` apply to
   every domain type with invariants (a `NewXxx` factory or a `Validate()`
   method), conversions such as `domain.Email(s)` included; infrastructure
-  restores with literals and validates. `ddd/pure-mapping` and
-  `ddd/convert-copy-mutable-fields` find mappings by signature, and
-  application maps entities to DTOs only. `xorm/do-has-table-name` checks
+  restores with literals and validates, and test support packages
+  (`*test`) are exempt. `ddd/pure-mapping` and
+  `ddd/convert-copy-mutable-fields` find mappings by signature: inputs,
+  receiver included, only of one representation (a domain type, or a DTO
+  or data object of the package), the result the other plus an optional
+  error; a function taking a ctx, a port, a repository or a plain value is
+  no mapping. Application maps aggregates to DTOs only; it creates value
+  objects from its inputs through their factories. `xorm/do-has-table-name` checks
   the structs xorm inserts, updates or reads by key, so query result shapes
   need no `TableName`. `err/oops-at-origin` reports a wrap of an error the
-  module already wrapped, and an error from a library outside the module
-  and go-jimu returned without its first wrap (a delegating method of the
-  same name, such as `Read`, and `Unwrap` pass it through; test support
-  packages are exempt). The skeleton's connectrpc server wraps the ctx
+  module already wrapped, and an error a library outside the module and
+  go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a
+  decoder's error) returned without its first wrap. `fmt.Errorf` with `%w`
+  and `errors.Join` combine errors their operands carry, and a delegating
+  method of the same name, such as `Read`, and `Unwrap` pass an error
+  through; test support packages are exempt. The skeleton's connectrpc server wraps the ctx
   error it starts with.
 - Added: `ddd/one-port-per-authority` (warning) groups a context's Ports by
   owning layer (domain, application) and authority, the contract or client
@@ -254,7 +268,8 @@
   type-check, and packages are parsed only on a cache miss.
 - Added: the skeleton's `make verify` runs `make lint`
   (`go tool jimu lint ./...`), so a new service checks itself with the jimu
-  version it pins; `make e2e` runs it for every capability combination.
+  version it pins; `make e2e` runs `go tool jimu lint` on the services it
+  generates.
   The skeleton CI's verify job checks out the full history, so lint's
   merge-base comparisons (`contract/breaking`, expired exemptions,
   `go.mod` retractions) run in CI.
@@ -282,6 +297,10 @@
   is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
   `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
   of `new`, `add`, external contracts and missing tools for exit 2.
+- Fixed: an environment error in `contract/breaking`, such as contracts
+  that `buf` cannot compile, stops only that rule: `lint` prints every
+  other rule's findings and the summary, then the error on stderr, and
+  exits 2 (`Result.Environment`).
 - Fixed: `health/retracted-deps` treats a retraction as critical only when
   its own rationale starts with `[critical]`, so a rationale that mentions
   the word, or another retraction of the same version, no longer fails
@@ -298,8 +317,11 @@
   `connectrpc`, `database` and `eventbus` packages now export their own
   `Module`, which `pkg.Module` composes.
 - Added: `health/components-v1`: a service requiring `go-jimu/components`
-  below v1 gets one error at `go.mod`, and the rules keyed on components
-  package paths stay inactive, since they would misread the older layout.
+  below v1 gets one error at `go.mod`, and every rule and rule clause keyed
+  on components package paths stays inactive, since it would misread the
+  older layout: no components capability, no dependency category for a
+  components package (the components clause of `arch/domain-denylist`
+  among them), and no known components symbol.
 - Changed: every rule judges a package by its layer and by what its code
   does, never by a sub-package or file name, except `application/query`:
   handlers are recognised by the registration interface they implement
@@ -322,11 +344,3 @@
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu
   requires (`x/tools` among them) needs a Go newer than 1.26.
-
-## v0.1.0
-
-- Changed (breaking): replaced the 2022 interactive prototype, which
-  downloaded the template's master branch and rewrote its module path, with
-  the skeleton of the planned CLI. `new`, `add`, `lint` and `explain` exist
-  and report that they are not implemented yet; see `docs/architecture.md`
-  for the design and `docs/rules.md` for the rule catalog and its status.

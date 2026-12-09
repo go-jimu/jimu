@@ -181,8 +181,8 @@ var adoptedContracts = map[string]string{
 	"Enqueue(context.Context, github.com/go-jimu/components/task.Task, ...github.com/go-jimu/components/task.EnqueueOption) error": "task.Enqueuer",
 }
 
-func checkAdoptedWrappers(pass *analysis.Pass, _ *project.Model, _ project.Role) {
-	if pass.TypesInfo == nil {
+func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role) {
+	if pass.TypesInfo == nil || !m.Recognises(project.ComponentsModule) {
 		return
 	}
 	for _, ts := range typeSpecs(productionFiles(pass)) {
