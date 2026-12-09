@@ -263,7 +263,7 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 					lifecycle = arg
 				case ok && lifecycle != nil && strings.HasSuffix(name, "Module"):
 					reportAt(pass, lifecycle.Pos(), "pkg.Lifecycle comes before "+types.ExprString(arg), Guidance{
-						Design: "The entry lists pkg.Lifecycle after every module, so every handler is bound before the runtimes start",
+						Design: "Lifecycle starts the runtimes when its module is reached, so the handlers of modules listed after it are unbound while requests and messages already arrive",
 						Change: "Place pkg.Lifecycle after " + types.ExprString(arg),
 					})
 					return true

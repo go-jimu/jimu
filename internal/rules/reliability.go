@@ -44,7 +44,7 @@ func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project
 		}
 		name := typeName(ptr.Elem())
 		reportAt(pass, fd.Name.Pos(), "event "+name+" implements Validate on a pointer receiver", Guidance{
-			Design: "A value event declares Validate() error on a value receiver, so the event value itself satisfies the validation interface",
+			Design: "The event value lacks the Validate method its pointer has, so the outbox stores it unvalidated",
 			Change: "Change the receiver of " + name + ".Validate to the value type",
 		})
 	}
@@ -178,7 +178,7 @@ func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Ro
 			}
 			for _, field := range secretFields(pass.TypesInfo.TypeOf(call.Args[0]), 0) {
 				reportAt(pass, call.Args[0].Pos(), "the idempotency fingerprint includes "+field, Guidance{
-					Design: "A fingerprint digests the fields a retry repeats, and secrets stay out of the stored digest",
+					Design: "The fingerprint is stored with the idempotency record, so the secret persists in the database for its retention",
 					Change: "Fingerprint a struct of the request's non-secret fields",
 				})
 			}
@@ -253,7 +253,7 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 					recovered = true
 				case recovered && isSymbol(c, "task.Logging", "task.Observing", "message.Logging", "message.Observing"):
 					reportAt(pass, mw.Pos(), callName(c.(*types.Func))+" runs inside task.Recover", Guidance{
-						Design: "Logging and Observing come before Recover in the middleware list, so they see the error a recovered panic becomes",
+						Design: "The first middleware is the outermost, so with Recover ahead of Logging and Observing a recovered panic reaches neither the log nor the trace",
 						Change: "Put " + callName(c.(*types.Func)) + " ahead of task.Recover()",
 					})
 				}
@@ -281,7 +281,7 @@ func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role)
 		return
 	}
 	g := Guidance{
-		Design: "A retry names the transient errors it repeats with WithIf or WithErrors, and an unknown commit outcome goes back to the caller",
+		Design: "A retry without a predicate repeats every error, including an unknown commit outcome, so a committed write can run twice",
 		Change: "Pass retry.WithErrors with the transient errors, or a WithIf predicate that matches them",
 	}
 	for _, f := range productionFiles(pass) {

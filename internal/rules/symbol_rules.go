@@ -184,7 +184,7 @@ var noORMAutosync = Rule{
 				"xorm.Session.Sync", "xorm.Session.Sync2", "xorm.Session.SyncWithOptions", "xorm.Session.CreateTable"),
 			where: notTestSupport,
 			Guidance: Guidance{
-				Design: "The schema is migrations/<db>/schema.sql plus its patches, reviewed and applied by the migration step",
+				Design: "ORM sync alters the database outside schema.sql and its reviewed patches, so the running schema drifts from the one the service declares",
 				Change: "Put the table definition in schema.sql, with a patch for existing databases, and remove the call",
 			},
 		},

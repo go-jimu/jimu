@@ -36,7 +36,7 @@ var timeoutBudgets = Rule{
 
 const messagePackage = "github.com/go-jimu/components/message"
 
-var sectionGuide = "Every Option field has its section in defaults.yml, every section has its Option field, and each section's type validates itself"
+var sectionGuide = "The loader fills Option from defaults.yml section by section, so a section without its field is dropped, a field without its section starts empty, and an unvalidated section fails only once it is used"
 
 func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 	byEntry := map[string]project.Defaults{}
@@ -44,7 +44,7 @@ func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 	for _, d := range m.Artifacts.Defaults {
 		byEntry[d.Entry] = d
 		if d.Err != nil {
-			out = append(out, parseErrorFinding(m, d.Path, d.Err, Guidance{Design: "The defaults.yml file is valid YAML", Change: "Fix the YAML at the reported line"}))
+			out = append(out, parseErrorFinding(m, d.Path, d.Err, Guidance{Design: "The service stops at startup while it loads defaults.yml", Change: "Fix the YAML at the reported line"}))
 		}
 	}
 	validators := map[string]bool{}
@@ -142,7 +142,7 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 				out = append(out, Finding{Position: c.Payload.Pos, Message: Message(
 					fmt.Sprintf("message handler %s consumes %s, which kafka.topics in %s lacks", c.Handler, kind, d.Path),
 					Guidance{
-						Design: "The kafka.topics list holds one topic per Integration Message kind a handler binds with message.Bind",
+						Design: "The consumer subscribes to kafka.topics alone, so a bound kind outside the list leaves its handler idle and its messages unconsumed",
 						Change: fmt.Sprintf("Add - %s to kafka.topics in %s", kind, d.Path),
 					})})
 			}
@@ -176,14 +176,14 @@ func checkTimeoutBudgets(m *project.Model) []Finding {
 			out = append(out, fileFinding(m, d.Path, timeout.Line,
 				fmt.Sprintf("kafka.max-poll-records %d × kafka.handler-timeout %s is %s in %s", n, per, time.Duration(n)*per, d.Path),
 				Guidance{
-					Design: "A Kafka batch ends within the 60s rebalance timeout, so max-poll-records × handler-timeout stays below 60s",
+					Design: "A batch that outlasts the 60s rebalance timeout loses its partitions mid-batch, so its messages are delivered again",
 					Change: fmt.Sprintf("Lower max-poll-records to %d or handler-timeout below %s", int((rebalanceTimeout-1)/per), rebalanceTimeout/time.Duration(n)),
 				}))
 		}
 		out = append(out, atLeast(m, d, "idempotency", "retention", "lease",
-			"A completed request replays its response for at least as long as a running one holds its lease")...)
+			"A record purged before its lease ends lets a retry run the operation a second time")...)
 		out = append(out, atLeast(m, d, "outbox", "max-backoff", "min-backoff",
-			"The Relay's backoff grows from min-backoff up to max-backoff")...)
+			"The Relay's backoff grows from min-backoff up to max-backoff, so a lower ceiling caps it below its own floor")...)
 	}
 	return out
 }

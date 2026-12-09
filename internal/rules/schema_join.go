@@ -142,7 +142,7 @@ func checkDODDLAndCapabilitySync(m *project.Model, facts []any) []Finding {
 }
 
 func doGuide(change string) Guidance {
-	return Guidance{Design: "Every DO maps a table that schema.sql creates, column for column", Change: change}
+	return Guidance{Design: "The data object and schema.sql describe different tables, so its inserts and reads fail against the migrated database", Change: change}
 }
 
 func storeFindings(m *project.Model) []Finding {
@@ -152,7 +152,7 @@ func storeFindings(m *project.Model) []Finding {
 			continue
 		}
 		guide := Guidance{
-			Design: "Each contrib store the service uses has its table in schema.sql as the store's Schema() defines it",
+			Design: "The store's table in schema.sql differs from what its Schema() defines, so the store fails its first write against the migrated database",
 			Change: fmt.Sprintf("Copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/pkg package that builds the store", store.Symbol, store.Table),
 		}
 		st, ok := storeSchemaTable(m, store)

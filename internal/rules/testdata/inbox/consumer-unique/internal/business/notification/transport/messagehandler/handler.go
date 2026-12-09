@@ -17,7 +17,7 @@ func Handle(ctx context.Context, messages *inbox.Inbox, id, consumer string) err
 	if _, err := messages.JoinTx(ctx, "notification.audit", id, func(context.Context) error { return nil }); err != nil { // allowed
 		return err
 	}
-	_, err := messages.Within(ctx, consumer, id, func(context.Context) error { return nil }) // want `internal/business/notification/transport/messagehandler passes a computed inbox consumer name to inbox\.Inbox\.Within\. Inbox consumer names are constants`
+	_, err := messages.Within(ctx, consumer, id, func(context.Context) error { return nil }) // want `internal/business/notification/transport/messagehandler passes a computed inbox consumer name to inbox\.Inbox\.Within\. The inbox records processed messages per consumer name`
 	return err
 }
 

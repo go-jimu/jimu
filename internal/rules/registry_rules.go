@@ -16,11 +16,11 @@ var handlerNames = registryRow{
 	what:  "outbox handler name",
 	sites: []valueSite{callSite("outbox.Bind", 1), callSite("outbox.NewHandler", 0), callSite("publish.Bind", 1)},
 	constant: Guidance{
-		Design: "Outbox handler names are constants, a const or a Name method returning one, because the outbox keys every delivery by its handler name",
+		Design: "The outbox keys every pending delivery by handler name, so a name computed at runtime can change between deployments and strand the deliveries stored under the old one",
 		Change: "Declare the name as a const and pass it",
 	},
 	unique: Guidance{
-		Design: "Each outbox handler name is unique in the repository, so every handler keeps its own delivery records",
+		Design: "Two handlers with one name share delivery records, so each marks the other's deliveries done",
 		Change: "Rename one handler, and let its old deliveries drain before the rename ships",
 	},
 }
@@ -43,11 +43,11 @@ var idempotencyScopes = registryRow{
 	what:  "idempotency scope",
 	sites: []valueSite{fieldSite("idempotency.Request", "Scope")},
 	constant: Guidance{
-		Design: "Idempotency scopes are constants naming one protected operation, because the guard keys every record by scope and key",
+		Design: "The guard keys every record by scope and key, so a scope computed at runtime can change between deployments and a retry misses the record its first attempt stored",
 		Change: "Declare the scope as a const next to the use case and set Scope to it",
 	},
 	unique: Guidance{
-		Design: "Each idempotency scope is unique in the repository, so each operation keeps its own request keys",
+		Design: "Two operations sharing a scope share request keys, so one replays the other's result",
 		Change: "Give each operation its own scope, such as <ctx>.<operation>",
 	},
 }
@@ -70,11 +70,11 @@ var inboxConsumers = registryRow{
 	what:  "inbox consumer name",
 	sites: []valueSite{callSite("inbox.Inbox.Within", 1), callSite("inbox.Inbox.JoinTx", 1), callSite("inbox.Inbox.Middleware", 0)},
 	constant: Guidance{
-		Design: "Inbox consumer names are constants, because the inbox records each processed message per consumer",
+		Design: "The inbox records processed messages per consumer name, so a name computed at runtime can change between deployments and redelivered messages run again",
 		Change: "Declare the consumer name as a const and pass it",
 	},
 	unique: Guidance{
-		Design: "Each inbox consumer name is unique in the repository, so each consumer deduplicates its own messages",
+		Design: "Two consumers sharing a name share deduplication records, so one skips messages only the other processed",
 		Change: "Rename one consumer, such as <ctx>.<handler>",
 	},
 }
@@ -98,11 +98,11 @@ var taskKinds = registryRow{
 	sites:  []valueSite{fieldSite("task.Definition", "Kind")},
 	format: taskKindFormat,
 	constant: Guidance{
-		Design: "Task kinds are constants, because queues route and decode every task by its kind",
+		Design: "Queues route and decode every task by kind, so a kind computed at runtime can change between deployments and leave queued tasks unhandled",
 		Change: "Write the kind as a string constant in the task.Definition",
 	},
 	unique: Guidance{
-		Design: "Each task kind is unique in the repository, so every task reaches exactly one handler",
+		Design: "Two definitions with one kind send both payloads to one handler, which then decodes the wrong payload",
 		Change: "Rename one kind, keeping the <ctx>.<name>.v<N> form",
 	},
 	local: func(pass *analysis.Pass, m *project.Model) {
@@ -170,7 +170,7 @@ func periodicFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 			Pos:   u.Call.Args[2].Pos(),
 			Found: s.Rel + " passes a task created with task.WithID to task.NewPeriodic",
 			Guidance: Guidance{
-				Design: "Each run of a periodic task gets its own ID, so the queue accepts every occurrence",
+				Design: "A task built with task.WithID carries the same ID into every run, so the queue rejects each run after the first as a duplicate",
 				Change: "Create the task without task.WithID and let the queue assign IDs",
 			},
 		})
@@ -181,7 +181,7 @@ func periodicFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 				Pos:   opt.Pos(),
 				Found: s.Rel + " passes " + name + " to task.NewPeriodic",
 				Guidance: Guidance{
-					Design: "A periodic task runs when its schedule fires, with per-run limits such as WithTimeout or WithMaxRetry",
+					Design: "A fixed time passes with the first run, so later runs start late or expire on arrival",
 					Change: "Remove " + name + " and express the timing in the schedule",
 				},
 			})

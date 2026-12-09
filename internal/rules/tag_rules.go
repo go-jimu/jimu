@@ -58,7 +58,7 @@ var eventJSONTags = Rule{
 					Pos:   f.pos(),
 					Found: s.Rel + " event " + f.Type.Name.Name + "." + f.Name + " " + jsonTagState(f.Tag),
 					Guidance: Guidance{
-						Design: "Event fields carry explicit snake_case json tags, so renaming a Go field keeps stored outbox records and published payloads readable",
+						Design: "The JSON key follows the Go field name, so renaming the field breaks decoding of stored outbox records and published payloads",
 						Change: `Tag the field json:"` + toSnake(f.Name) + `"`,
 					},
 				}}
@@ -276,7 +276,7 @@ func snapshotFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 		Pos:   u.Call.Pos(),
 		Found: s.Rel + " stores " + types.TypeString(res, types.RelativeTo(pass.Pkg)) + " from " + u.Name + ", whose fields " + strings.Join(missing, ", ") + " lack json tags",
 		Guidance: Guidance{
-			Design: "Idempotent results are stored as JSON snapshots with explicit json tags, so a replay after a field rename still decodes",
+			Design: "The stored snapshot's keys follow the Go field names, so after a field rename a replay decodes an incomplete result",
 			Change: "Tag each exported field of the result type with its snake_case json name",
 		},
 	}}

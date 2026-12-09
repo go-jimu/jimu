@@ -7,7 +7,7 @@ import (
 )
 
 // ExpireOrders expires stale orders.
-var ExpireOrders = task.Definition{Kind: "order.expire-stale.v1"} // global `internal/business/order/application/task registers task kind "order.expire-stale.v1", also registered at internal/business/order/application/task/remind.go:\d+\. Each task kind is unique`
+var ExpireOrders = task.Definition{Kind: "order.expire-stale.v1"} // global `internal/business/order/application/task registers task kind "order.expire-stale.v1", also registered at internal/business/order/application/task/remind.go:\d+\. Two definitions with one kind`
 
 // SendReceipt sends a receipt.
 var SendReceipt = task.Definition{Kind: "order.send_receipt.v2", Queue: "low"} // allowed
@@ -34,7 +34,7 @@ func Schedule(schedule task.Schedule, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	if _, err := task.NewPeriodic("order.receipt", schedule, fixed); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic\. Each run of a periodic task gets its own ID`
+	if _, err := task.NewPeriodic("order.receipt", schedule, fixed); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic\. A task built with task\.WithID carries the same ID`
 		return err
 	}
 	_, err = task.NewPeriodic("order.at", schedule, nightly, task.WithProcessAt(at), task.WithDeadline(at)) // want `passes task\.WithProcessAt to task\.NewPeriodic` `passes task\.WithDeadline to task\.NewPeriodic`
