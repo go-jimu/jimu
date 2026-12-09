@@ -191,12 +191,12 @@ func periodicFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 }
 
 var (
-	taskScheduleOpts = known("task.WithProcessAt", "task.WithDeadline")
-	taskNew          = known("task.New")
-	taskWithID       = known("task.WithID")
+	taskScheduleOpts = knownName("task.WithProcessAt", "task.WithDeadline")
+	taskNew          = knownName("task.New")
+	taskWithID       = knownName("task.WithID")
 )
 
-func calleeName(pass *analysis.Pass, e ast.Expr, match func(*project.Model, types.Object) (string, bool)) (string, bool) {
+func calleeName(pass *analysis.Pass, e ast.Expr, match func(types.Object) (string, bool)) (string, bool) {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
 		return "", false
@@ -205,7 +205,7 @@ func calleeName(pass *analysis.Pass, e ast.Expr, match func(*project.Model, type
 	if fn == nil {
 		return "", false
 	}
-	return match(nil, fn)
+	return match(fn)
 }
 
 func newWithID(pass *analysis.Pass, e ast.Expr) bool {
