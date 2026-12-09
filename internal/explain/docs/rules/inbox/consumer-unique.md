@@ -9,13 +9,22 @@ Uniqueness is checked on full runs, which report both sites.
 ## Example
 
 ```go
-const welcomeConsumer = "notification.schedule-welcome"
+const welcomeRequestConsumer = "notification.request-welcome"
 
-func (h *Handler) Handle(ctx context.Context, msg message.Message, payload *userv1.UserRegistered) error {
-	_, err := h.inbox.JoinTx(ctx, welcomeConsumer, msg.ID(), func(ctx context.Context) error {
-		return h.app.ScheduleWelcome(ctx, payload.GetUserId())
+func (a *Application) RequestWelcomeNotification(ctx context.Context, cmd RequestWelcomeNotification) error {
+	notification, err := domain.NewWelcomeNotification(cmd.Recipient, cmd.Reference)
+	if err != nil {
+		return err
+	}
+	return a.transactor.Within(ctx, func(ctx context.Context) error {
+		_, err := a.inbox.JoinTx(ctx, welcomeRequestConsumer, cmd.Reference, func(ctx context.Context) error {
+			if err := a.repository.Save(ctx, notification); err != nil {
+				return err
+			}
+			return a.dispatcher.DispatchAll(ctx, notification.Events.Drain())
+		})
+		return err
 	})
-	return err
 }
 ```
 
