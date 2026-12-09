@@ -28,14 +28,23 @@ jobs:
         run: make tools
       - name: Verify
         run: make verify
+      # govulncheck runs through go run, so it stays out of go.mod.
+      - name: Vulnerabilities
+        run: make vulncheck
   integration:
     runs-on: ubuntu-latest
     steps:
+      # The schema check replays the patches added since the merge-base with
+      # SCHEMA_BASE, so it needs the history.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version: 1.26.x
       - name: Integration
+        env:
+          SCHEMA_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
         run: make integration
 -- .gitignore --
 # Binaries
@@ -47,6 +56,7 @@ jobs:
 coverage.txt
 -- Makefile --
 BUF_VERSION ?= v1.67.0
+GOVULNCHECK_VERSION ?= v1.10.0
 
 # generate runs buf once the service has local contracts (buf.yaml).
 .PHONY: generate
@@ -58,7 +68,9 @@ test:
 	go test -race ./...
 
 # integration adds the tests behind the integration build tag; they start
-# MySQL with testcontainers, so they need Docker.
+# MySQL with testcontainers, so they need Docker. The schema check replays
+# the patches added since the merge-base with SCHEMA_BASE (origin/HEAD by
+# default).
 .PHONY: integration
 integration:
 	go test -race -tags integration ./...
@@ -70,6 +82,12 @@ vet:
 # verify is the definition of done for a change.
 .PHONY: verify
 verify: generate test vet
+
+# vulncheck reports known vulnerabilities in the code paths the service
+# reaches; go run keeps govulncheck out of go.mod.
+.PHONY: vulncheck
+vulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: server
 server:
@@ -1830,11 +1848,405 @@ func TestXormSlogNamesItsComponent(t *testing.T) {
 		t.Fatalf("xorm log %q has no xorm component", logs.String())
 	}
 }
+-- internal/pkg/database/mysqltest/change.go --
+//go:build integration
+
+package mysqltest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// ErrNoMergeBase means git found no merge-base, so there is no earlier schema to replay patches onto.
+var ErrNoMergeBase = errors.New("no merge-base")
+
+// Change is how a database directory's schema changed since the merge-base.
+type Change struct {
+	// Base is schema.sql at the merge-base, empty when it did not exist yet.
+	Base string
+	// Patches is the patch text added since, new files whole and appended tails of existing ones, by file name.
+	Patches []Patch
+	// Current is schema.sql in the working tree.
+	Current string
+}
+
+// Patch is the text one patch file gained since the merge-base.
+type Patch struct {
+	Name string
+	SQL  string
+}
+
+// ChangeSince reads the Change of dir, a migrations/<db> directory, since the merge-base of HEAD and base.
+func ChangeSince(ctx context.Context, dir, base string) (Change, error) {
+	mergeBase, err := git(ctx, dir, "merge-base", "HEAD", base)
+	if err != nil {
+		return Change{}, fmt.Errorf("%w with %s: %w", ErrNoMergeBase, base, err)
+	}
+	mergeBase = strings.TrimSpace(mergeBase)
+	current, err := os.ReadFile(filepath.Join(dir, "schema.sql"))
+	if err != nil {
+		return Change{}, err
+	}
+	change := Change{Current: string(current)}
+	if change.Base, err = showIfExists(ctx, dir, mergeBase, "schema.sql"); err != nil {
+		return Change{}, err
+	}
+	listed, err := git(ctx, dir, "ls-tree", "--name-only", mergeBase, "--", "patches/")
+	if err != nil {
+		return Change{}, err
+	}
+	now, err := patchNames(dir)
+	if err != nil {
+		return Change{}, err
+	}
+	for name := range strings.Lines(listed) {
+		name = strings.TrimSuffix(name, "\n")
+		if strings.HasSuffix(name, ".sql") && !slices.Contains(now, path.Base(name)) {
+			return Change{}, fmt.Errorf("%s exists at the merge-base but not in the working tree; patches only grow, so restore it and add the change as a new patch", name)
+		}
+	}
+	for _, name := range now {
+		patch, err := addedSince(ctx, dir, mergeBase, name)
+		if err != nil {
+			return Change{}, err
+		}
+		change.Patches = append(change.Patches, patch)
+	}
+	return change, nil
+}
+
+func addedSince(ctx context.Context, dir, mergeBase, name string) (Patch, error) {
+	current, err := os.ReadFile(filepath.Join(dir, "patches", name))
+	if err != nil {
+		return Patch{}, err
+	}
+	before, err := showIfExists(ctx, dir, mergeBase, "patches/"+name)
+	if err != nil {
+		return Patch{}, err
+	}
+	tail, ok := bytes.CutPrefix(current, []byte(before))
+	if !ok {
+		return Patch{}, fmt.Errorf("patches/%s changes text the merge-base already has; patches only append, so restore that text and append the change at the end or in a new patch", name)
+	}
+	return Patch{Name: name, SQL: string(tail)}, nil
+}
+
+func patchNames(dir string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(dir, "patches"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}
+
+func showIfExists(ctx context.Context, dir, rev, name string) (string, error) {
+	if _, err := git(ctx, dir, "cat-file", "-e", rev+":./"+name); err != nil {
+		return "", nil
+	}
+	return git(ctx, dir, "show", rev+":./"+name)
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return string(out), nil
+}
+
+func hasStatements(script string) bool {
+	for line := range strings.Lines(script) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "--") && !strings.HasPrefix(line, "#") {
+			return true
+		}
+	}
+	return false
+}
+-- internal/pkg/database/mysqltest/check.go --
+//go:build integration
+
+package mysqltest
+
+import (
+	"database/sql"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var autoIncrement = regexp.MustCompile(` AUTO_INCREMENT=\d+`)
+
+// Diff builds the merge-base schema plus the added patches and the current schema in two databases, and describes every table where they differ.
+func (s *Server) Diff(t *testing.T, change Change) []string {
+	t.Helper()
+	replayed, err := s.Database(t, change.Base)
+	if err != nil {
+		return []string{fmt.Sprintf("schema.sql at the merge-base fails on an empty database: %v", err)}
+	}
+	for _, patch := range change.Patches {
+		if !hasStatements(patch.SQL) {
+			continue
+		}
+		if _, err := replayed.Exec(patch.SQL); err != nil {
+			return []string{fmt.Sprintf("patches/%s fails on the merge-base schema: %v; correct its added statements so they run after the earlier ones", patch.Name, err)}
+		}
+	}
+	current, err := s.Database(t, change.Current)
+	if err != nil {
+		return []string{fmt.Sprintf("schema.sql fails on an empty database: %v; correct the statement", err)}
+	}
+	want, got := createStatements(t, replayed), createStatements(t, current)
+	var diffs []string
+	for _, table := range sortedKeys(want, got) {
+		if want[table] == got[table] {
+			continue
+		}
+		diffs = append(diffs, fmt.Sprintf(
+			"table %s: the merge-base schema.sql plus the patches added since builds the - lines, schema.sql the + lines:\n%s"+
+				"Make them build the same table: append the statement that takes the merge-base to schema.sql to a patch in patches/, or correct schema.sql",
+			table, lineDiff(want[table], got[table])))
+	}
+	return diffs
+}
+
+// Violations builds script in a fresh database and describes every physical property information_schema reports outside the conventions.
+func (s *Server) Violations(t *testing.T, script string) []string {
+	t.Helper()
+	db, err := s.Database(t, script)
+	if err != nil {
+		return []string{fmt.Sprintf("the schema fails on an empty database: %v; correct the statement", err)}
+	}
+	var violations []string
+	for _, check := range physicalChecks {
+		rows := query(t, db, check.query)
+		for _, row := range rows {
+			violations = append(violations, fmt.Sprintf(check.format, row...))
+		}
+	}
+	return violations
+}
+
+type physicalCheck struct {
+	query  string
+	format string
+}
+
+var physicalChecks = []physicalCheck{
+	{
+		`SELECT table_name, engine FROM information_schema.tables
+		 WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' AND engine <> 'InnoDB'`,
+		"table %s uses engine %s; tables use InnoDB: declare ENGINE=InnoDB",
+	},
+	{
+		`SELECT table_name, table_collation FROM information_schema.tables
+		 WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
+		 AND table_collation NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_0900_bin')`,
+		"table %s uses collation %s; business tables use utf8mb4_unicode_ci and store tables utf8mb4_0900_bin: declare DEFAULT CHARSET=utf8mb4 and one of them",
+	},
+	{
+		`SELECT c.table_name, c.column_name, c.collation_name FROM information_schema.columns c
+		 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+		 WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' AND c.collation_name IS NOT NULL
+		 AND c.collation_name NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_0900_bin')`,
+		"column %s.%s uses collation %s; text columns take the table's utf8mb4 collation: drop the column's CHARACTER SET and COLLATE",
+	},
+	{
+		`SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c
+		 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+		 WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE'
+		 AND c.data_type IN ('float', 'double', 'enum', 'set', 'timestamp', 'datetime')`,
+		"column %s.%s is %s; columns hold DECIMAL or integers for numbers, a TINYINT code or VARCHAR for a choice, and BIGINT Unix time or DATE for time: change its type",
+	},
+	{
+		`SELECT table_name, COUNT(DISTINCT index_name) AS n FROM information_schema.statistics
+		 WHERE table_schema = DATABASE() GROUP BY table_name HAVING n > 16`,
+		"table %s has %s indexes; a table keeps at most 16: drop the indexes no query needs",
+	},
+	{
+		`SELECT table_name, index_name, COUNT(*) AS n FROM information_schema.statistics
+		 WHERE table_schema = DATABASE() GROUP BY table_name, index_name HAVING n > 5`,
+		"index %s.%s covers %s columns; an index covers at most 5: keep the leading columns queries filter on",
+	},
+	{
+		`SELECT table_name, constraint_name FROM information_schema.referential_constraints
+		 WHERE constraint_schema = DATABASE()`,
+		"table %s declares foreign key %s; tables refer to each other by ID alone, with the reference kept by the domain: drop the constraint",
+	},
+	{
+		`SELECT trigger_name, event_object_table FROM information_schema.triggers WHERE trigger_schema = DATABASE()`,
+		"trigger %s on %s; the schema holds tables and indexes, and behaviour lives in the service: drop the trigger and move its logic to a use case",
+	},
+	{
+		`SELECT table_name FROM information_schema.views WHERE table_schema = DATABASE()`,
+		"view %s; the schema holds tables and indexes, and reads live in query repositories: drop the view and move its query there",
+	},
+	{
+		`SELECT routine_type, routine_name FROM information_schema.routines WHERE routine_schema = DATABASE()`,
+		"%s %s; the schema holds tables and indexes, and behaviour lives in the service: drop it and move its logic to Go",
+	},
+	{
+		`SELECT event_name FROM information_schema.events WHERE event_schema = DATABASE()`,
+		"event %s; the schema holds tables and indexes, and scheduled work runs in the service: drop the event and schedule a task",
+	},
+}
+
+func createStatements(t *testing.T, db *sql.DB) map[string]string {
+	t.Helper()
+	statements := map[string]string{}
+	for _, row := range query(t, db, "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'") {
+		table := fmt.Sprint(row[0])
+		var name, statement string
+		if err := db.QueryRow(fmt.Sprintf("SHOW CREATE TABLE `%s`", table)).Scan(&name, &statement); err != nil {
+			t.Fatal(err)
+		}
+		statements[table] = autoIncrement.ReplaceAllString(statement, "")
+	}
+	return statements
+}
+
+func query(t *testing.T, db *sql.DB, statement string, args ...any) [][]any {
+	t.Helper()
+	rows, err := db.Query(statement, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result [][]any
+	for rows.Next() {
+		values := make([]sql.RawBytes, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		row := make([]any, len(values))
+		for i, v := range values {
+			row[i] = string(v)
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func sortedKeys(maps ...map[string]string) []string {
+	var keys []string
+	for _, m := range maps {
+		for key := range m {
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func lineDiff(want, got string) string {
+	wantLines, gotLines := strings.Split(want, "\n"), strings.Split(got, "\n")
+	var diff strings.Builder
+	for _, line := range wantLines {
+		if line != "" && !slices.Contains(gotLines, line) {
+			diff.WriteString("- " + line + "\n")
+		}
+	}
+	for _, line := range gotLines {
+		if line != "" && !slices.Contains(wantLines, line) {
+			diff.WriteString("+ " + line + "\n")
+		}
+	}
+	if diff.Len() == 0 {
+		return "the same lines in a different order\n"
+	}
+	return diff.String()
+}
+-- internal/pkg/database/mysqltest/describe.go --
+//go:build integration
+
+package mysqltest
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"xorm.io/xorm"
+)
+
+// DescribeTable lists table's collation, columns and indexes, one per line, without the table's name or comments.
+func DescribeTable(t *testing.T, engine *xorm.Engine, table string) string {
+	t.Helper()
+	queries := []string{
+		`SELECT table_collation AS v FROM information_schema.tables
+		 WHERE table_schema = DATABASE() AND table_name = ?`,
+		`SELECT CONCAT_WS(' ', column_name, column_type, is_nullable, IFNULL(collation_name, '-')) AS v
+		 FROM information_schema.columns
+		 WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position`,
+		`SELECT CONCAT_WS(' ', index_name, non_unique, GROUP_CONCAT(column_name ORDER BY seq_in_index)) AS v
+		 FROM information_schema.statistics
+		 WHERE table_schema = DATABASE() AND table_name = ?
+		 GROUP BY index_name, non_unique ORDER BY index_name`,
+	}
+	var lines []string
+	for _, query := range queries {
+		rows, err := engine.QueryString(query, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 0 {
+			t.Fatalf("no schema rows for table %s", table)
+		}
+		for _, row := range rows {
+			lines = append(lines, fmt.Sprint(row["v"]))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
 -- internal/pkg/database/mysqltest/mysqltest.go --
 //go:build integration
 
 // Package mysqltest starts MySQL in Docker for integration tests, with
-// migrations/mysql/schema.sql loaded.
+// migrations/mysql/schema.sql loaded, and checks that schema.
+//
+// The schema checks run on a Server: Diff compares schema.sql with the
+// merge-base schema.sql plus the patches added since (ChangeSince), table by
+// table through SHOW CREATE TABLE; Violations reads the physical properties
+// of a built schema from information_schema: InnoDB, utf8mb4 collations,
+// column types, at most 16 indexes per table and 5 columns per index, and no
+// foreign keys, triggers, views, routines or events.
 package mysqltest
 
 import (
@@ -1894,6 +2306,241 @@ func TestMySQLLoadsTheSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+-- internal/pkg/database/mysqltest/schema_integration_test.go --
+//go:build integration
+
+package mysqltest_test
+
+import (
+	"cmp"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"example.com/acme/order/internal/pkg/database/mysqltest"
+)
+
+// migrations is the directory of the database the schema checks cover.
+const migrations = "../../../../migrations/mysql"
+
+// schema.sql equals the merge-base schema plus the patches added since and keeps
+// the physical conventions; both checks reject a fixture that breaks them.
+//
+// SCHEMA_BASE names the branch the change merges into, origin/HEAD by default;
+// without a merge-base with it, as in a clone without history, the replay
+// check skips.
+func TestMySQLSchema(t *testing.T) {
+	server := mysqltest.NewServer(t)
+
+	t.Run("patches since the merge-base build schema.sql", func(t *testing.T) {
+		base := cmp.Or(os.Getenv("SCHEMA_BASE"), "origin/HEAD")
+		change, err := mysqltest.ChangeSince(t.Context(), migrations, base)
+		if errors.Is(err, mysqltest.ErrNoMergeBase) {
+			t.Skipf("%v; set SCHEMA_BASE to the branch this change merges into, such as origin/main, with its history fetched", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, diff := range server.Diff(t, change) {
+			t.Error(diff)
+		}
+	})
+
+	t.Run("schema.sql keeps the physical conventions", func(t *testing.T) {
+		for _, violation := range server.Violations(t, read(t, migrations, "schema.sql")) {
+			t.Error(violation)
+		}
+	})
+
+	t.Run("a patch that schema.sql does not match fails the replay", func(t *testing.T) {
+		change := mysqltest.Change{
+			Base:    read(t, "testdata", "replay", "base.sql"),
+			Patches: []mysqltest.Patch{{Name: "add_email.sql", SQL: read(t, "testdata", "replay", "add_email.sql")}},
+		}
+		change.Current = read(t, "testdata", "replay", "consistent.sql")
+		if diffs := server.Diff(t, change); len(diffs) != 0 {
+			t.Fatalf("consistent fixture: diffs = %q, want none", diffs)
+		}
+		change.Current = read(t, "testdata", "replay", "inconsistent.sql")
+		diffs := server.Diff(t, change)
+		if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "table account:") {
+			t.Fatalf("inconsistent fixture: diffs = %q, want one for table account", diffs)
+		}
+	})
+
+	t.Run("a schema outside the physical conventions fails", func(t *testing.T) {
+		violations := strings.Join(server.Violations(t, read(t, "testdata", "violations.sql")), "\n")
+		for _, want := range []string{
+			"table legacy uses engine MyISAM",
+			"table legacy uses collation latin1_swedish_ci",
+			"column payment.nickname uses collation latin1_swedish_ci",
+			"column payment.amount is float",
+			"column payment.state is enum",
+			"column payment.paid_at is datetime",
+			"index payment.idx_wide covers 6 columns",
+			"table payment declares foreign key fk_payment_account",
+			"trigger payment_touch on payment",
+			"view payment_total",
+			"PROCEDURE payment_purge",
+			"event payment_expire",
+		} {
+			if !strings.Contains(violations, want) {
+				t.Errorf("violations lack %q:\n%s", want, violations)
+			}
+		}
+	})
+}
+
+func read(t *testing.T, elem ...string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(elem...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+-- internal/pkg/database/mysqltest/server.go --
+//go:build integration
+
+package mysqltest
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net"
+	"testing"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/testcontainers/testcontainers-go"
+	mysqlcontainer "github.com/testcontainers/testcontainers-go/modules/mysql"
+)
+
+// Server is one MySQL 8.4 container on which tests create databases of their own.
+type Server struct {
+	addr      string
+	password  string
+	databases int
+}
+
+// NewServer starts MySQL 8.4 as root and stops it when t ends.
+func NewServer(t *testing.T) *Server {
+	t.Helper()
+	ctx := context.Background()
+	const password = "jimu"
+	container, err := mysqlcontainer.Run(ctx, "mysql:8.4",
+		mysqlcontainer.WithDatabase("jimu"),
+		mysqlcontainer.WithUsername("root"),
+		mysqlcontainer.WithPassword(password),
+	)
+	testcontainers.CleanupContainer(t, container)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := container.Host(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := container.MappedPort(ctx, "3306/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Server{addr: net.JoinHostPort(host, port.Port()), password: password}
+}
+
+// Database creates a database of its own, runs script in it, and returns a connection to it with the script's error.
+func (s *Server) Database(t *testing.T, script string) (*sql.DB, error) {
+	t.Helper()
+	s.databases++
+	name := fmt.Sprintf("schema_%d", s.databases)
+	root := s.open(t, "")
+	if _, err := root.Exec(fmt.Sprintf("CREATE DATABASE `%s` DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_unicode_ci", name)); err != nil {
+		t.Fatal(err)
+	}
+	db := s.open(t, name)
+	if !hasStatements(script) {
+		return db, nil
+	}
+	_, err := db.Exec(script)
+	return db, err
+}
+
+func (s *Server) open(t *testing.T, database string) *sql.DB {
+	t.Helper()
+	config := mysql.NewConfig()
+	config.User = "root"
+	config.Passwd = s.password
+	config.Net = "tcp"
+	config.Addr = s.addr
+	config.DBName = database
+	config.MultiStatements = true
+	db, err := sql.Open("mysql", config.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+-- internal/pkg/database/mysqltest/testdata/replay/add_email.sql --
+-- Intent: accounts carry an email address.
+-- Compatibility: the column has a default, so running code keeps working.
+-- Reversal: ALTER TABLE `account` DROP COLUMN `email`;
+ALTER TABLE `account` ADD COLUMN `email` varchar(48) NOT NULL DEFAULT '' COMMENT 'Email address';
+-- internal/pkg/database/mysqltest/testdata/replay/base.sql --
+-- schema.sql at the merge-base: account without email.
+CREATE TABLE `account` (
+  `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+-- internal/pkg/database/mysqltest/testdata/replay/consistent.sql --
+-- schema.sql that the patch builds.
+CREATE TABLE `account` (
+  `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
+  `email` varchar(48) NOT NULL DEFAULT '' COMMENT 'Email address',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+-- internal/pkg/database/mysqltest/testdata/replay/inconsistent.sql --
+-- schema.sql that widened email without a patch saying so.
+CREATE TABLE `account` (
+  `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
+  `email` varchar(64) NOT NULL DEFAULT '' COMMENT 'Email address',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+-- internal/pkg/database/mysqltest/testdata/violations.sql --
+-- One of each physical property the schema check rejects.
+CREATE TABLE `legacy` (
+  `id` int NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=MyISAM DEFAULT CHARSET=latin1;
+
+CREATE TABLE `account` (
+  `id` varchar(36) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `payment` (
+  `id` varchar(36) NOT NULL,
+  `account_id` varchar(36) NOT NULL,
+  `nickname` varchar(32) CHARACTER SET latin1 NOT NULL,
+  `amount` float NOT NULL,
+  `state` enum('open', 'paid') NOT NULL,
+  `paid_at` datetime NOT NULL,
+  `a` int NOT NULL,
+  `b` int NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_wide` (`account_id`, `state`, `paid_at`, `amount`, `a`, `b`),
+  CONSTRAINT `fk_payment_account` FOREIGN KEY (`account_id`) REFERENCES `account` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TRIGGER `payment_touch` BEFORE INSERT ON `payment` FOR EACH ROW SET NEW.a = 1;
+
+CREATE VIEW `payment_total` AS SELECT `account_id`, SUM(`amount`) AS `total` FROM `payment` GROUP BY `account_id`;
+
+CREATE PROCEDURE `payment_purge`() DELETE FROM `payment` WHERE `state` = 'paid';
+
+CREATE EVENT `payment_expire` ON SCHEDULE EVERY 1 DAY DO DELETE FROM `payment` WHERE `state` = 'open';
 -- internal/pkg/database/option_test.go --
 package database_test
 
@@ -2803,3 +3450,6 @@ func exporting() bool {
 -- migrations/mysql/schema.sql --
 -- The complete current schema of the MySQL database. Each table names its
 -- owner: the bounded context or internal/pkg capability that alone maps it.
+-- A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.

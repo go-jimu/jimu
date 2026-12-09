@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/add"
@@ -81,14 +82,21 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	jimu(cli.ExitUsage, "add", "legacy", "--contract", "example.com/idl/gen/legacy/v1")
 	jimu(cli.ExitOK, "add", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
 
-	for _, target := range []string{"verify", "integration"} {
-		cmd := exec.CommandContext(t.Context(), "make", target)
+	for _, command := range [][]string{
+		{"go", "tool", "jimu", "lint", "./..."},
+		{"make", "verify"},
+		{"make", "integration"},
+	} {
+		cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("make %s: %v\n%s", target, err, output)
+			t.Fatalf("%v: %v\n%s", command, err, output)
 		}
-		t.Logf("make %s:\n%s", target, output)
+		if command[1] == "tool" && !strings.Contains(string(output), " 0 errors, 0 warnings") {
+			t.Fatalf("%v reports findings on the added contexts:\n%s", command, output)
+		}
+		t.Logf("%v:\n%s", command, output)
 	}
 }

@@ -18,5 +18,5 @@ const Table = "context/table.sql.tmpl"
 
 // FS holds every layer, one top-level directory each.
 //
-//go:embed all:base all:context all:context-local all:context-external all:buf
+//go:embed all:base all:outbox all:idempotency all:messaging all:tasks all:context all:context-local all:context-external all:buf
 var FS embed.FS

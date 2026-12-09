@@ -9,27 +9,31 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/go-jimu/jimu/internal/add"
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-const newUsage = "Usage: jimu new [--dir <path>] [--dry-run] [--json] <module>"
+const newUsage = "Usage: jimu new [--with <capability>,...] [--dir <path>] [--dry-run] [--json] <module>"
 
 type newResult struct {
-	Module string   `json:"module"`
-	Dir    string   `json:"dir"`
-	DryRun bool     `json:"dry_run"`
-	Files  []string `json:"files"`
-	Next   []string `json:"next,omitempty"`
+	Module       string   `json:"module"`
+	Dir          string   `json:"dir"`
+	Capabilities []string `json:"capabilities"`
+	DryRun       bool     `json:"dry_run"`
+	Files        []string `json:"files"`
+	Next         []string `json:"next,omitempty"`
 }
 
 func runNew(env Env, args []string) int {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dir := flags.String("dir", "", "directory to create; defaults to the module path's last element")
+	with := flags.String("with", "", "comma-separated capabilities: "+strings.Join(skeleton.Names(), ", "))
 	dryRun := flags.Bool("dry-run", false, "list the files without writing them")
 	asJSON := flags.Bool("json", false, "print the result and diagnostics as JSON")
 	positional, err := parseInterspersed(flags, args)
@@ -40,11 +44,17 @@ func runNew(env Env, args []string) int {
 		return report(env, "new", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, newUsage))
 	}
 
-	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Jimu: env.Jimu})
+	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Capabilities: splitList(*with), Jimu: env.Jimu})
 	if err != nil {
 		return report(env, "new", *asJSON, exitCode(err), err)
 	}
-	result := newResult{Module: service.Module, Dir: service.Dir, DryRun: *dryRun, Files: service.Plan.Paths()}
+	result := newResult{
+		Module:       service.Module,
+		Dir:          service.Dir,
+		Capabilities: service.Capabilities,
+		DryRun:       *dryRun,
+		Files:        service.Plan.Paths(),
+	}
 	if !*dryRun {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -66,7 +76,11 @@ func writeNewResult(w io.Writer, asJSON bool, r newResult) {
 	if r.DryRun {
 		verb = "Would create"
 	}
-	fmt.Fprintf(w, "%s %s in %s:\n", verb, r.Module, r.Dir)
+	with := "no capabilities"
+	if len(r.Capabilities) > 0 {
+		with = strings.Join(r.Capabilities, ", ")
+	}
+	fmt.Fprintf(w, "%s %s in %s with %s:\n", verb, r.Module, r.Dir, with)
 	for _, f := range r.Files {
 		fmt.Fprintf(w, "  %s\n", f)
 	}
@@ -76,6 +90,16 @@ func writeNewResult(w io.Writer, asJSON bool, r newResult) {
 			fmt.Fprintf(w, "  %s\n", n)
 		}
 	}
+}
+
+func splitList(list string) []string {
+	var items []string
+	for item := range strings.SplitSeq(list, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {

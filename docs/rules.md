@@ -17,24 +17,32 @@ Columns:
 - **Status**: `planned`, `experimental` (warns), `stable` (fails),
   `deprecated`, or `superseded` (replaced by a mechanism; never shipped).
 
-When a rule is implemented, update its row in the same change. Once the rule
-registry exists in code, it becomes the source and a test keeps this table in
-step with it.
+Rules whose mechanism is `integration test` are tests in the skeleton
+(`internal/pkg/database/mysqltest`, run by `make integration`) rather than
+`jimu lint` checks. A service owns them from `new` on and a jimu upgrade
+does not change them, so they ship `stable` without an experimental
+release.
+
+The registry in `internal/rules` is the source for the `jimu lint` rules: a
+test fails when a registered rule's row here differs from its metadata
+(Checks, Severity, Mechanism, Cost, When, Status), or when a lint rule's row
+that is not `planned` has no registered rule. Update the row in the same
+change as the rule.
 
 ## arch: architecture and dependency boundaries
 
 | ID | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|
-| `arch/context-isolation` | `internal/business/<A>` does not import `internal/business/<B>` or `<B>`'s task contract | error | import | syntax | always | planned |
-| `arch/layer-direction` | domain imports only its own domain; application not infrastructure, transport or `internal/pkg`; transport not infrastructure or `internal/pkg`; infrastructure not transport | error | import | syntax | always | planned |
-| `arch/domain-denylist` | domain does not import other layers, contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog`, or RPC, ORM, broker, DI or OTel SDKs; value and algorithm libraries are allowed | error | import | syntax | always | planned |
-| `arch/core-no-contrib-or-sdk` | application and transport import no `go-jimu/contrib` or storage, messaging or task drivers; application imports no `components/message` (except `message/inbox`) or `event/outbox/publish` | error | import | syntax | always | planned |
-| `arch/provider-placement` | kafka/franz-go only in `internal/pkg/messagebus`; asynq/redis only in `internal/pkg/task`; xorm/pgx/mysql only in infrastructure and `internal/pkg/database`; connect servers only in `transport/connectrpc` and `internal/pkg/connectrpc`; fx only in `<context>.go`, `internal/pkg`, `cmd` | error | import | syntax | always | planned |
-| `arch/contract-visibility` | private/public contracts only in the owning context's transport and other contexts' ACL; integration only in the owner's `publication` and others' messagehandler; task only in the owner's `application/task` and taskhandler; unconventionally named external contracts only in transport and infrastructure | error | import | types | always | planned |
-| `arch/entrypoint-and-pkg-isolation` | `cmd/*` imports only context root packages; `internal/pkg/*` imports no business package or contract | error | import | syntax | always | planned |
-| `arch/no-generic-package-names` | contexts contain only the conventional layer packages; no `common`, `shared`, `utils`, `models` | error | import | syntax | always | planned |
-| `arch/forbidden-deps` | retired or conflicting modules are not imported, such as `github.com/pkg/errors` | error | import | syntax | always | planned |
-| `test/no-prod-import-test-pkgs` | non-test files import no `*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) | error | import | syntax | always | planned |
+| `arch/context-isolation` | `internal/business/<A>` reaches `<B>` through `<B>`'s published contracts; `<B>`'s packages and task contract stay inside `<B>` | error | import | syntax | always | experimental |
+| `arch/layer-direction` | dependencies point inward: domain imports its own domain; application imports domain and its ports; transport imports application and domain; infrastructure imports domain and application | error | import | syntax | always | experimental |
+| `arch/domain-denylist` | domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers | error | import | syntax | always | experimental |
+| `arch/core-no-contrib-or-sdk` | application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http` to infrastructure ACLs, and `components/message` (except `message/inbox`) and `event/outbox/publish` to `infrastructure/publication` | error | import | syntax | always | experimental |
+| `arch/provider-placement` | kafka/franz-go live in `internal/pkg/messagebus`; asynq/redis in `internal/pkg/task`; xorm/pgx/mysql in infrastructure and `internal/pkg/database`; connect servers in `transport/connectrpc` and `internal/pkg/connectrpc`, clients in infrastructure ACLs; fx in `<context>.go`, `internal/pkg`, `cmd` | error | import | syntax | always | experimental |
+| `arch/contract-visibility` | private/public contracts live in the owning context's transport and module and in other contexts' ACL; integration in the owner's `publication` and others' messagehandler; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport, infrastructure and the context module that binds them; `cmd` uses any contract | error | import | syntax | always | experimental |
+| `arch/entrypoint-and-pkg-isolation` | `cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts | error | import | syntax | always | experimental |
+| `arch/no-generic-package-names` | contexts hold the conventional layer packages; packages carry the name of what they own rather than `common`, `shared`, `utils`, `models` | error | import | syntax | always | experimental |
+| `arch/forbidden-deps` | imports use the maintained successor of a retired module, such as `github.com/samber/oops` for `github.com/pkg/errors` | error | import | syntax | always | experimental |
+| `test/no-prod-import-test-pkgs` | `*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) are imported from `_test.go` files | error | import | syntax | always | experimental |
 
 ## Reliability contracts and runtime
 
@@ -107,11 +115,11 @@ step with it.
 |---|---|---|---|---|---|---|
 | `schema/layout-and-owner` | every `CREATE TABLE` in `migrations/<db>/schema.sql` has a valid `-- Owner:`; patches carry `Intent`, `Compatibility`, `Reversal` | error | artifact | artifacts | schema | planned |
 | `schema/table-owner-exclusive` | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | planned |
-| `schema/mysql-storage-and-collation` | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store | error | integration test | real MySQL | MySQL | planned |
+| `schema/mysql-storage-and-collation` | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | stable |
 | `schema/naming-and-comments` | lower snake_case singular table names, `uniq_`/`idx_` indexes, comments on every table and column | error | artifact | artifacts | schema | planned |
 | `schema/prohibited-types-and-ddl` | keyword precheck: no `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | planned |
 | `schema/columns-by-table-role` | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | planned |
-| `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys | error | integration test | real MySQL | MySQL | planned |
+| `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys (InnoDB itself refuses longer keys) | error | integration test | real MySQL | MySQL | stable |
 | `schema/do-ddl-and-capability-sync` | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | planned |
 | `sql/no-orm-autosync` | production code never calls xorm `Sync`, `Sync2` or `CreateTables` | error | symbol | types | xorm | planned |
 | `sql/query-shape` | SQL literals avoid `SELECT *`, column-less `INSERT`, `UPDATE`/`DELETE ... JOIN` or `LIMIT`, and leading-wildcard `LIKE` | warning | custom | syntax | schema | planned |

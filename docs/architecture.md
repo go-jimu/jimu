@@ -47,9 +47,10 @@ Upgrading jimu is a dependency PR in the service:
 ## Packages
 
 Planned layout; `cli`, `create`, `add`, `contract`, `render`, `plan`,
-`skeleton` and `toolchain` exist so far, all under `internal/`. `add` reads
-the facts it needs from the service itself until `project` exists, and
-`contract` loads an external contract with `go list` (`go/packages`).
+`skeleton`, `toolchain`, `lint` (the engine), `rules`, `project` and
+`explain` (with the embedded documents) exist so far, all under
+`internal/`. `contract` loads an external contract for `add --contract`
+with `go list` (`go/packages`).
 
 ```mermaid
 flowchart TD
@@ -110,12 +111,34 @@ creates, each a `text/template` named `<path>.tmpl` with `[[ ]]` delimiters;
 fails when a layer fills a slot no file opens or two layers create one path,
 and a golden txtar file per combination pins the output.
 
+`skeleton.Capabilities` is the registry: names in render order (`outbox`,
+`idempotency`, `messaging`, `tasks`) and what each implies. `--with` takes
+a comma-separated subset; an unknown name exits 2, and implied capabilities
+are added. The packages keep the template's names: `internal/pkg/outbox`,
+`idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
+package that maps it. Each capability with a table tests that `schema.sql`
+builds it as the contrib store's own schema does.
+
+The base carries the schema checks every service runs in `make
+integration` (`internal/pkg/database/mysqltest`): `schema.sql` at the
+merge-base with `SCHEMA_BASE` (CI passes the pull request's base branch;
+the check skips without a merge-base), plus the text the patches gained
+since, must build what `schema.sql` builds, table by table through `SHOW
+CREATE TABLE`; patches only append. `information_schema` then confirms the
+physical properties: InnoDB, `utf8mb4_unicode_ci` or `utf8mb4_0900_bin`, no
+`FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP` or `DATETIME` columns, at most
+16 indexes per table and 5 columns per index, and no foreign keys,
+triggers, views, routines or events. Fixtures that break each check keep
+the checks themselves honest.
+
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
 `make integration` (selected by the `integration` build tag only). `lint`
 joins `verify` with `jimu lint`; until then `verify` is generate, test and
-vet.
+vet. CI also runs `make vulncheck`, which is `go run
+golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
+never enters `go.mod`.
 
 ## Contract placement
 
@@ -129,8 +152,9 @@ the proto package and services decoded from its embedded descriptor.
 Third-party descriptors (`google.*`, `grpc.*`, `opentelemetry.*`) are not
 contracts. A package with services is an RPC contract, one without is a
 message contract. External contracts whose proto package does not follow
-`<ctx>.<private|public|integration|task>.v1` may appear only in transport and
-infrastructure.
+`<ctx>.<private|public|integration|task>.v1` are used in transport and
+infrastructure, and in the context module that registers a handler serving
+them.
 
 ## lint engine
 
@@ -238,8 +262,10 @@ flowchart LR
 
 ## Output contract
 
-- stdout: the result (files written, places to fill in, the next command).
-- stderr: diagnostics. `--json` makes both structured.
+- stdout: the result (files written, places to fill in, the next command;
+  for `lint`, its findings and summary).
+- stderr: diagnostics about the run, such as load errors and unknown build
+  tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`).
 - No prompts; existing files are never overwritten.

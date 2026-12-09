@@ -17,6 +17,56 @@
   a layer creates its own files and fills slots the base opens. A golden
   txtar file pins the base output, and `make e2e` (in CI) runs `new`, then
   the service's `make verify` and `make integration`.
+- Added: `jimu new --with outbox,idempotency,messaging,tasks` adds
+  capabilities as layers: each brings its `internal/pkg` package
+  (`outbox`, `idempotency`, `messagebus`, `task`) with its tests, its
+  `main.go` module and `Option` field, its `defaults.yml` section and its
+  `schema.sql` tables; a capability not chosen leaves no trace.
+  `messaging` implies `outbox`; an unknown capability exits 2. `--json`
+  reports the resolved capabilities. A golden txtar file pins each of the
+  12 combinations, and `make e2e` runs every one.
+- Added: the skeleton's `make integration` checks the schema: the
+  merge-base `schema.sql` (`SCHEMA_BASE`, set by CI to the pull request's
+  base branch) plus the text the patches gained since must build what
+  `schema.sql` builds, and `information_schema` must show only the allowed
+  physical properties. This ships `schema/mysql-storage-and-collation` and
+  `schema/index-caps` as stable; see `docs/rules.md`. Capabilities with
+  tables test them against the contrib store schema.
+- Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
+  with `go run`, so it stays out of the service's `go.mod`.
+- Added: `jimu lint` runs the rules on a service. It loads packages with
+  the `integration` build tag and test files, builds the project model
+  (package roles, capabilities, known components symbols, contracts
+  recognised from generated-code headers and embedded descriptors), runs
+  each rule per package in parallel, and on a full run (`./...` from the
+  module root) runs global rules and checks exemptions. Findings print as
+  text or `--json` with an `explain` pointer; `--rules` selects rules or
+  `group/*`; exit codes 0, 1, 2.
+- Added: exemptions in `jimu.lint.json` with rule, scope (package, file,
+  `file:Symbol`, `table:<name>`), count, reason and optional `until`. Full
+  runs fail on stale and over-count entries; an expired entry fails a change
+  touching its scope (compared with `--base`, default
+  `origin/$GITHUB_BASE_REF` or `origin/HEAD`) and warns otherwise;
+  `contract/*` entries are rejected.
+- Added: `jimu explain` lists every rule and topic, a group, a rule with its
+  metadata and document, or a topic: `workflow` and the judgment topics
+  (aggregate boundaries, best-effort vs must-run, optimistic vs pessimistic
+  locking, ports and ACLs, read models, polling deadlines, expand/contract).
+- Added (experimental, warns): `arch/context-isolation`,
+  `arch/layer-direction`, `arch/domain-denylist`,
+  `arch/core-no-contrib-or-sdk`, `arch/provider-placement`,
+  `arch/contract-visibility`, `arch/entrypoint-and-pkg-isolation`,
+  `arch/no-generic-package-names`, `arch/forbidden-deps` and
+  `test/no-prod-import-test-pkgs`, all through the import policy table. They
+  check production files; `arch/forbidden-deps` checks test files too.
+- Changed: `arch/contract-visibility` costs `syntax`, since contracts are
+  recognised from generated files without type checking; the rules' Checks
+  texts in `docs/rules.md` state the target layout. `arch/core-no-contrib-or-sdk`
+  also keeps `net/http` out of application, as the template's architecture
+  test did.
+- Changed: `arch/contract-visibility` accepts an unconventionally named
+  external contract in the context module `<ctx>.go` too, which registers
+  the handler serving it, as `add --contract` writes.
 - Added: `go tool jimu add <name>` adds a bounded context: a domain
   Aggregate with a factory, `Validate()`, one Domain Event and a
   Repository; the `Create<Aggregate>` use case saving and dispatching in

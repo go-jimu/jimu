@@ -39,36 +39,12 @@ func (Go) Get(ctx context.Context, dir string, queries ...string) error {
 	return run(ctx, dir, "go", append([]string{"get"}, queries...)...)
 }
 
-// Git runs git in a work tree.
-type Git struct{}
-
-// Changed returns the porcelain status lines of the paths, relative to dir, that differ from HEAD or are untracked.
-func (Git) Changed(ctx context.Context, dir string, paths ...string) ([]string, error) {
-	if _, err := output(ctx, dir, "git", "rev-parse", "--is-inside-work-tree"); err != nil {
-		if errors.Is(err, ErrMissing) {
-			return nil, err
-		}
-		return nil, fmt.Errorf("%s: %w", dir, ErrNotRepository)
-	}
-	out, err := output(ctx, dir, "git", append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, paths...)...)
-	if err != nil {
-		return nil, err
-	}
-	var changed []string
-	for line := range strings.Lines(out) {
-		if line = strings.TrimRight(line, "\n"); line != "" {
-			changed = append(changed, line)
-		}
-	}
-	return changed, nil
-}
-
 // Buf runs buf, which local contracts need.
 type Buf struct{}
 
 // Version returns what buf --version prints, such as 1.67.0.
 func (Buf) Version(ctx context.Context, dir string) (string, error) {
-	out, err := output(ctx, dir, "buf", "--version")
+	out, err := capture(ctx, dir, "buf", "--version")
 	return strings.TrimSpace(out), err
 }
 
@@ -78,11 +54,11 @@ func (Buf) Generate(ctx context.Context, dir, path string) error {
 }
 
 func run(ctx context.Context, dir, name string, args ...string) error {
-	_, err := output(ctx, dir, name, args...)
+	_, err := capture(ctx, dir, name, args...)
 	return err
 }
 
-func output(ctx context.Context, dir, name string, args ...string) (string, error) {
+func capture(ctx context.Context, dir, name string, args ...string) (string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {
 		return "", fmt.Errorf("%w: install %s and put it on PATH: %w", ErrMissing, name, err)

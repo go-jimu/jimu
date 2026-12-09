@@ -15,7 +15,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// ErrUsage marks a request new cannot carry out as given: an invalid module path, a taken directory, or a jimu with no version to pin.
+// ErrUsage marks a request new cannot carry out as given: an invalid module path, an unknown capability, a taken directory, or a jimu with no version to pin.
 var ErrUsage = errors.New("usage error")
 
 const replacedVersion = "v0.0.0-00010101000000-000000000000"
@@ -28,9 +28,10 @@ type Jimu struct {
 
 // Request is one run of new.
 type Request struct {
-	Module string
-	Dir    string
-	Jimu   Jimu
+	Module       string
+	Dir          string
+	Capabilities []string
+	Jimu         Jimu
 }
 
 // Data is what skeleton templates see.
@@ -46,17 +47,22 @@ type Go interface {
 	Build(ctx context.Context, dir string) error
 }
 
-// Service is a planned service: its module, its directory and every file to write there.
+// Service is a planned service: its module, its directory, its resolved capabilities and every file to write there.
 type Service struct {
-	Module string
-	Dir    string
-	Plan   plan.Plan
+	Module       string
+	Dir          string
+	Capabilities []string
+	Plan         plan.Plan
 }
 
-// Plan validates req and renders the base skeleton into a Plan without writing anything.
+// Plan validates req and renders the base and the chosen capabilities into a Plan without writing anything.
 func Plan(req Request) (Service, error) {
 	if err := module.CheckPath(req.Module); err != nil {
 		return Service{}, usage(fmt.Errorf("%w; pass a module path such as github.com/acme/order", err))
+	}
+	capabilities, err := skeleton.Resolve(req.Capabilities)
+	if err != nil {
+		return Service{}, usage(err)
 	}
 	jimu, err := pin(req.Jimu)
 	if err != nil {
@@ -70,7 +76,7 @@ func Plan(req Request) (Service, error) {
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return Service{}, usage(fmt.Errorf("%s exists; new writes into a new directory, so pass --dir with a free path", dir))
 	}
-	files, err := render.Render(skeleton.FS, []string{skeleton.Base}, Data{Module: req.Module, Name: name, Jimu: jimu})
+	files, err := render.Render(skeleton.FS, skeleton.Layers(capabilities), Data{Module: req.Module, Name: name, Jimu: jimu})
 	if err != nil {
 		return Service{}, err
 	}
@@ -78,7 +84,7 @@ func Plan(req Request) (Service, error) {
 	for i, f := range files {
 		p.Files[i] = plan.File{Path: f.Path, Data: f.Data}
 	}
-	return Service{Module: req.Module, Dir: dir, Plan: p}, nil
+	return Service{Module: req.Module, Dir: dir, Capabilities: capabilities, Plan: p}, nil
 }
 
 // Write writes s, runs go mod tidy and go build, and removes the directory again when any step fails.

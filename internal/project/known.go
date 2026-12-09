@@ -1,0 +1,197 @@
+package project
+
+import (
+	"path"
+	"strings"
+)
+
+// Category is a dependency category that import policies refer to.
+type Category string
+
+// Dependency categories, assigned by the known-package index.
+const (
+	CatHTTP              Category = "net/http"
+	CatLog               Category = "standard logging"
+	CatSQL               Category = "database/sql"
+	CatDatabase          Category = "database driver or ORM"
+	CatContrib           Category = "go-jimu/contrib adapter"
+	CatKafka             Category = "Kafka client"
+	CatTaskQueue         Category = "task queue or Redis client"
+	CatBroker            Category = "message broker client"
+	CatConnect           Category = "connect"
+	CatRPC               Category = "RPC or protobuf runtime"
+	CatDI                Category = "dependency injection"
+	CatOTel              Category = "OpenTelemetry"
+	CatComponentsRuntime Category = "go-jimu/components runtime"
+	CatTestSupport       Category = "test support"
+	CatRetired           Category = "retired module"
+)
+
+// Capability is a feature a service opts into by using its components package or artifacts.
+type Capability string
+
+// Capabilities detected from the known-package index.
+const (
+	CapTransaction Capability = "transaction"
+	CapEvent       Capability = "event"
+	CapOutbox      Capability = "outbox"
+	CapIdempotency Capability = "idempotency"
+	CapInbox       Capability = "inbox"
+	CapMessaging   Capability = "messaging"
+	CapTasks       Capability = "tasks"
+	CapRetry       Capability = "retry"
+	CapFSM         Capability = "fsm"
+	CapXorm        Capability = "xorm"
+)
+
+// Symbol is a qualified package-level identifier of components or contrib that rules refer to.
+type Symbol struct {
+	Path string
+	Name string
+}
+
+const (
+	components = "github.com/go-jimu/components"
+	contrib    = "github.com/go-jimu/contrib"
+)
+
+type knownPackages struct {
+	category Category
+	prefixes []string
+}
+
+var categoryIndex = []knownPackages{
+	{CatHTTP, []string{"net/http"}},
+	{CatLog, []string{"log"}},
+	{CatSQL, []string{"database/sql"}},
+	{CatDatabase, []string{"xorm.io/", "gorm.io/", "github.com/jmoiron/sqlx", "github.com/go-sql-driver/mysql", "github.com/jackc/pgx", "github.com/lib/pq"}},
+	{CatContrib, []string{contrib}},
+	{CatKafka, []string{"github.com/twmb/franz-go", "github.com/segmentio/kafka-go", "github.com/IBM/sarama", "github.com/Shopify/sarama", "github.com/confluentinc/confluent-kafka-go", contrib + "/message/kafka"}},
+	{CatTaskQueue, []string{"github.com/hibiken/asynq", "github.com/redis/go-redis", "github.com/go-redis/redis", "github.com/gomodule/redigo", contrib + "/task/asynq"}},
+	{CatBroker, []string{"github.com/nats-io/", "github.com/rabbitmq/amqp091-go", "github.com/streadway/amqp"}},
+	{CatConnect, []string{"connectrpc.com/"}},
+	{CatRPC, []string{"google.golang.org/grpc", "google.golang.org/protobuf", "github.com/golang/protobuf", "net/rpc"}},
+	{CatDI, []string{"go.uber.org/fx", "go.uber.org/dig", "github.com/google/wire"}},
+	{CatOTel, []string{"go.opentelemetry.io/"}},
+}
+
+var componentsValuePackages = map[string]bool{
+	components:                 true,
+	components + "/event":      true,
+	components + "/fsm":        true,
+	components + "/validation": true,
+}
+
+var retired = map[string]string{
+	"github.com/pkg/errors":          "github.com/samber/oops",
+	"github.com/golang/protobuf":     "google.golang.org/protobuf",
+	"github.com/bufbuild/connect-go": "connectrpc.com/connect",
+	"github.com/satori/go.uuid":      "github.com/google/uuid",
+}
+
+var capabilityIndex = []struct {
+	capability Capability
+	prefixes   []string
+}{
+	{CapTransaction, []string{components + "/transaction"}},
+	{CapEvent, []string{components + "/event"}},
+	{CapOutbox, []string{components + "/event/outbox"}},
+	{CapIdempotency, []string{components + "/idempotency"}},
+	{CapInbox, []string{components + "/message/inbox"}},
+	{CapMessaging, []string{components + "/message"}},
+	{CapTasks, []string{components + "/task"}},
+	{CapRetry, []string{components + "/retry"}},
+	{CapFSM, []string{components + "/fsm"}},
+	{CapXorm, []string{"xorm.io/xorm", contrib + "/transaction/xorm"}},
+}
+
+var symbolIndex = map[string]Symbol{
+	"transaction.Transactor":        {components + "/transaction", "Transactor"},
+	"transaction.Manager":           {components + "/transaction", "Manager"},
+	"transaction.Detach":            {components + "/transaction", "Detach"},
+	"event.Event":                   {components + "/event", "Event"},
+	"outbox.Bind":                   {components + "/event/outbox", "Bind"},
+	"outbox.MarkDone":               {components + "/event/outbox", "MarkDone"},
+	"publish.Bind":                  {components + "/event/outbox/publish", "Bind"},
+	"idempotency.Do":                {components + "/idempotency", "Do"},
+	"idempotency.DoWithin":          {components + "/idempotency", "DoWithin"},
+	"idempotency.Fingerprint":       {components + "/idempotency", "Fingerprint"},
+	"idempotency.Request":           {components + "/idempotency", "Request"},
+	"inbox.Inbox":                   {components + "/message/inbox", "Inbox"},
+	"message.Publisher":             {components + "/message", "Publisher"},
+	"message.Bind":                  {components + "/message", "Bind"},
+	"message.Chain":                 {components + "/message", "Chain"},
+	"task.Definition":               {components + "/task", "Definition"},
+	"task.Enqueuer":                 {components + "/task", "Enqueuer"},
+	"task.NewPeriodic":              {components + "/task", "NewPeriodic"},
+	"task.ExecutionInfoFromContext": {components + "/task", "ExecutionInfoFromContext"},
+	"task.Chain":                    {components + "/task", "Chain"},
+	"retry.Do":                      {components + "/retry", "Do"},
+	"retry.DoValue":                 {components + "/retry", "DoValue"},
+	"fsm.MustFreeze":                {components + "/fsm", "MustFreeze"},
+	"jimuxorm.DB":                   {contrib + "/transaction/xorm", "DB"},
+}
+
+// Categorize returns the dependency categories of the package at importPath.
+func Categorize(importPath string) []Category {
+	var cats []Category
+	for _, k := range categoryIndex {
+		if matchesAny(importPath, k.prefixes) {
+			cats = append(cats, k.category)
+		}
+	}
+	if strings.HasPrefix(importPath, components+"/") && !componentsValuePackages[importPath] {
+		cats = append(cats, CatComponentsRuntime)
+	}
+	if isTestSupport(importPath) {
+		cats = append(cats, CatTestSupport)
+	}
+	if Replacement(importPath) != "" {
+		cats = append(cats, CatRetired)
+	}
+	return cats
+}
+
+// Replacement returns the module that replaces a retired import path, or "" when it is not retired.
+func Replacement(importPath string) string {
+	for old, repl := range retired {
+		if within(importPath, old) {
+			return repl
+		}
+	}
+	return ""
+}
+
+// LookupSymbol returns the known symbol registered under a name such as "transaction.Transactor".
+func LookupSymbol(name string) (Symbol, bool) {
+	s, ok := symbolIndex[name]
+	return s, ok
+}
+
+func capabilitiesOf(importPath string) []Capability {
+	var caps []Capability
+	for _, k := range capabilityIndex {
+		if matchesAny(importPath, k.prefixes) {
+			caps = append(caps, k.capability)
+		}
+	}
+	return caps
+}
+
+func isTestSupport(importPath string) bool {
+	base := path.Base(importPath)
+	return len(base) > len("test") && strings.HasSuffix(base, "test") && base != "latest"
+}
+
+func matchesAny(importPath string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasSuffix(p, "/") && strings.HasPrefix(importPath, p) || within(importPath, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func within(importPath, prefix string) bool {
+	return importPath == prefix || strings.HasPrefix(importPath, prefix+"/")
+}
