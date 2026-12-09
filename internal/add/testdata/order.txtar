@@ -363,10 +363,7 @@ import "context"
 type Repository interface {
 	// Get returns the Order with the ID, or ErrOrderNotFound.
 	Get(context.Context, string) (*Order, error)
-	// Save inserts an Aggregate whose Version is 0, or updates one whose
-	// Version matches the stored row and returns ErrConcurrentModification
-	// when it does not. A saved instance keeps its old Version, so a further
-	// change starts from a fresh Get.
+	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
 	Save(context.Context, *Order) error
 }
 -- internal/business/order/infrastructure/convert.go --
