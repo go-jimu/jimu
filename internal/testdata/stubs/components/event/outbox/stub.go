@@ -29,3 +29,13 @@ func Bind[E event.Event](ob *Outbox, name string, fn func(context.Context, E) er
 
 // MarkDone mirrors the components function.
 func MarkDone(ctx context.Context) error { return nil }
+
+// Handler mirrors the components interface.
+type Handler interface {
+	Name() string
+}
+
+// NewHandler mirrors the components function.
+func NewHandler[E event.Event](name string, fn func(context.Context, E) error, opts ...HandlerOption) (Handler, error) {
+	return nil, nil
+}

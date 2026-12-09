@@ -54,7 +54,7 @@ func checkServerHardening(pass *analysis.Pass, _ *project.Model, _ project.Role)
 }
 
 func checkHTTPServer(pass *analysis.Pass, lit *ast.CompositeLit) {
-	n := namedOf(pass.TypesInfo.TypeOf(lit))
+	n := namedTypeOf(pass.TypesInfo.TypeOf(lit))
 	if n == nil || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != "net/http" || n.Obj().Name() != "Server" {
 		return
 	}
@@ -148,7 +148,7 @@ func checkFullOptionLogs(pass *analysis.Pass, _ *project.Model, role project.Rol
 }
 
 func isOptionType(pkg *types.Package, t types.Type) bool {
-	n := namedOf(t)
+	n := namedTypeOf(t)
 	if n == nil || n.Obj().Pkg() != pkg || n.Obj().Name() != "Option" {
 		return false
 	}

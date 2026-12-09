@@ -19,6 +19,9 @@ func WriteText(w io.Writer, res *Result) {
 	for _, p := range res.Problems {
 		fmt.Fprintf(w, "%s: exemptions[%d] [%s]: %s See %s workflow.\n", ExemptionFileName, p.Index, p.Severity, p.Message, ExplainCommand)
 	}
+	if res.Fixed > 0 {
+		fmt.Fprintf(w, "fixed %d %s with safe fixes; the results below are from linting again.\n", res.Fixed, plural(res.Fixed, "diagnostic"))
+	}
 	errs, warns := res.counts()
 	if res.Full {
 		fmt.Fprintf(w, "full run: %d rules, %d errors, %d warnings, %d exemptions applied.\n", res.Rules, errs, warns, res.Applied)
@@ -51,6 +54,7 @@ type jsonProblem struct {
 type jsonResult struct {
 	Run         string           `json:"run"`
 	Rules       int              `json:"rules"`
+	Fixed       int              `json:"fixed"`
 	Errors      int              `json:"errors"`
 	Warnings    int              `json:"warnings"`
 	Diagnostics []jsonDiagnostic `json:"diagnostics"`
@@ -62,7 +66,7 @@ type jsonResult struct {
 
 // WriteJSON writes the result as one JSON object.
 func WriteJSON(w io.Writer, res *Result) error {
-	out := jsonResult{Run: "partial", Rules: res.Rules, Diagnostics: []jsonDiagnostic{}}
+	out := jsonResult{Run: "partial", Rules: res.Rules, Fixed: res.Fixed, Diagnostics: []jsonDiagnostic{}}
 	if res.Full {
 		out.Run = "full"
 	}
@@ -99,4 +103,11 @@ func (r *Result) counts() (errs, warns int) {
 		}
 	}
 	return errs, warns
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }

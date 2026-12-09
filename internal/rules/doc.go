@@ -8,9 +8,16 @@
 // document in internal/explain.
 //
 // A package-scope rule is an analysis.Analyzer built from the project model.
-// The import policy mechanism (importpolicy.go) turns a table of rows (source
-// role, target role, category or contract) into such an analyzer; a global
-// rule reads per-package facts in the global phase of a full run.
+// Each mechanism turns a table of rows into such an analyzer: import policy
+// (importpolicy.go: source role, target role, category or contract), symbol
+// policy (symbolpolicy.go: known symbols and the roles where a use is
+// reported), tag policy (tagpolicy.go: struct-type predicate and tag check)
+// and registered values (registeredvalues.go: call arguments or struct
+// fields that must be constant, formatted and unique). A global rule reads
+// per-package facts in the global phase of a full run; a registered-value
+// rule's analyzer returns those facts itself, so a partial run still checks
+// each package. A rule with Fix set offers only fixes that keep behaviour,
+// which jimu lint --fix applies.
 //
 // Artifact rules (schema/*, config/*, proto/*, hygiene/*) are global rules
 // that join the artifact facts of project.Model with facts small analyzers

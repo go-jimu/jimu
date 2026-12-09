@@ -84,32 +84,17 @@ func importPolicy(id, doc string, rows []importRow, pkgRows []packageRow) func(*
 }
 
 func runImportPolicy(pass *analysis.Pass, m *project.Model, rows []importRow, pkgRows []packageRow) {
-	pkgPath := strings.TrimSuffix(pass.Pkg.Path(), "_test")
-	role := m.Role(pkgPath)
-	if role.Area == project.AreaExternal || strings.HasSuffix(pkgPath, ".test") {
-		return
-	}
-	rel := strings.TrimPrefix(strings.TrimPrefix(pkgPath, m.Module), "/")
-	if rel == "" {
-		rel = "."
-	}
-	files := sortedFiles(pass)
 	checked := false
-	for _, f := range files {
-		name := pass.Fset.Position(f.Package).Filename
-		if !inside(m.Root, name) {
-			continue
+	for _, f := range moduleFiles(pass, m) {
+		if !f.Test && !checked {
+			checked = checkPackage(pass, f.File, f.Source, pkgRows)
 		}
-		src := Source{Path: pkgPath, Rel: rel, Role: role, File: filepath.Base(name), Test: strings.HasSuffix(name, "_test.go")}
-		if !src.Test && !checked {
-			checked = checkPackage(pass, f, src, pkgRows)
-		}
-		for _, spec := range f.Imports {
+		for _, spec := range f.File.Imports {
 			path, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
 				continue
 			}
-			checkImport(pass, spec, src, target(m, path), rows)
+			checkImport(pass, spec, f.Source, target(m, path), rows)
 		}
 	}
 }

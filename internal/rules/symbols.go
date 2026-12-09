@@ -11,7 +11,7 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-func symbolOf(obj types.Object) project.Symbol {
+func objectSymbol(obj types.Object) project.Symbol {
 	if f, ok := obj.(*types.Func); obj == nil || (ok && f == nil) || obj.Pkg() == nil {
 		return project.Symbol{}
 	}
@@ -19,7 +19,7 @@ func symbolOf(obj types.Object) project.Symbol {
 	if f, ok := obj.(*types.Func); ok {
 		f = f.Origin()
 		if recv := f.Signature().Recv(); recv != nil {
-			if n := namedOf(recv.Type()); n != nil {
+			if n := namedTypeOf(recv.Type()); n != nil {
 				name = n.Obj().Name() + "." + name
 			}
 		}
@@ -28,7 +28,7 @@ func symbolOf(obj types.Object) project.Symbol {
 }
 
 func isSymbol(obj types.Object, names ...string) bool {
-	got := symbolOf(obj)
+	got := objectSymbol(obj)
 	if got.Path == "" {
 		return false
 	}
@@ -40,7 +40,7 @@ func isSymbol(obj types.Object, names ...string) bool {
 	return false
 }
 
-func namedOf(t types.Type) *types.Named {
+func namedTypeOf(t types.Type) *types.Named {
 	t = types.Unalias(t)
 	for p, ok := t.(*types.Pointer); ok; p, ok = t.(*types.Pointer) {
 		t = types.Unalias(p.Elem())
@@ -52,7 +52,7 @@ func namedOf(t types.Type) *types.Named {
 }
 
 func isNamedSymbol(t types.Type, name string) bool {
-	n := namedOf(t)
+	n := namedTypeOf(t)
 	return n != nil && isSymbol(n.Obj(), name)
 }
 
@@ -77,7 +77,7 @@ func inModule(m *project.Model, path string) bool {
 }
 
 func isRepositoryType(t types.Type) bool {
-	n := namedOf(t)
+	n := namedTypeOf(t)
 	return n != nil && strings.HasSuffix(n.Obj().Name(), "Repository")
 }
 

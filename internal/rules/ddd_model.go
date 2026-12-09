@@ -10,7 +10,7 @@ import (
 )
 
 func isAggregate(m *project.Model, t types.Type) bool {
-	n := namedOf(t)
+	n := namedTypeOf(t)
 	if n == nil || n.Obj().Pkg() == nil || m.Role(n.Obj().Pkg().Path()).Layer != project.LayerDomain {
 		return false
 	}
@@ -28,7 +28,7 @@ func isAggregate(m *project.Model, t types.Type) bool {
 }
 
 func typeName(t types.Type) string {
-	if n := namedOf(t); n != nil && n.Obj().Pkg() != nil {
+	if n := namedTypeOf(t); n != nil && n.Obj().Pkg() != nil {
 		return n.Obj().Pkg().Name() + "." + n.Obj().Name()
 	}
 	return types.TypeString(t, nil)

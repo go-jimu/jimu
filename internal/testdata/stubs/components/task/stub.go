@@ -4,6 +4,7 @@ package task
 import (
 	"context"
 	"log/slog"
+	"time"
 )
 
 // Stub keeps the package non-empty.
@@ -81,4 +82,44 @@ func Recover() Middleware { return nil }
 // Bind mirrors the components function.
 func Bind[T any](registry *SchemaRegistry, registrar Registrar, def Definition, fn func(context.Context, Task, *T) error, opts ...HandlerOption) error {
 	return nil
+}
+
+// Option mirrors the components type.
+type Option func(*Task)
+
+// Schedule mirrors the components type.
+type Schedule struct{}
+
+// Periodic mirrors the components type.
+type Periodic struct{}
+
+// ExecutionInfo mirrors the components type.
+type ExecutionInfo struct {
+	TaskID     string
+	RetryCount int
+}
+
+// New mirrors the components function.
+func New(def Definition, payload []byte, opts ...Option) (Task, error) { return Task{}, nil }
+
+// WithID mirrors the components function.
+func WithID(id string) Option { return nil }
+
+// WithProcessAt mirrors the components function.
+func WithProcessAt(t time.Time) EnqueueOption { return nil }
+
+// WithDeadline mirrors the components function.
+func WithDeadline(t time.Time) EnqueueOption { return nil }
+
+// WithMaxRetry mirrors the components function.
+func WithMaxRetry(n int) EnqueueOption { return nil }
+
+// NewPeriodic mirrors the components function.
+func NewPeriodic(name string, schedule Schedule, t Task, opts ...EnqueueOption) (Periodic, error) {
+	return Periodic{}, nil
+}
+
+// ExecutionInfoFromContext mirrors the components function.
+func ExecutionInfoFromContext(ctx context.Context) (ExecutionInfo, bool) {
+	return ExecutionInfo{}, false
 }

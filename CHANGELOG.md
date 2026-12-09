@@ -120,6 +120,36 @@
 - Fixed: the test variant of a `main` package with tests (go/packages leaves
   its `ForTest` empty) replaces the plain package, so `cmd/*` is analysed
   once and its diagnostics are not doubled.
+- Added: the symbol policy, tag policy and registered-value mechanisms, each
+  a table of rows: a symbol row names known symbols and the package roles
+  where using them is reported; a tag row names a struct-type predicate and
+  the tag check; a registered value names the call arguments or struct
+  fields that register it, an optional format, and is checked constant per
+  package and unique in the repository in the global phase. A constant
+  returned by a function such as a handler's `Name()` counts as constant.
+- Added: `jimu lint --fix` applies the fixes of rules marked safe, lints
+  again and reports the remaining diagnostics with the number fixed
+  (`fixed` in `--json`).
+- Added (experimental, warns): `tx/no-raw-db-in-business`,
+  `tx/app-transactor-only`, `message/publisher-placement`,
+  `task/no-exec-info-in-domain`, `ddd/uuid-v7-only` (safe fix to
+  `uuid.Must(uuid.NewV7())`), `ddd/cqrs-query-read-only`,
+  `ddd/transport-thin-adapter`, `sql/no-orm-autosync` and
+  `log/use-ctx-and-logging-error` through the symbol policy;
+  `outbox/event-json-tags`, `idempotency/snapshot-json-tags`,
+  `xorm/quoted-column-tag` (safe fix quoting plain column names),
+  `xorm/do-has-table-name`, `ddd/no-infra-tags-in-domain` and
+  `ddd/no-validate-tags-outside-domain` through the tag policy;
+  `outbox/handler-name-unique`, `idempotency/scope-unique`,
+  `inbox/consumer-unique`, `task/kind-unique-and-periodic` and
+  `lifecycle/no-go-or-init-in-business` through registered values, whose
+  duplicates a full run reports at every site.
+- Changed: the Checks texts of these rules in `docs/rules.md` state the
+  target; `outbox/handler-name-unique` covers `outbox.NewHandler` too, and
+  `lifecycle/no-go-or-init-in-business` costs `types`, since it resolves
+  `pkg.Runtime` and `pkg.Background` by type.
+- Changed: the skeleton's ConnectRPC server logs its start with
+  `InfoContext`, as `log/use-ctx-and-logging-error` asks.
 - Added: the transaction-region analysis. Built once per package with SSA
   and shared by every rule that needs it, it finds the callbacks of
   `Transactor.Within`, `Manager.Within`/`WithinOrJoin`,
@@ -149,9 +179,6 @@
   reports a wrap of an error the module already wrapped at its origin, and
   accepts the first wrap of a library error a private helper passes through.
   `sql/query-shape` activates with the `schema` capability.
-- Fixed: `jimu lint` analysed a package with in-package tests twice (once
-  as itself, once as its test variant), so its findings printed twice; it
-  now analyses the test variant alone.
 
 ## v0.1.0
 

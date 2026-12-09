@@ -46,6 +46,9 @@ checks. Each diagnostic reads:
 
 Make the change the diagnostic names, then run lint again. `go tool jimu
 explain <rule>` shows a compliant example and how to move existing code.
+`go tool jimu lint --fix ./...` applies the fixes a rule marks safe (such as
+`uuid.Must(uuid.NewV7())` for `uuid.New()`), lints again and reports what
+remains.
 Experimental rules report warnings for one minor version and become errors
 in the next, so fix warnings in the change that introduced them. `--json`
 prints the same result as one JSON object, and the exit code is 0 when no

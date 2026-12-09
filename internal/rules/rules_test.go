@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,12 +36,21 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
+			run := analysistest.Run
+			if r.Fix {
+				run = analysistest.RunWithSuggestedFixes
+			}
 			reported := 0
-			for _, res := range analysistest.Run(t, dir, r.Analyzer(p.Model), "./...") {
+			var facts []any
+			for _, res := range run(t, dir, r.Analyzer(p.Model), "./...") {
+				facts = append(facts, res.Result)
 				for _, d := range res.Diagnostics {
 					reported++
 					assertGuiding(t, d.Message)
 				}
+			}
+			if r.Global != nil {
+				assertGlobal(t, dir, r.Global.Run(p.Model, facts))
 			}
 			if reported == 0 {
 				t.Errorf("rule %s reported nothing on its fixture", r.ID)
@@ -83,5 +93,58 @@ func assertGuiding(t *testing.T, msg string) {
 	_, guidance, _ := strings.Cut(msg, ". ")
 	if negation.MatchString(guidance) {
 		t.Errorf("message %q names what to avoid; state the target and the change that reaches it", msg)
+	}
+}
+
+var globalMarker = regexp.MustCompile("// global ((?:`[^`]*`\\s*)+)$")
+
+func assertGlobal(t *testing.T, dir string, findings []rules.Finding) {
+	t.Helper()
+	expected := map[string][]*regexp.Regexp{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			m := globalMarker.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			for _, pattern := range regexp.MustCompile("`[^`]*`").FindAllString(m[1], -1) {
+				key := fmt.Sprintf("%s:%d", path, i+1)
+				expected[key] = append(expected[key], regexp.MustCompile(strings.Trim(pattern, "`")))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expected) == 0 {
+		t.Errorf("fixture %s has no // global markers for the rule's global phase", dir)
+	}
+	for _, f := range findings {
+		assertGuiding(t, f.Message)
+		key := fmt.Sprintf("%s:%d", f.Position.Filename, f.Position.Line)
+		matched := false
+		for i, re := range expected[key] {
+			if re.MatchString(f.Message) {
+				expected[key] = append(expected[key][:i], expected[key][i+1:]...)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Errorf("%s: unexpected global finding %q", key, f.Message)
+		}
+	}
+	for key, rest := range expected {
+		for _, re := range rest {
+			t.Errorf("%s: no global finding matched %q", key, re)
+		}
 	}
 }

@@ -137,7 +137,7 @@ var handlersBoundInModule = Rule{
 	Analyzer:  customRule("wiring/handlers-bound-in-module", "Every provided handler is bound.", checkHandlersBound),
 }
 
-var registration = regexp.MustCompile(`^(Register\w*Handler|Bind)$`)
+var handlerRegistration = regexp.MustCompile(`^(Register\w*Handler|Bind)$`)
 
 type providedHandler struct {
 	arg    ast.Expr
@@ -233,7 +233,7 @@ func boundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr) []types.Ty
 			return true
 		}
 		callee := calleeOf(pass.TypesInfo, call)
-		if callee == nil || !registration.MatchString(callee.Name()) {
+		if callee == nil || !handlerRegistration.MatchString(callee.Name()) {
 			return true
 		}
 		for _, a := range call.Args {

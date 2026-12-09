@@ -83,9 +83,11 @@ type Rule struct {
 
 // Global is the global-phase part of a rule: it reads per-package facts and artifact facts, never source.
 //
-// Facts is optional: a rule over artifacts alone has none and Run gets nil
-// facts. Command runs an external tool instead of Run; its error is an
-// environment error (exit 2) and its warnings go to stderr.
+// Facts is optional: with it nil, a rule that has an Analyzer gets that
+// Analyzer's results as facts (a partial run then keeps only the Analyzer),
+// and a rule over artifacts alone gets nil facts. Command runs an external
+// tool instead of Run; its error is an environment error (exit 2) and its
+// warnings go to stderr.
 type Global struct {
 	Facts   func(*project.Model) *analysis.Analyzer
 	Run     func(m *project.Model, facts []any) []Finding

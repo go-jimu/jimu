@@ -54,7 +54,7 @@ func callName(f *types.Func) string {
 	if f == nil {
 		return "the call"
 	}
-	s := symbolOf(f)
+	s := objectSymbol(f)
 	pkg := f.Pkg().Name()
 	return pkg + "." + s.Name
 }
@@ -235,9 +235,9 @@ func externalIO(m *project.Model, f *types.Func) string {
 		return callName(f)
 	}
 	if f.Pkg().Path() == "net/http" && httpCalls[f.Name()] {
-		return "net/http " + symbolOf(f).Name
+		return "net/http " + objectSymbol(f).Name
 	}
-	n := namedOf(recvType(f))
+	n := namedTypeOf(recvType(f))
 	if n == nil || n.Obj().Pkg() == nil || !strings.HasSuffix(n.Obj().Name(), "Client") {
 		return ""
 	}

@@ -62,16 +62,19 @@ func TestLoadDescribesTheService(t *testing.T) {
 	}
 }
 
-func TestLoadAnalysesAPackageWithTestsOnce(t *testing.T) {
-	p := load(t, "./internal/business/order/application")
-	var units []string
+func TestLoadAnalysesEachFileOnce(t *testing.T) {
+	p := load(t, "./...")
+	units := map[string]string{}
 	for _, pkg := range p.Packages {
-		if pkg.PkgPath == "example.com/svc/internal/business/order/application" {
-			units = append(units, pkg.ID)
+		for _, file := range pkg.CompiledGoFiles {
+			if prev, dup := units[file]; dup {
+				t.Errorf("%s is in two analysis units: %s and %s", file, prev, pkg.ID)
+			}
+			units[file] = pkg.ID
 		}
 	}
-	if len(units) != 1 {
-		t.Errorf("analysis units for the application package = %q, want only its test variant", units)
+	if len(units) == 0 {
+		t.Fatal("Load returned no files")
 	}
 }
 
