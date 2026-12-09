@@ -134,7 +134,9 @@ the checks themselves honest.
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
-`make integration` (selected by the `integration` build tag only). `make
+`make integration` (only the `Test` functions declared in files behind
+`//go:build integration`, found with grep and passed to `-run`, so unit
+tests run once, in `make test`). `make
 lint` is `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
 the service. CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck

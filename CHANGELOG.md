@@ -255,6 +255,9 @@
   its own rationale starts with `[critical]`, so a rationale that mentions
   the word, or another retraction of the same version, no longer fails
   every run.
+- Fixed: the skeleton's `make integration` runs only the tests declared in
+  files behind `//go:build integration`, passed to `go test -run`, instead
+  of every unit test again.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu
