@@ -65,3 +65,21 @@ func TestChangedFilesReportsAMissingBase(t *testing.T) {
 		t.Error("ChangedFiles with an unknown base succeeded, want an error")
 	}
 }
+
+func TestDefaultBaseFollowsTheGitHubEvent(t *testing.T) {
+	tests := []struct {
+		baseRef, event, refName, want string
+	}{
+		{"main", "pull_request", "12/merge", "origin/main"},
+		{"", "push", "main", "origin/main"},
+		{"", "", "", "origin/HEAD"},
+	}
+	for _, tt := range tests {
+		t.Setenv("GITHUB_BASE_REF", tt.baseRef)
+		t.Setenv("GITHUB_EVENT_NAME", tt.event)
+		t.Setenv("GITHUB_REF_NAME", tt.refName)
+		if got := toolchain.DefaultBase(); got != tt.want {
+			t.Errorf("DefaultBase with base ref %q, event %q, ref %q = %q, want %q", tt.baseRef, tt.event, tt.refName, got, tt.want)
+		}
+	}
+}

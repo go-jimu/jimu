@@ -243,6 +243,14 @@
   recognition, and the context directories `wiring/context-module-shape`
   looks for a root package in, which the project model now records
   (`Artifacts.BusinessDirs`) for partial runs too.
+- Fixed: `CI=true` no longer passes what lint could not check. Without a
+  merge-base, `contract/breaking` and an expired `jimu.lint.json` entry
+  are environment errors (exit 2) instead of a warning, and contracts that
+  `buf` cannot compile are an environment error carrying buf's message
+  instead of a `contract/breaking` finding. On a push the default `--base`
+  is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
+  `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
+  of `new`, `add`, external contracts and missing tools for exit 2.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

@@ -2,7 +2,9 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -44,7 +46,11 @@ func checkContractBreaking(ctx context.Context, env Env) ([]Finding, []string, e
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		return nil, []string{fmt.Sprintf("contract/breaking compares local contracts with the merge-base of %s and HEAD, which git cannot find here; fetch %s (actions/checkout with fetch-depth: 0) or pass --base", env.Base, env.Base)}, nil
+		missing := fmt.Sprintf("contract/breaking compares local contracts with the merge-base of %s and HEAD, which git cannot find here; fetch %s (actions/checkout with fetch-depth: 0) or pass --base", env.Base, env.Base)
+		if os.Getenv("CI") == "true" {
+			return nil, nil, errors.New(missing)
+		}
+		return nil, []string{missing}, nil
 	}
 	baseFiles, err := git.Files(ctx, m.Root, mergeBase, ".")
 	if err != nil {

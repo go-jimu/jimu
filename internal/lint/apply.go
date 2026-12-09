@@ -57,6 +57,19 @@ func applyExemptions(diags []Diagnostic, exemptions []Exemption, selected map[st
 	return kept, problems, applied
 }
 
+func (e Exemption) expired(now time.Time) bool {
+	return !e.until.IsZero() && now.After(e.until.AddDate(0, 0, 1))
+}
+
+func unjudgedExpiry(exemptions []Exemption, selected map[string]bool, now time.Time, base string) error {
+	for _, e := range exemptions {
+		if selected[e.Rule] && e.expired(now) {
+			return fmt.Errorf("%s: the exemption for %s at %s expired on %s, and CI=true judges it by the files this change touches, which git cannot list against the base %q; fetch it (actions/checkout with fetch-depth: 0) or pass --base", ExemptionFileName, e.Rule, e.Scope, e.Until, base)
+		}
+	}
+	return nil
+}
+
 func check(index int, e Exemption, hits int, now time.Time, changes *Changes) (Problem, bool) {
 	p := Problem{Index: index, Rule: e.Rule, Scope: e.Scope, Severity: rules.SeverityError}
 	subject := fmt.Sprintf("exemption for %s at %s", e.Rule, e.Scope)
@@ -71,7 +84,7 @@ func check(index int, e Exemption, hits int, now time.Time, changes *Changes) (P
 			Design: "An exemption covers exactly the diagnostics the team accepted",
 			Change: "Fix the new diagnostics in the scope, or raise count with a reason that covers them",
 		})
-	case !e.until.IsZero() && now.After(e.until.AddDate(0, 0, 1)):
+	case e.expired(now):
 		touched := changes != nil && e.scope.touchedBy(changes.Files)
 		found := fmt.Sprintf("%s expired on %s", subject, e.Until)
 		if touched {

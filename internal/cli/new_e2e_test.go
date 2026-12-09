@@ -38,6 +38,7 @@ func TestNewServicePassesItsOwnGates(t *testing.T) {
 			run(t, dir, "git", "init", "--quiet")
 			run(t, dir, "git", "add", ".")
 			run(t, dir, "git", "-c", "user.name=jimu", "-c", "user.email=jimu@example.com", "commit", "--quiet", "-m", "jimu new")
+			run(t, dir, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
 
 			targets := []string{"verify", "integration"}
 			if len(capabilities) == len(skeleton.Capabilities) {
@@ -54,7 +55,7 @@ func run(t *testing.T, dir, name string, args ...string) []byte {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "SCHEMA_BASE=HEAD", "JIMU_CACHE=")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GITHUB_BASE_REF=main", "SCHEMA_BASE=origin/main", "JIMU_CACHE=")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, output)

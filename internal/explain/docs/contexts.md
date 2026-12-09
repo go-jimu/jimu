@@ -80,5 +80,5 @@ value such as a masked hint, and keep the secret in a private contract.
 `buf breaking` against the merge-base found an incompatible change to a
 public, integration or task contract that consumers and queued tasks still
 use. Is this an extension or a new meaning? Extend compatibly
-(`expand-contract`), or publish the next `v<N>` beside the old one; CI needs
-`fetch-depth: 0`.
+(`expand-contract`), or publish the next `v<N>` beside the old one. CI needs
+`fetch-depth: 0`: without a merge-base, `CI=true` exits 2.

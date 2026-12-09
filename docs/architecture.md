@@ -255,7 +255,9 @@ too easily and a reviewer sees too rarely.
   `count` fail, so new violations in the same scope are not absorbed.
 - A full run prints how many exemptions applied and fails on an entry that no
   longer matches anything.
-- After `until`, a PR touching the scope fails; other PRs warn.
+- After `until`, a PR touching the scope fails; other PRs warn. With
+  `CI=true` and no merge-base to list the changed files, an expired entry
+  is an environment error (exit 2) instead.
 - `contract/*` rules cannot be exempted: a PR merged on an exemption leaves an
   entry that matches nothing and blocks every later PR. Breaking a contract
   means a new package version (`v2`).
@@ -286,7 +288,8 @@ flowchart LR
 - stderr: diagnostics about the run, such as load errors and unknown build
   tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
-  environment error (unknown command, missing or old `buf`).
+  environment error (unknown command, missing or old `buf`, contracts
+  that do not compile, no merge-base under `CI=true`).
 - No prompts; existing files are never overwritten.
 - jimu writes no agent instruction file (`AGENTS.md`, `CLAUDE.md`); a
   service owns its own. The workflow (scaffold with `new`/`add`, `make

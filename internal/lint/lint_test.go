@@ -181,6 +181,7 @@ func TestExemptionsAbsorbDiagnosticsInScope(t *testing.T) {
 }
 
 func TestExemptionProblems(t *testing.T) {
+	t.Setenv("CI", "")
 	tests := []struct {
 		name     string
 		file     string
@@ -209,6 +210,19 @@ func TestExemptionProblems(t *testing.T) {
 				t.Errorf("diagnostics %q, want %q kept", keys(res), tt.kept)
 			}
 		})
+	}
+}
+
+func TestAnExpiredExemptionWithUnknownChangesIsAnEnvironmentErrorInCI(t *testing.T) {
+	t.Setenv("CI", "true")
+	dir, _ := filepath.Abs("testdata/svc")
+	file, _ := filepath.Abs("testdata/exemptions/expired.json")
+	_, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: rules.InGroup("arch"), ExemptionFile: file, Base: "origin/main"})
+	if err == nil || !strings.Contains(err.Error(), "expired on 2020-01-31") || !strings.Contains(err.Error(), "fetch-depth: 0") {
+		t.Fatalf("Run error = %v, want an environment error naming the expired entry and fetch-depth: 0", err)
+	}
+	if res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: rules.InGroup("arch"), ExemptionFile: file, Changes: &lint.Changes{}}); err != nil || len(res.Problems) != 1 {
+		t.Errorf("Run with known changes = %v, %v; want the expired entry reported as a warning", res, err)
 	}
 }
 

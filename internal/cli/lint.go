@@ -29,7 +29,7 @@ func runLint(env Env, args []string) int {
 	asJSON := flags.Bool("json", false, "print the result as one JSON object")
 	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
 	fix := flags.Bool("fix", false, "apply the fixes rules mark safe, then lint again and report what remains")
-	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
+	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF in a pull request, origin/$GITHUB_REF_NAME on a push, else origin/HEAD, by default")
 	patterns, err := parseInterspersed(flags, args)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
