@@ -318,7 +318,10 @@ behaviour and makes it more available.
   is a short section of one document: the misfit signal, the design
   question it raises, and the go-jimu shape that answers it.
 - The documents hold only what an agent cannot already know: go-jimu's
-  conventions and the reasons behind them. General DDD, Go and SQL knowledge
+  conventions and the reasons behind them. Structure that `new` and `add`
+  generate is taught by the generated code itself; a rule guarding it says
+  which part drifted from the generated shape. The words go to the decisions
+  the generators cannot make. General DDD, Go and SQL knowledge
   stays out, and an example appears where the go-jimu shape is not obvious.
   The whole corpus stays under 6,000 words.
 - A prohibition appears only as a hard guardrail with no positive form, and
