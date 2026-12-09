@@ -14,7 +14,7 @@ const mappingPrinciple = "a mapping translates values between models, and its ca
 var pureMapping = Rule{
 	ID:        "ddd/pure-mapping",
 	Kind:      KindDesign,
-	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps entities to DTOs in that direction only",
+	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -53,7 +53,7 @@ func representation(m *project.Model, t types.Type, context string, pkg *types.P
 }
 
 func mappings(pass *analysis.Pass, m *project.Model, role project.Role) []mapping {
-	if role.Area != project.AreaBusiness || role.Context == "" || role.Layer == project.LayerDomain || pass.TypesInfo == nil {
+	if role.Area != project.AreaBusiness || role.Context == "" || role.Layer == project.LayerDomain || isTestSupport(pass.Pkg) || pass.TypesInfo == nil {
 		return nil
 	}
 	var out []mapping
@@ -87,10 +87,8 @@ func mappings(pass *analysis.Pass, m *project.Model, role project.Role) []mappin
 			continue
 		}
 		mp := mapping{decl: fd}
-		if from == sideLocal {
-			if _, ok := invariantType(m, elemType(to)); ok {
-				mp.toDomain = elemType(to)
-			}
+		if from == sideLocal && isAggregate(m, elemType(to)) {
+			mp.toDomain = elemType(to)
 		}
 		out = append(out, mp)
 	}
@@ -124,7 +122,7 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 		if role.Layer == project.LayerApplication && mp.toDomain != nil {
 			reportAt(pass, mp.decl.Name.Pos(), name+" assembles "+typeName(mp.toDomain)+" from an application type", Guidance{
 				Design:    "Application rebuilds an entity from a DTO, so the entity's own factory and stored state are bypassed",
-				Principle: mappingPrinciple + "; application maps entities to DTOs in that direction only",
+				Principle: mappingPrinciple + "; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt",
 				Change:    "Load the entity through its repository or create it through its factory, and map it to the DTO for the caller",
 			})
 		}

@@ -225,7 +225,8 @@
   receiver included, only of one representation (a domain type, or a DTO
   or data object of the package), the result the other plus an optional
   error; a function taking a ctx, a port, a repository or a plain value is
-  no mapping. Application maps entities to DTOs only. `xorm/do-has-table-name` checks
+  no mapping. Application maps aggregates to DTOs only; it creates value
+  objects from its inputs through their factories. `xorm/do-has-table-name` checks
   the structs xorm inserts, updates or reads by key, so query result shapes
   need no `TableName`. `err/oops-at-origin` reports a wrap of an error the
   module already wrapped, and an error a library outside the module and
