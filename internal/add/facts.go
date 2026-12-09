@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-jimu/jimu/internal/project"
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 const connectModule = "connectrpc.com/connect"
@@ -24,13 +25,13 @@ type service struct {
 func readService(dir string) (service, error) {
 	gomod, err := project.ReadGoMod(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return service{}, usage(fmt.Errorf("%s has no go.mod; run add from the service's module root", dir))
+		return service{}, usage.Wrap(fmt.Errorf("%s has no go.mod; run add from the service's module root", dir))
 	}
 	if err != nil {
 		return service{}, err
 	}
 	if gomod.Module == "" {
-		return service{}, usage(errors.New("go.mod declares no module; run add from the service's module root"))
+		return service{}, usage.Wrap(errors.New("go.mod declares no module; run add from the service's module root"))
 	}
 	s := service{module: gomod.Module, require: map[string]project.Requirement{}}
 	for _, r := range gomod.Requires {
@@ -54,15 +55,15 @@ func (c choice) pick(value string, found []string) (string, error) {
 		if slices.Contains(found, value) {
 			return value, nil
 		}
-		return "", usage(fmt.Errorf("%s/%s holds no %s; pass one of %s with %s", c.parent, value, c.holds, strings.Join(found, ", "), c.flag))
+		return "", usage.Wrap(fmt.Errorf("%s/%s holds no %s; pass one of %s with %s", c.parent, value, c.holds, strings.Join(found, ", "), c.flag))
 	}
 	switch len(found) {
 	case 0:
-		return "", usage(fmt.Errorf("the service has no %s under %s/; add runs in a service jimu new created", c.kind, c.parent))
+		return "", usage.Wrap(fmt.Errorf("the service has no %s under %s/; add runs in a service jimu new created", c.kind, c.parent))
 	case 1:
 		return found[0], nil
 	}
-	return "", usage(fmt.Errorf("the service has the %s %s under %s/; pick the one for this context with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
+	return "", usage.Wrap(fmt.Errorf("the service has the %s %s under %s/; pick the one for this context with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
 }
 
 // subdirs returns the directories under dir/parent that hold a file matching pattern.

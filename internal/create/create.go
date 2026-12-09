@@ -11,12 +11,10 @@ import (
 	"github.com/go-jimu/jimu/internal/plan"
 	"github.com/go-jimu/jimu/internal/render"
 	"github.com/go-jimu/jimu/internal/skeleton"
+	"github.com/go-jimu/jimu/internal/usage"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
-
-// ErrUsage marks a request new cannot carry out as given: an invalid module path, an unknown capability, a taken directory, or a jimu with no version to pin.
-var ErrUsage = errors.New("usage error")
 
 const replacedVersion = "v0.0.0-00010101000000-000000000000"
 
@@ -58,11 +56,11 @@ type Service struct {
 // Plan validates req and renders the base and the chosen capabilities into a Plan without writing anything.
 func Plan(req Request) (Service, error) {
 	if err := module.CheckPath(req.Module); err != nil {
-		return Service{}, usage(fmt.Errorf("%w; pass a module path such as github.com/acme/order", err))
+		return Service{}, usage.Wrap(fmt.Errorf("%w; pass a module path such as github.com/acme/order", err))
 	}
 	capabilities, err := skeleton.Resolve(req.Capabilities)
 	if err != nil {
-		return Service{}, usage(err)
+		return Service{}, usage.Wrap(err)
 	}
 	jimu, err := pin(req.Jimu)
 	if err != nil {
@@ -74,7 +72,7 @@ func Plan(req Request) (Service, error) {
 		dir = name
 	}
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return Service{}, usage(fmt.Errorf("%s exists; new writes into a new directory, so pass --dir with a free path", dir))
+		return Service{}, usage.Wrap(fmt.Errorf("%s exists; new writes into a new directory, so pass --dir with a free path", dir))
 	}
 	files, err := render.Render(skeleton.FS, skeleton.Layers(capabilities), Data{Module: req.Module, Name: name, Jimu: jimu})
 	if err != nil {
@@ -128,15 +126,7 @@ func pin(jimu Jimu) (Jimu, error) {
 		return jimu, nil
 	}
 	if !semver.IsValid(jimu.Version) || semver.Build(jimu.Version) != "" {
-		return Jimu{}, usage(errors.New("new pins the running jimu's version in go.mod, so run a released jimu: go run github.com/go-jimu/jimu@latest new <module>"))
+		return Jimu{}, usage.Wrap(errors.New("new pins the running jimu's version in go.mod, so run a released jimu: go run github.com/go-jimu/jimu@latest new <module>"))
 	}
 	return jimu, nil
 }
-
-type usageError struct{ err error }
-
-func (e usageError) Error() string        { return e.err.Error() }
-func (e usageError) Unwrap() error        { return e.err }
-func (e usageError) Is(target error) bool { return target == ErrUsage }
-
-func usage(err error) error { return usageError{err} }

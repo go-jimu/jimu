@@ -22,5 +22,5 @@
 // any failure it removes what it created, generated code included, and
 // restores main.go, schema.sql, go.mod and go.sum byte for byte.
 //
-// What the caller must change before add can run is reported as ErrUsage.
+// What the caller must change before add can run is a usage.ErrUsage error.
 package add

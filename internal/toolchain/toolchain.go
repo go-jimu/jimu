@@ -9,11 +9,12 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/go-jimu/jimu/internal/usage"
 	"golang.org/x/mod/semver"
 )
 
 // ErrMissing reports that a required command is not on PATH.
-var ErrMissing = errors.New("command not on PATH")
+var ErrMissing = usage.New("command not on PATH")
 
 // ErrNotRepository reports that a directory is outside any git work tree.
 var ErrNotRepository = errors.New("not inside a git work tree")
@@ -56,7 +57,7 @@ func (Buf) Generate(ctx context.Context, dir, path string) error {
 }
 
 // ErrOutdated reports a command older than the version the service pins.
-var ErrOutdated = errors.New("command older than the pinned version")
+var ErrOutdated = usage.New("command older than the pinned version")
 
 // BufVersioner reports the version of buf on PATH.
 type BufVersioner interface {

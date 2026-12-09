@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/contract"
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 const runtime = "connectrpc.com/connect/v2"
@@ -142,8 +143,8 @@ func TestLoadRejects(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := load(t, tc.importPath, tc.service)
-			if !errors.Is(err, contract.ErrUsage) {
-				t.Fatalf("Load() error = %v, want %v", err, contract.ErrUsage)
+			if !errors.Is(err, usage.ErrUsage) {
+				t.Fatalf("Load() error = %v, want %v", err, usage.ErrUsage)
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(err.Error(), want) {

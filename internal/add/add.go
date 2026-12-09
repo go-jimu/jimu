@@ -11,10 +11,8 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
+	"github.com/go-jimu/jimu/internal/usage"
 )
-
-// ErrUsage marks a request add cannot carry out as given; the error names the change that lets it run.
-var ErrUsage = errors.New("usage error")
 
 // requires are the modules the context imports beyond the base skeleton's go.mod, at the version add pins when the service has none.
 var requires = []struct{ path, version string }{
@@ -124,13 +122,13 @@ func Next() []string {
 func checkClean(ctx context.Context, dir string, git Git, paths []string) error {
 	changed, err := git.Changed(ctx, dir, paths...)
 	if errors.Is(err, toolchain.ErrNotRepository) {
-		return usage(errors.New("the service is not in a git work tree; add edits committed files so git can restore an interrupted run, so run git init and commit the service first"))
+		return usage.Wrap(errors.New("the service is not in a git work tree; add edits committed files so git can restore an interrupted run, so run git init and commit the service first"))
 	}
 	if err != nil {
 		return err
 	}
 	if len(changed) > 0 {
-		return usage(fmt.Errorf("add edits %s, which have uncommitted changes:\n  %s\ncommit or stash them first, so git can restore an interrupted run", strings.Join(paths, ", "), strings.Join(changed, "\n  ")))
+		return usage.Wrap(fmt.Errorf("add edits %s, which have uncommitted changes:\n  %s\ncommit or stash them first, so git can restore an interrupted run", strings.Join(paths, ", "), strings.Join(changed, "\n  ")))
 	}
 	return nil
 }
@@ -147,17 +145,9 @@ func checkBuf(ctx context.Context, dir string, buf Buf) error {
 	err = toolchain.RequireBuf(ctx, buf, dir, want)
 	switch {
 	case errors.Is(err, toolchain.ErrMissing):
-		return usage(fmt.Errorf("a local contract needs buf: %w; or bind an external contract with --contract", err))
+		return usage.Wrap(fmt.Errorf("a local contract needs buf: %w; or bind an external contract with --contract", err))
 	case errors.Is(err, toolchain.ErrOutdated):
-		return usage(err)
+		return usage.Wrap(err)
 	}
 	return err
 }
-
-type usageError struct{ err error }
-
-func (e usageError) Error() string        { return e.err.Error() }
-func (e usageError) Unwrap() error        { return e.err }
-func (e usageError) Is(target error) bool { return target == ErrUsage }
-
-func usage(err error) error { return usageError{err} }

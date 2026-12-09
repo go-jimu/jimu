@@ -13,6 +13,7 @@ import (
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/toolchain"
+	"github.com/go-jimu/jimu/internal/usage"
 )
 
 type fakeGit struct {
@@ -255,7 +256,7 @@ func TestPlanRefuses(t *testing.T) {
 			req: add.Request{Name: "order", Contract: "example.com/idl/gen/billing/v1"}, want: "--service",
 			tools: func(t add.Tools) add.Tools {
 				t.Contract = func(context.Context, contract.Request) (contract.Contract, error) {
-					return contract.Contract{}, errors.Join(contract.ErrUsage, errors.New("pick one with --service"))
+					return contract.Contract{}, usage.New("pick one with --service")
 				}
 				return t
 			},
@@ -272,8 +273,8 @@ func TestPlanRefuses(t *testing.T) {
 			}
 			tc.req.Dir = dir
 			_, err := add.Plan(context.Background(), tc.req, fakes)
-			if !errors.Is(err, add.ErrUsage) {
-				t.Fatalf("Plan() error = %v, want %v", err, add.ErrUsage)
+			if !errors.Is(err, usage.ErrUsage) {
+				t.Fatalf("Plan() error = %v, want %v", err, usage.ErrUsage)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Plan() error = %q, want it to mention %q", err, tc.want)
