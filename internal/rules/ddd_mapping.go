@@ -223,7 +223,7 @@ func isDomainType(m *project.Model, t types.Type, context string) bool {
 var convertCopyMutableFields = Rule{
 	ID:        "ddd/convert-copy-mutable-fields",
 	Kind:      KindDesign,
-	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies the `[]byte`, slices and maps it reads from its input; a value the mapping builds or decodes shares nothing",
+	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies the `[]byte`, slices and maps it reads from its input into its result; a value the mapping builds or decodes, and one it places in a value it encodes, share nothing",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -311,16 +311,24 @@ func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role
 				})
 			}
 		}
+		kept := resultTypes(pass, mp.decl)
 		ast.Inspect(mp.decl, func(n ast.Node) bool {
 			switch n := n.(type) {
-			case *ast.KeyValueExpr:
-				if id, ok := n.Value.(*ast.Ident); !ok || id.Name != "nil" {
-					check(n.Value)
+			case *ast.CompositeLit:
+				if !kept[namedTypeOf(pass.TypesInfo.TypeOf(n))] {
+					return true
+				}
+				for _, elt := range n.Elts {
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						if id, ok := kv.Value.(*ast.Ident); !ok || id.Name != "nil" {
+							check(kv.Value)
+						}
+					}
 				}
 			case *ast.AssignStmt:
 				for i, rhs := range n.Rhs {
 					if i < len(n.Lhs) {
-						if _, ok := n.Lhs[i].(*ast.SelectorExpr); ok {
+						if sel, ok := n.Lhs[i].(*ast.SelectorExpr); ok && kept[namedTypeOf(pass.TypesInfo.TypeOf(sel.X))] {
 							check(rhs)
 						}
 					}
@@ -329,4 +337,37 @@ func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role
 			return true
 		})
 	}
+}
+
+// resultTypes returns the named types the result of the mapping decl holds: the result type and the types its fields reach.
+func resultTypes(pass *analysis.Pass, decl *ast.FuncDecl) map[*types.Named]bool {
+	out := map[*types.Named]bool{}
+	var reach func(types.Type)
+	reach = func(t types.Type) {
+		switch t := types.Unalias(t).(type) {
+		case *types.Pointer:
+			reach(t.Elem())
+		case *types.Slice:
+			reach(t.Elem())
+		case *types.Array:
+			reach(t.Elem())
+		case *types.Map:
+			reach(t.Elem())
+		case *types.Struct:
+			for f := range t.Fields() {
+				reach(f.Type())
+			}
+		case *types.Named:
+			if !out[t] {
+				out[t] = true
+				reach(t.Underlying())
+			}
+		}
+	}
+	if decl.Type.Results != nil {
+		for _, field := range decl.Type.Results.List {
+			reach(pass.TypesInfo.TypeOf(field.Type))
+		}
+	}
+	return out
 }

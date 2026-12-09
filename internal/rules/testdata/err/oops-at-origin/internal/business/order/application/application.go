@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/samber/oops"
+	"golang.org/x/sync/errgroup"
 
 	"example.com/svc/internal/business/order/domain"
 )
@@ -129,4 +130,11 @@ func restore(id string) (*domain.Order, error) {
 		return nil, oops.Wrap(err) // global `oops.Wrap wraps the error domain.Restore already returns`
 	}
 	return order, nil
+}
+
+func both(first, second func() error) error {
+	var group errgroup.Group
+	group.Go(first)
+	group.Go(second)
+	return group.Wait() // allowed: Wait passes up the first error the group's functions return
 }

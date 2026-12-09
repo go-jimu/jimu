@@ -16,7 +16,7 @@ import (
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
 	Kind:      KindStyle,
-	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, errors combined with `fmt.Errorf` `%w` or `errors.Join`, and the error a method returns from the same-named method it delegates to (a `Read` over an `io.Reader`, so `io.EOF` stays comparable) pass up unchanged, and a full run reports a wrap of an error from a function of another package only when that function returns oops errors, so the first wrap of a sentinel stays; test support packages are exempt",
+	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, errors combined with `fmt.Errorf` `%w` or `errors.Join` or passed up by `errgroup.Group.Wait`, and the error a method returns from the same-named method it delegates to (a `Read` over an `io.Reader`, so `io.EOF` stays comparable) pass up unchanged, and a full run reports a wrap of an error from a function of another package only when that function returns oops errors, so the first wrap of a sentinel stays; test support packages are exempt",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -73,7 +73,7 @@ func delegates(fn *ssa.Function, origin *types.Func) bool {
 
 func combinesErrors(origin *types.Func, v ssa.Value) bool {
 	switch origin.Pkg().Path() + "." + origin.Name() {
-	case "errors.Join":
+	case "errors.Join", "golang.org/x/sync/errgroup.Wait":
 		return true
 	case "fmt.Errorf":
 		call, ok := v.(*ssa.Call)

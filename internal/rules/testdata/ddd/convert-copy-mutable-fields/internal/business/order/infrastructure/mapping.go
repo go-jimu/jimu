@@ -27,3 +27,14 @@ func orderToDOAliased(order *domain.Order) *orderDO {
 	lines := order.Lines
 	return &orderDO{ID: order.ID, Lines: lines} // want `orderToDOAliased shares lines \(\[\]string\) with its copy`
 }
+
+type orderRecord struct {
+	Lines []string
+}
+
+func orderToDOEncoded(order *domain.Order) *orderDO {
+	record := orderRecord{Lines: order.Lines} // allowed: the record is encoded here and is no part of the data object
+	return &orderDO{ID: order.ID + encode(record)}
+}
+
+func encode(orderRecord) string { return "" }

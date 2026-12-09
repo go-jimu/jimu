@@ -323,6 +323,15 @@ func (m *Model) Contexts() []string {
 	return sortedKeys(m.contexts)
 }
 
+// HasContext reports whether the service has the bounded context name: the run loaded a package of it, or internal/business holds its directory.
+func (m *Model) HasContext(name string) bool {
+	if m.contexts[name] {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(m.Root, "internal", "business", name))
+	return err == nil && info.IsDir()
+}
+
 // PkgPackages returns the first path elements of the internal/pkg packages the run loaded, sorted.
 func (m *Model) PkgPackages() []string {
 	return sortedKeys(m.pkgs)

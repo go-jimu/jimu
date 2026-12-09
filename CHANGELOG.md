@@ -63,6 +63,15 @@ False positives found by running `jimu lint` on four services.
   public contract are reported once, as sharing the context.
 - Changed: `github.com/ClickHouse/clickhouse-go` is a database client, which
   `arch/provider-placement` keeps in infrastructure and `internal/pkg`.
+- Fixed: `arch/contract-visibility` reported the transport and root package
+  of a context that serves a private or public contract another module
+  defines, when the service has no context of the contract's name.
+- Fixed: `err/oops-at-origin` took `errgroup.Group.Wait` for the origin of
+  the error it passes up.
+- Fixed: `ddd/convert-copy-mutable-fields` reported a value the mapping
+  places in a value it encodes, which is no part of its result.
+- Changed: the guidance of `log/use-ctx-and-logging-error` names
+  `sloghelper.Error` for a service on components below v1.
 - Changed: `ddd/create-through-factory` lets `T{}` pass where it creates no
   value a caller uses: returned beside an error other than `nil`, or as
   what a value is compared with (`docs/principles.md`, Domain objects).
