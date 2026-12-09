@@ -88,7 +88,7 @@ var contextIsolation = Rule{
 			Guidance: Guidance{
 				Design:    "This context borrows the other context's model, so the published contract between them is missing",
 				Principle: contextPrinciple,
-				Change:    "Name what this context needs as a port in its own domain or application and implement it with an ACL (<other>_acl.go) over the other context's private or public contract, or react to the other context's integration messages in transport/messagehandler",
+				Change:    "Name what this context needs as a Domain-owned or Application Port and implement it with a Port adapter in infrastructure over the other context's private or public contract, or react to the other context's integration messages in transport/messagehandler",
 			},
 		},
 		{
@@ -119,16 +119,16 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "Domain depends on how it is used or stored, so a domain type or port is missing",
 				Principle: inwardPrinciple,
-				Change:    "Model the concept the domain needs as a domain type, or name the capability as a domain port that the outer layer implements",
+				Change:    "Model the concept the domain needs as a domain type, or name the capability as a Domain-owned Port that infrastructure implements",
 			},
 		},
 		{
 			from: inLayer(project.LayerApplication),
 			to:   sameContextLayer(project.LayerInfrastructure, project.LayerTransport),
 			Guidance: Guidance{
-				Design:    "The use case depends on an adapter, so the port the use case owns is missing",
-				Principle: inwardPrinciple + "; application owns the ports its use cases need",
-				Change:    "Declare the capability as a port in application (a repository in domain), implement it in infrastructure, and provide it from <ctx>.go",
+				Design:    "The use case depends on an adapter, so the Application Port the use case owns is missing",
+				Principle: inwardPrinciple + "; application owns the Application Ports its use cases need",
+				Change:    "Declare the capability as an Application Port (a repository in domain), implement it in infrastructure, and provide it from <ctx>.go",
 			},
 		},
 		{
@@ -137,7 +137,7 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on a port the use case declares, and let <ctx>.go inject it",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let <ctx>.go inject it",
 			},
 		},
 		{
@@ -173,7 +173,7 @@ var layerDirection = Rule{
 var domainPort = Guidance{
 	Design:    "The domain model describes how a capability is reached instead of what the business needs, so a port is missing",
 	Principle: domainPrinciple,
-	Change:    "Name the capability as a domain port in business terms (such as PaymentStatus), implement it in an infrastructure ACL or repository, and inject it",
+	Change:    "Name the capability as a Domain-owned Port in business terms (such as PaymentStatus), implement it with a Port adapter or repository in infrastructure, and inject it",
 }
 
 var domainUseCase = Guidance{
@@ -193,17 +193,17 @@ var domainDenylist = Rule{
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaPkg), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Name the capability as a domain port in business terms and implement it with the runtime in infrastructure",
+			Change:    "Name the capability as a Domain-owned Port in business terms and implement it with the runtime in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toContract, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",
 			Principle: domainPrinciple,
-			Change:    "Model the concept as a domain type and translate the contract into it in transport or an infrastructure ACL",
+			Change:    "Model the concept as a domain type and translate the contract into it in transport or a Port adapter in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaOther, project.AreaCmd, project.AreaGen), Guidance: Guidance{
 			Design:    "Domain borrows a concept from code outside the model, so that concept is missing from the domain",
 			Principle: domainPrinciple,
-			Change:    "Model the concept as a domain value type, or name the capability as a domain port implemented in infrastructure",
+			Change:    "Model the concept as a domain value type, or name the capability as a Domain-owned Port implemented in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toCategory(project.CatLog), Guidance: Guidance{
 			Design:    "Domain reports through a logger, so the outcome it observes lacks a business name",

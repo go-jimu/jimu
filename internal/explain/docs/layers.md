@@ -24,7 +24,8 @@ contracts at the edge, and turn log lines into domain errors or events.
 
 Application or transport importing `go-jimu/contrib` or a driver ties a use
 case to one provider. Which components contract already names this
-capability? Depend on it; an HTTP call becomes a port with an ACL, and an
+capability? Depend on it; an HTTP call becomes an Application Port with its
+adapter in infrastructure, and an
 outgoing message becomes a domain event that `infrastructure/publication`
 translates.
 

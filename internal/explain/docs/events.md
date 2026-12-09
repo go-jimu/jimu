@@ -70,8 +70,7 @@ A use case or handler that calls `message.Publisher` sends a message
 outside the transaction, untranslated and unretried. Is this a fact the
 context announces, or a call to another system? A fact is a Domain Event
 that `infrastructure/publication` translates with `publish.Bind` after
-commit; a call belongs behind a port, in an ACL
-(`infrastructure/<other>_acl.go`).
+commit; a call belongs behind a Port, in its adapter in infrastructure.
 
 ## task/kind-unique-and-periodic
 

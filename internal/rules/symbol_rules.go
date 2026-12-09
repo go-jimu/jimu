@@ -99,7 +99,7 @@ var appTransactorOnly = Rule{
 
 var publisherPlacement = Rule{
 	ID:        "message/publisher-placement",
-	Checks:    "business code uses `message.Publisher` in `infrastructure/publication` and `infrastructure/*_acl.go`",
+	Checks:    "business code uses `message.Publisher` in infrastructure: `publication` and Port adapters",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -109,7 +109,7 @@ var publisherPlacement = Rule{
 		{
 			match: known("message.Publisher"),
 			where: func(s Source) bool {
-				return inArea(project.AreaBusiness)(s) && !inSub(project.LayerInfrastructure, "publication")(s) && !isACL(s)
+				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerInfrastructure)(s)
 			},
 			Guidance: Guidance{
 				Design:    "Business code publishes integration messages itself, so the translation from Domain Events into the published language is missing",

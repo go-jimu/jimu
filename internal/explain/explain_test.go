@@ -15,7 +15,7 @@ const wordBudget = 6000
 
 var judgmentTopics = []string{
 	"aggregate-boundaries", "best-effort-vs-must-run", "optimistic-vs-pessimistic-locking",
-	"port-and-acl", "read-models", "polling-deadlines", "expand-contract",
+	"ports", "read-models", "polling-deadlines", "expand-contract",
 }
 
 func TestWrite(t *testing.T) {
@@ -28,7 +28,7 @@ func TestWrite(t *testing.T) {
 		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/forbidden-deps"}},
 		{"a group pattern lists its rules", "test/*", []string{"test rules", "test/no-prod-import-test-pkgs"}},
 		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Severity:  error, fails lint", "go tool jimu explain layers", "## arch/domain-denylist"}},
-		{"a topic prints the document opening and its section", "port-and-acl", []string{"go tool jimu explain contexts", "## Port and ACL"}},
+		{"a topic prints the document opening and its section", "ports", []string{"go tool jimu explain contexts", "## Ports"}},
 		{"a document prints whole", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},
 	}
 	for _, tt := range tests {

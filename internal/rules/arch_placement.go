@@ -44,10 +44,6 @@ func outside(allowed func(Source) bool) func(Source) bool {
 	}
 }
 
-func isACL(s Source) bool {
-	return s.Role.Area == project.AreaBusiness && s.Role.Layer == project.LayerInfrastructure && strings.HasSuffix(s.File, "_acl.go")
-}
-
 func isModuleFile(s Source) bool {
 	return s.Role.Area == project.AreaBusiness && s.Role.Layer == project.LayerRoot && s.File == s.Role.Context+".go"
 }
@@ -66,12 +62,12 @@ const (
 var coreGuidance = Guidance{
 	Design:    "The use case or handler depends on a provider, so the contract between them is missing",
 	Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
-	Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on a port the use case declares, and let internal/pkg or infrastructure supply the adapter",
+	Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg or infrastructure supply the adapter",
 }
 
 var coreNoContribOrSDK = Rule{
 	ID:        "arch/core-no-contrib-or-sdk",
-	Checks:    "application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http` to infrastructure ACLs, and `components/message` (except `message/inbox`) and `event/outbox/publish` to `infrastructure/publication`",
+	Checks:    "application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http` to infrastructure Port adapters, and `components/message` (except `message/inbox`) and `event/outbox/publish` to `infrastructure/publication`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -86,9 +82,9 @@ var coreNoContribOrSDK = Rule{
 			from: inLayer(project.LayerApplication),
 			to:   toCategory(project.CatHTTP),
 			Guidance: Guidance{
-				Design:    "The use case calls another system over HTTP itself, so the port for that system is missing",
-				Principle: "application reaches other systems through ports, and infrastructure ACLs translate",
-				Change:    "Name what the use case needs from the system as a port and implement it in an infrastructure ACL (<other>_acl.go) that makes the HTTP call",
+				Design:    "The use case calls another system over HTTP itself, so the Application Port for that system is missing",
+				Principle: "application reaches other systems through Application Ports, and infrastructure adapters translate",
+				Change:    "Name what the use case needs from the system as an Application Port (such as PaymentPort) and implement it with a Port adapter in infrastructure that makes the HTTP call",
 			},
 		},
 		{
@@ -108,7 +104,7 @@ var coreNoContribOrSDK = Rule{
 
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
-	Checks:    "kafka/franz-go live in `internal/pkg/messagebus`; asynq/redis in `internal/pkg/task`; xorm/pgx/mysql in infrastructure and `internal/pkg/database`; connect servers in `transport/connectrpc` and `internal/pkg/connectrpc`, clients in infrastructure ACLs; fx in `<context>.go`, `internal/pkg`, `cmd`",
+	Checks:    "kafka/franz-go live in `internal/pkg/messagebus`; asynq/redis in `internal/pkg/task`; xorm/pgx/mysql in infrastructure and `internal/pkg/database`; connect servers in `transport/connectrpc` and `internal/pkg/connectrpc`, clients in infrastructure; fx in `<context>.go`, `internal/pkg`, `cmd`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -148,12 +144,12 @@ var providerPlacement = Rule{
 			},
 		},
 		{
-			from: outside(anyOf(inSub(project.LayerTransport, "connectrpc"), inPkg("connectrpc"), isACL, inArea(project.AreaCmd))),
+			from: outside(anyOf(inSub(project.LayerTransport, "connectrpc"), inPkg("connectrpc"), inLayer(project.LayerInfrastructure), inArea(project.AreaCmd))),
 			to:   toCategory(project.CatConnect),
 			Guidance: Guidance{
-				Design:    "A connect server or client sits outside its adapter, so the handler or ACL for it is missing",
-				Principle: placementPrinciple + "; transport serves protocols, and infrastructure ACLs call other systems",
-				Change:    "Serve the contract from a handler in transport/connectrpc, or call it from an ACL in infrastructure (<other>_acl.go) behind a port",
+				Design:    "A connect server or client sits outside its adapter, so the handler or Port adapter for it is missing",
+				Principle: placementPrinciple + "; transport serves protocols, and infrastructure adapters call other systems",
+				Change:    "Serve the contract from a handler in transport/connectrpc, or call it from a Port adapter in infrastructure behind a Domain-owned or Application Port",
 			},
 		},
 		{
@@ -174,7 +170,7 @@ func ownsRPC(s Source, c *project.Contract) bool {
 
 var contractVisibility = Rule{
 	ID:        "arch/contract-visibility",
-	Checks:    "private/public contracts live in the owning context's transport and module and in other contexts' ACL; integration in the owner's `publication` and others' messagehandler; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport, infrastructure and the context module that binds them; `cmd` uses any contract",
+	Checks:    "private/public contracts live in the owning context's transport and module and in other contexts' infrastructure; integration in the owner's `publication` and others' messagehandler and infrastructure; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport, infrastructure and the context module that binds them; `cmd` uses any contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -187,13 +183,13 @@ var contractVisibility = Rule{
 				if c == nil || (c.Audience != project.AudiencePrivate && c.Audience != project.AudiencePublic) {
 					return false
 				}
-				return !ownsRPC(s, c) && (!isACL(s) || s.Role.Context == c.Context)
+				return !ownsRPC(s, c) && (s.Role.Layer != project.LayerInfrastructure || s.Role.Context == c.Context)
 			},
 			found: contractFound,
 			Guidance: Guidance{
 				Design:    "The contract reaches past its boundary adapter, so the translation into this context's model is missing",
 				Principle: contractPrinciple,
-				Change:    "Translate the contract into application types in the owner's transport, or call it from an ACL (<other>_acl.go) behind a port of the calling context",
+				Change:    "Translate the contract into application types in the owner's transport, or call it from a Port adapter in infrastructure behind a Port the calling context owns",
 			},
 		},
 		{
@@ -204,13 +200,13 @@ var contractVisibility = Rule{
 					return false
 				}
 				own := s.Role.Context == c.Context && inSub(project.LayerInfrastructure, "publication")(s)
-				other := s.Role.Context != c.Context && inSub(project.LayerTransport, "messagehandler")(s)
+				other := s.Role.Context != c.Context && (inSub(project.LayerTransport, "messagehandler")(s) || s.Role.Layer == project.LayerInfrastructure)
 				return !own && !other
 			},
 			found: contractFound,
 			Guidance: Guidance{
 				Design:    "The integration contract reaches past its boundary adapter, so the translation at that boundary is missing",
-				Principle: contractPrinciple + "; the owner publishes from infrastructure/publication, and others consume in transport/messagehandler",
+				Principle: contractPrinciple + "; the owner publishes from infrastructure/publication, and others consume in transport/messagehandler or send from a Port adapter",
 				Change:    "Translate the domain event into the contract in the owner's publication, or handle the message in transport/messagehandler and call an application use case",
 			},
 		},
@@ -240,7 +236,7 @@ var contractVisibility = Rule{
 			Guidance: Guidance{
 				Design:    "Application speaks an external contract, so the translation into this context's model is missing",
 				Principle: contractPrinciple,
-				Change:    "Translate the external contract into application types in transport or an infrastructure ACL, and bind it in the context module",
+				Change:    "Translate the external contract into application types in transport or a Port adapter in infrastructure, and bind it in the context module",
 			},
 		},
 	}, nil),

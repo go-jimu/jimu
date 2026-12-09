@@ -176,8 +176,14 @@ flowchart LR
 
 Every rule enforces a Domain-Driven Design principle: layer
 responsibility, aggregate and transaction boundaries, bounded-context
-isolation, ports and anti-corruption layers. A rule's scope follows from what
-each layer is for, and its explain doc names the principle.
+isolation, Ports and their adapters. A rule's scope follows from what
+each layer is for, and its explain doc names the principle. Vocabulary
+follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
+Port (named with the `Port` suffix) in `application`, and each is
+implemented by a Port adapter in `infrastructure`. Contracts and clients are
+judged by layer, never by file name: other contexts' contracts and external
+clients belong anywhere in infrastructure and never in domain or
+application; transport serves only its own context's contracts.
 
 Most candidate rules share a handful of shapes, so each shape is one
 mechanism and a new rule is usually a table row plus test data.
@@ -309,15 +315,15 @@ behaviour and makes it more available.
   imports net/http (net/http). The domain model describes how a capability
   is reached instead of what the business needs, so a port is missing:
   domain expresses business capabilities and rules in its own language.
-  Name the capability as a domain port in business terms (such as
-  PaymentStatus), implement it in an infrastructure ACL or repository, and
-  inject it. See go tool jimu explain arch/domain-denylist.`
+  Name the capability as a Domain-owned Port in business terms (such as
+  PaymentStatus), implement it with a Port adapter or repository in
+  infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`
 - `explain` teaches design through a handful of principle documents, one
   per DDD principle (layers and dependency direction, aggregates,
   transactions and consistency, events and async reliability, contracts and
   context boundaries, persistence and schema, runtime), plus `workflow`.
   Judgment topics are sections of the principle they belong to, and their
-  names (`aggregate-boundaries`, `port-and-acl`, ...) print that section.
+  names (`aggregate-boundaries`, `ports`, ...) print that section.
   Each rule is a short section of one document: the misfit signal, the
   design question it raises, and the go-jimu shape that answers it.
   `explain <rule>` prints the rule's metadata, the document's opening and

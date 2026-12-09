@@ -32,8 +32,8 @@ the generators cannot make have a topic; read it before deciding:
   outbox.
 - `go tool jimu explain optimistic-vs-pessimistic-locking`: version columns
   or row locks.
-- `go tool jimu explain port-and-acl`: how a context calls another context
-  or system.
+- `go tool jimu explain ports`: how a context calls another context or
+  system.
 - `go tool jimu explain read-models`: queries and projections.
 - `go tool jimu explain polling-deadlines`: waiting for an outcome another
   system decides.

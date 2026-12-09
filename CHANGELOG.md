@@ -54,7 +54,7 @@
   `workflow` and one per DDD principle (layers, aggregates, transactions,
   events, contexts, persistence, runtime), under 6,000 words in all; the
   judgment topics (aggregate boundaries, best-effort vs must-run, optimistic
-  vs pessimistic locking, ports and ACLs, read models, polling deadlines,
+  vs pessimistic locking, ports, read models, polling deadlines,
   expand/contract) are sections of them.
 - Added: every diagnostic leads from what was found to the abstraction it
   reveals as missing or misplaced, the DDD principle behind the rule, and
@@ -76,6 +76,15 @@
 - Changed: `arch/contract-visibility` accepts an unconventionally named
   external contract in the context module `<ctx>.go` too, which registers
   the handler serving it, as `add --contract` writes.
+- Changed: rules, diagnostics and `explain` use the ddd-expert vocabulary
+  (Domain-owned Port, Application Port with the `Port` suffix, Port adapter
+  in infrastructure) and judge contracts and clients by layer, never by
+  file name: `arch/contract-visibility` accepts other contexts' private,
+  public and integration contracts in any infrastructure file,
+  `arch/provider-placement` accepts connect clients anywhere in
+  infrastructure, and `message/publisher-placement` accepts
+  `message.Publisher` anywhere in infrastructure; no rule asks for
+  `<other>_acl.go`. The `port-and-acl` topic is now `ports`.
 - Added: `go tool jimu add <name>` adds a bounded context: a domain
   Aggregate with a factory, `Validate()`, one Domain Event and a
   Repository; the `Create<Aggregate>` use case saving and dispatching in

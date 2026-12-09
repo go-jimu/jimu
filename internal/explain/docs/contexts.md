@@ -8,21 +8,24 @@ owner's transport, `integration` messages published from the owner's
 Translation happens at these edges, so contracts and models evolve
 separately.
 
-## Port and ACL
+## Ports
 
-A context calls another context or system through a port named after the
-caller's need (`Payments.Authorize`), with domain types in and out. One ACL
-per other side, `infrastructure/<other>_acl.go`, calls that side's private or
-public contract and translates its model and errors into ours. Facts the
-other side announces arrive as integration messages in
+A context calls another context or system through a Port named after the
+caller's need, with its own types in and out: a Domain-owned Port in
+`domain` when a domain decision needs the answer (`Payments.Authorize`), an
+Application Port with the `Port` suffix in `application` when only a use
+case does. Its adapter lives in `infrastructure`, named after the Port; it
+calls the authority's contract or client and translates that side's model
+and errors into ours, so the authority's types never cross the Port. Facts
+the other side announces arrive as integration messages in
 `transport/messagehandler`.
 
 ```go
-type billingACL struct{ client billingv1connect.BillingServiceClient }
+type payments struct{ client billingv1connect.BillingServiceClient }
 
-var _ domain.Payments = (*billingACL)(nil)
+var _ domain.Payments = (*payments)(nil)
 
-func (a *billingACL) Authorize(ctx context.Context, orderID string, amount domain.Money) error {
+func (a *payments) Authorize(ctx context.Context, orderID string, amount domain.Money) error {
 	_, err := a.client.Charge(ctx, &billingv1.ChargeRequest{OrderId: orderID, Amount: amount.Cents()})
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 		return oops.Wrap(domain.ErrPaymentDeclined)
@@ -35,7 +38,8 @@ func (a *billingACL) Authorize(ctx context.Context, orderID string, amount domai
 
 An import of another context's package borrows its model. Does this context
 need an answer from the other, or a reaction to something that happened
-there? An answer is a port with an ACL, a reaction is an integration message,
+there? An answer is a Port with its adapter in infrastructure, a reaction is
+an integration message,
 and a shared value type is modelled in each context. A task contract stays
 with its owner.
 
@@ -43,8 +47,9 @@ with its owner.
 
 A contract imported away from its audience's edge spreads the wire format into
 the model. Which edge does this code sit on? `private`/`public`: owner's
-`transport/connectrpc` and `<ctx>.go`, others' `<other>_acl.go`;
-`integration`: owner's `publication`, others' `messagehandler`; `task`:
+`transport/connectrpc` and `<ctx>.go`, others' infrastructure Port adapters;
+`integration`: owner's `publication`, others' `messagehandler` or Port
+adapters; `task`:
 owner's `application/task` and `taskhandler`; external contracts: transport,
 infrastructure and `<ctx>.go`.
 

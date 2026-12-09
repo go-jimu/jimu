@@ -107,7 +107,7 @@ func ownedGuide(ctx, table, owner string) Guidance {
 	return Guidance{
 		Design:    "This context maps another context's table, so the two share a persistence model across their boundary",
 		Principle: "a context reads and writes the tables it owns and reaches other data through the owner's published contract",
-		Change:    fmt.Sprintf("Read %s through %s's contract or an ACL in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
+		Change:    fmt.Sprintf("Read %s through %s's contract or a Port adapter in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
 	}
 }
 
