@@ -58,9 +58,15 @@ func inSub(layer project.Layer, sub string) func(Source) bool {
 	}
 }
 
+const (
+	placementPrinciple = "each provider is adapted in one place, behind a component contract or a port"
+	contractPrinciple  = "a published contract is served by its owner and reached by others through their own adapters"
+)
+
 var coreGuidance = Guidance{
-	Target: "Application and transport depend on go-jimu component contracts, which internal/pkg and infrastructure implement",
-	Change: "depend on the components interface, such as transaction.Transactor or message.Publisher, and let internal/pkg provide the adapter",
+	Design:    "The use case or handler depends on a provider, so the contract between them is missing",
+	Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
+	Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on a port the use case declares, and let internal/pkg or infrastructure supply the adapter",
 }
 
 var coreNoContribOrSDK = Rule{
@@ -81,8 +87,9 @@ var coreNoContribOrSDK = Rule{
 			from: inLayer(project.LayerApplication),
 			to:   toCategory(project.CatHTTP),
 			Guidance: Guidance{
-				Target: "Application reaches other systems through ports it declares",
-				Change: "declare a port and implement the HTTP call in an infrastructure ACL (<other>_acl.go)",
+				Design:    "The use case calls another system over HTTP itself, so the port for that system is missing",
+				Principle: "application reaches other systems through ports, and infrastructure ACLs translate",
+				Change:    "Name what the use case needs from the system as a port and implement it in an infrastructure ACL (<other>_acl.go) that makes the HTTP call",
 			},
 		},
 		{
@@ -92,8 +99,9 @@ var coreNoContribOrSDK = Rule{
 					within(t.Path, "github.com/go-jimu/components/event/outbox/publish")
 			},
 			Guidance: Guidance{
-				Target: "Application raises domain events, and infrastructure/publication translates them into integration messages",
-				Change: "dispatch a domain event from the use case and bind its translation with publish.Bind in infrastructure/publication",
+				Design:    "The use case publishes integration messages itself, so the domain event behind them is missing",
+				Principle: "application dispatches domain events, and infrastructure/publication translates them into the published language",
+				Change:    "Raise a domain event from the aggregate, dispatch it in the use case, and bind its translation with publish.Bind in infrastructure/publication",
 			},
 		},
 	}, nil),
@@ -114,8 +122,9 @@ var providerPlacement = Rule{
 			},
 			to: toCategory(project.CatKafka),
 			Guidance: Guidance{
-				Target: "Kafka clients live in internal/pkg/messagebus",
-				Change: "publish through message.Publisher and consume through message.Bind, which internal/pkg/messagebus wires to Kafka",
+				Design:    "Kafka is reached outside internal/pkg/messagebus, so a second adapter for the broker is forming",
+				Principle: placementPrinciple,
+				Change:    "Publish through message.Publisher and consume through message.Bind, which internal/pkg/messagebus adapts to Kafka",
 			},
 		},
 		{
@@ -124,8 +133,9 @@ var providerPlacement = Rule{
 			},
 			to: toCategory(project.CatTaskQueue),
 			Guidance: Guidance{
-				Target: "Task queue and Redis clients live in internal/pkg/task",
-				Change: "enqueue through task.Enqueuer and handle through task.Bind, which internal/pkg/task wires to asynq",
+				Design:    "The task queue is reached outside internal/pkg/task, so a second adapter for it is forming",
+				Principle: placementPrinciple,
+				Change:    "Enqueue through task.Enqueuer and handle through task.Bind, which internal/pkg/task adapts to asynq",
 			},
 		},
 		{
@@ -134,24 +144,27 @@ var providerPlacement = Rule{
 			},
 			to: toCategory(project.CatDatabase),
 			Guidance: Guidance{
-				Target: "Database drivers and ORMs live in infrastructure and internal/pkg/database",
-				Change: "move the data access into an infrastructure repository behind a domain or query port",
+				Design:    "Data access happens outside a repository, so the repository port for it is missing",
+				Principle: placementPrinciple + "; persistence is adapted in infrastructure repositories and internal/pkg/database",
+				Change:    "Name the data the code needs as a domain repository or query port and implement it in an infrastructure repository",
 			},
 		},
 		{
 			from: outside(anyOf(inSub(project.LayerTransport, "connectrpc"), inPkg("connectrpc"), isACL, inArea(project.AreaCmd))),
 			to:   toCategory(project.CatConnect),
 			Guidance: Guidance{
-				Target: "Connect servers live in transport/connectrpc and internal/pkg/connectrpc, and connect clients in infrastructure ACLs (<other>_acl.go)",
-				Change: "move the handler into transport/connectrpc, or the client call into an <other>_acl.go file in infrastructure",
+				Design:    "A connect server or client sits outside its adapter, so the handler or ACL for it is missing",
+				Principle: placementPrinciple + "; transport serves protocols, and infrastructure ACLs call other systems",
+				Change:    "Serve the contract from a handler in transport/connectrpc, or call it from an ACL in infrastructure (<other>_acl.go) behind a port",
 			},
 		},
 		{
 			from: outside(anyOf(isModuleFile, inArea(project.AreaPkg, project.AreaCmd))),
 			to:   toCategory(project.CatDI),
 			Guidance: Guidance{
-				Target: "Dependency injection lives in the context module (<ctx>.go), internal/pkg and cmd",
-				Change: "keep the constructor a plain function and register it in <ctx>.go with fx.Provide",
+				Design:    "Code outside the composition root wires itself",
+				Principle: "the context module (<ctx>.go), internal/pkg and cmd compose the service",
+				Change:    "Keep the constructor a plain function and provide it from <ctx>.go with fx.Provide",
 			},
 		},
 	}, nil),
@@ -181,8 +194,9 @@ var contractVisibility = Rule{
 			},
 			found: contractFound,
 			Guidance: Guidance{
-				Target: "A private or public contract is served by its own context's transport and called from other contexts' ACLs (infrastructure/<other>_acl.go)",
-				Change: "map the contract to application types in transport, or call it from an <other>_acl.go file in infrastructure",
+				Design:    "The contract reaches past its boundary adapter, so the translation into this context's model is missing",
+				Principle: contractPrinciple,
+				Change:    "Translate the contract into application types in the owner's transport, or call it from an ACL (<other>_acl.go) behind a port of the calling context",
 			},
 		},
 		{
@@ -198,8 +212,9 @@ var contractVisibility = Rule{
 			},
 			found: contractFound,
 			Guidance: Guidance{
-				Target: "An integration contract is published from its own context's infrastructure/publication and consumed in other contexts' transport/messagehandler",
-				Change: "translate the domain event in infrastructure/publication, or handle the message in transport/messagehandler and call an application use case",
+				Design:    "The integration contract reaches past its boundary adapter, so the translation at that boundary is missing",
+				Principle: contractPrinciple + "; the owner publishes from infrastructure/publication, and others consume in transport/messagehandler",
+				Change:    "Translate the domain event into the contract in the owner's publication, or handle the message in transport/messagehandler and call an application use case",
 			},
 		},
 		{
@@ -213,8 +228,9 @@ var contractVisibility = Rule{
 			},
 			found: contractFound,
 			Guidance: Guidance{
-				Target: "A task contract is built in its context's application/task and handled in transport/taskhandler",
-				Change: "build the payload in application/task and decode it in transport/taskhandler",
+				Design:    "The task contract travels beyond its builder and its handler, so the task boundary of the context is leaking",
+				Principle: "a task contract is built in application/task and decoded in transport/taskhandler of its own context",
+				Change:    "Build the payload in application/task, decode it in transport/taskhandler, and pass application types everywhere else",
 			},
 		},
 		{
@@ -225,8 +241,9 @@ var contractVisibility = Rule{
 			to:    func(_ Source, t Target) bool { return t.Contract != nil && !t.Contract.Conventional() },
 			found: contractFound,
 			Guidance: Guidance{
-				Target: "Contracts named outside <ctx>.<private|public|integration|task>.v<N> are used in transport and infrastructure and bound in the context module",
-				Change: "map the external contract to application types in transport or infrastructure",
+				Design:    "Application speaks an external contract, so the translation into this context's model is missing",
+				Principle: contractPrinciple,
+				Change:    "Translate the external contract into application types in transport or an infrastructure ACL, and bind it in the context module",
 			},
 		},
 	}, nil),

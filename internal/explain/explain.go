@@ -1,29 +1,23 @@
 package explain
 
 import (
-	"embed"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"path"
-	"sort"
 	"strings"
 
 	"github.com/go-jimu/jimu/internal/rules"
 )
 
-//go:embed docs
-var docs embed.FS
-
-// ErrUnknown reports a name that is neither a rule, a group nor a topic.
+// ErrUnknown reports a name that is neither a rule, a group, a document nor a topic.
 var ErrUnknown = errors.New("unknown name")
 
-// Write prints the explanation of name to w: every rule and topic when name is empty, else a group, a rule or a topic.
+// Write prints the explanation of name to w: the index when name is empty, else a group, a rule, a document or a topic.
 func Write(w io.Writer, name string) error {
 	switch {
 	case name == "":
-		return writeIndex(w)
+		writeIndex(w)
+		return nil
 	case isGroup(name):
 		writeGroup(w, strings.TrimSuffix(name, "/*"))
 		return nil
@@ -31,40 +25,16 @@ func Write(w io.Writer, name string) error {
 	if r, ok := rules.Lookup(name); ok {
 		return writeRule(w, r)
 	}
-	if body, err := Topic(name); err == nil {
-		_, err := io.WriteString(w, body)
+	d, s, ok := Lookup(name)
+	switch {
+	case !ok:
+		return fmt.Errorf("%w %q", ErrUnknown, name)
+	case s == nil:
+		_, err := io.WriteString(w, d.Body)
 		return err
 	}
-	return fmt.Errorf("%w %q", ErrUnknown, name)
-}
-
-// RuleDoc returns the embedded explanation of a rule.
-func RuleDoc(id string) (string, error) {
-	data, err := docs.ReadFile(path.Join("docs", "rules", id+".md"))
-	return string(data), err
-}
-
-// Topic returns the embedded document of a judgment topic.
-func Topic(name string) (string, error) {
-	if strings.ContainsAny(name, "/.") {
-		return "", fs.ErrNotExist
-	}
-	data, err := docs.ReadFile(path.Join("docs", "topics", name+".md"))
-	return string(data), err
-}
-
-// Topics returns the names of the embedded topics, sorted.
-func Topics() []string {
-	entries, err := docs.ReadDir("docs/topics")
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, e := range entries {
-		names = append(names, strings.TrimSuffix(e.Name(), ".md"))
-	}
-	sort.Strings(names)
-	return names
+	writeSection(w, d, *s)
+	return nil
 }
 
 func isGroup(name string) bool {
@@ -72,24 +42,43 @@ func isGroup(name string) bool {
 	return !strings.Contains(group, "/") && len(rules.InGroup(group)) > 0
 }
 
-func writeIndex(w io.Writer) error {
-	fmt.Fprintln(w, "Rules (go tool jimu explain <rule> or <group>):")
-	for _, g := range rules.Groups() {
-		fmt.Fprintf(w, "\n%s\n", g)
-		for _, r := range rules.InGroup(g) {
-			fmt.Fprintf(w, "  %-40s %-12s %s\n", r.ID, r.Stage, r.Checks)
-		}
-	}
-	fmt.Fprintln(w, "\nTopics (go tool jimu explain <topic>):")
+func writeIndex(w io.Writer) {
+	fmt.Fprintln(w, "Documents (go tool jimu explain <name>):")
 	fmt.Fprintln(w)
-	for _, t := range Topics() {
-		body, err := Topic(t)
-		if err != nil {
-			return err
+	var topics []string
+	for _, d := range Documents() {
+		fmt.Fprintf(w, "  %-14s %s\n", d.Name, d.Title)
+		for _, s := range d.Sections {
+			if !s.IsRule() && d.Name != workflow {
+				topics = append(topics, s.Name)
+			}
 		}
-		fmt.Fprintf(w, "  %-40s %s\n", t, title(body))
 	}
-	return nil
+	fmt.Fprintln(w, "\nJudgment topics (go tool jimu explain <topic>):")
+	fmt.Fprintln(w)
+	wrap(w, topics)
+	fmt.Fprintln(w, "\nRule groups (go tool jimu explain <group> lists its rules, <group>/<rule> explains one):")
+	fmt.Fprintln(w)
+	var groups []string
+	for _, g := range rules.Groups() {
+		groups = append(groups, fmt.Sprintf("%s (%d)", g, len(rules.InGroup(g))))
+	}
+	wrap(w, groups)
+}
+
+func wrap(w io.Writer, items []string) {
+	line := " "
+	for i, item := range items {
+		if i < len(items)-1 {
+			item += ","
+		}
+		if len(line)+1+len(item) > 78 {
+			fmt.Fprintln(w, line)
+			line = " "
+		}
+		line += " " + item
+	}
+	fmt.Fprintln(w, line)
 }
 
 func writeGroup(w io.Writer, group string) {
@@ -100,17 +89,25 @@ func writeGroup(w io.Writer, group string) {
 }
 
 func writeRule(w io.Writer, r rules.Rule) error {
-	body, err := RuleDoc(r.ID)
-	if err != nil {
-		return fmt.Errorf("rule %s has no embedded explanation: %w", r.ID, err)
+	d, s, ok := Lookup(r.ID)
+	if !ok || s == nil {
+		return fmt.Errorf("rule %s has no section in an embedded document", r.ID)
 	}
 	fmt.Fprintf(w, "%s\n\n", r.ID)
 	fmt.Fprintf(w, "Checks:    %s\n", r.Checks)
 	fmt.Fprintf(w, "Status:    %s\n", statusText(r))
 	fmt.Fprintf(w, "Active:    %s\n", activeText(r))
 	fmt.Fprintf(w, "Mechanism: %s, cost %s, %s scope\n\n", r.Mechanism, r.Cost, r.Scope)
-	_, err = io.WriteString(w, body)
-	return err
+	writeSection(w, d, *s)
+	return nil
+}
+
+func writeSection(w io.Writer, d Document, s Section) {
+	fmt.Fprintf(w, "# %s (go tool jimu explain %s)\n\n", d.Title, d.Name)
+	if d.Opening != "" {
+		fmt.Fprintf(w, "%s\n\n", d.Opening)
+	}
+	fmt.Fprint(w, s.Body)
 }
 
 func statusText(r rules.Rule) string {
@@ -125,9 +122,4 @@ func activeText(r rules.Rule) string {
 		return "always"
 	}
 	return "when the service uses " + r.WhenText()
-}
-
-func title(body string) string {
-	first, _, _ := strings.Cut(body, "\n")
-	return strings.TrimSpace(strings.TrimPrefix(first, "#"))
 }

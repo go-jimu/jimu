@@ -13,7 +13,7 @@ var ExpireOrders = task.Definition{Kind: "order.expire-stale.v1"} // global `int
 var SendReceipt = task.Definition{Kind: "order.send_receipt.v2", Queue: "low"} // allowed
 
 // Archive archives orders.
-var Archive = task.Definition{Kind: "billing.archive.v1"} // want `internal/business/order/application/task registers task kind "billing\.archive\.v1" with task\.Definition\.Kind\. Task kinds read <ctx>\.<name>\.v<N>.*rename the kind to "order\.<name>\.v1"`
+var Archive = task.Definition{Kind: "billing.archive.v1"} // want `internal/business/order/application/task registers task kind "billing\.archive\.v1" with task\.Definition\.Kind\. Task kinds read <ctx>\.<name>\.v<N>.*Rename the kind to "order\.<name>\.v1"`
 
 // Unversioned is missing its version.
 var Unversioned = task.Definition{Kind: "order.unversioned"} // want `registers task kind "order\.unversioned"`

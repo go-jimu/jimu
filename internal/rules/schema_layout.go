@@ -18,18 +18,23 @@ var layoutAndOwner = Rule{
 	Global:    artifactGlobal(checkLayoutAndOwner),
 }
 
+const schemaPrinciple = "each table belongs to the one context that maps it, and its schema changes in recorded expand and contract steps"
+
 var (
 	ownerGuide = Guidance{
-		Target: "Every table names the one bounded context or internal/pkg package that maps it",
-		Change: "write `-- Owner: <name>` in the comment block above CREATE TABLE, with the context under internal/business or the package under internal/pkg that maps the table",
+		Design:    "The table lacks a known owner, so the context whose model it stores is unnamed",
+		Principle: schemaPrinciple,
+		Change:    "Write `-- Owner: <name>` in the comment block above CREATE TABLE, naming the context under internal/business or the package under internal/pkg that maps the table",
 	}
 	patchGuide = Guidance{
-		Target: "Each change appended to a patch opens with `-- Intent:`, `-- Compatibility:` and `-- Reversal:` comment lines",
-		Change: "put the three header lines above the statements of the change",
+		Design:    "The patch segment leaves its intent, compatibility or reversal unrecorded, so the expand or contract step it takes is unclear",
+		Principle: schemaPrinciple,
+		Change:    "Open the segment with `-- Intent:`, `-- Compatibility:` and `-- Reversal:` lines above its statements",
 	}
 	sqlTextGuide = Guidance{
-		Target: "Schema and patch files are complete SQL text",
-		Change: "close the quote or comment that the reported line opens",
+		Design:    "The file ends inside a quote or comment, so the tables and owners it declares are unreadable",
+		Principle: schemaPrinciple,
+		Change:    "Close the quote or comment that the reported line opens",
 	}
 )
 

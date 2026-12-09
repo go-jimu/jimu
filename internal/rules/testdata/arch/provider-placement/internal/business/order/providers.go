@@ -1,5 +1,5 @@
 package order
 
 import (
-	_ "go.uber.org/fx" // want "Dependency injection lives in the context module"
+	_ "go.uber.org/fx" // want "Code outside the composition root wires itself"
 )

@@ -37,7 +37,7 @@ var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: runNew},
 	{name: "add", summary: "Add a bounded context to the service.", run: runAdd},
 	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: runLint},
-	{name: "explain", summary: "Explain a rule, a rule group or a design topic.", run: runExplain},
+	{name: "explain", summary: "Explain a rule, a rule group, a design document or a topic.", run: runExplain},
 }
 
 // Run executes the subcommand named by args[0] in the process environment and returns the exit code.

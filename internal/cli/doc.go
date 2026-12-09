@@ -17,7 +17,7 @@
 // finding or exemption problem remains, and 2 for an invalid jimu.lint.json.
 // lint --fix rewrites source files with the fixes rules mark safe, then
 // lints again; the result is that second run plus the number fixed.
-// explain exits 2 for a name that is no rule, group or topic. lint caches
+// explain exits 2 for a name that is no rule, group, document or topic. lint caches
 // results in os.UserCacheDir()/jimu, or in JIMU_CACHE (off disables it),
 // keyed by the released jimu version or, for other builds, the executable's
 // hash.

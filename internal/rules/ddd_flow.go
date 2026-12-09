@@ -28,8 +28,9 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	}
 	rep := newReporter(pass)
 	g := Guidance{
-		Target: "A use case changes an aggregate, then saves it once as its last step",
-		Change: "make every change before Save, or load the aggregate again in a new use case",
+		Design:    "The aggregate changes after its state was committed, so the change belongs to a later unit of work",
+		Principle: "a use case runs one command on one aggregate and saves it as its last step",
+		Change:    "Make every change before Save, or give the later change its own use case that loads the aggregate again",
 	}
 	for _, fn := range s.SrcFuncs {
 		eachCall(fn, func(save ssa.CallInstruction) {
@@ -183,8 +184,9 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		visit(fn)
 		for _, extra := range sortedByPos(calls)[min(1, len(calls)):] {
 			rep.report(extra.Pos(), fn.Name()+" calls a second use case, "+callName(calleeFunc(extra.Common())), Guidance{
-				Target: "A handler translates its input, calls one Application or Query method, and translates the result",
-				Change: "move the orchestration into one Application method and call that",
+				Design:    "The handler orchestrates use cases, so the application method that owns the flow is missing",
+				Principle: "transport translates a request into one use case or query and translates the result back",
+				Change:    "Name the whole flow as one Application method, orchestrate there, and call that method from the handler",
 			})
 		}
 	}

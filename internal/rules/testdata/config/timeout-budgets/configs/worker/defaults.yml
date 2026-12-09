@@ -1,9 +1,9 @@
 outbox:
   min-backoff: 10s
-  max-backoff: 5s # want "outbox.max-backoff 5s is below outbox.min-backoff 10s.*raise max-backoff to 10s or more"
+  max-backoff: 5s # want "outbox.max-backoff 5s is below outbox.min-backoff 10s.*Raise max-backoff to 10s or more"
 idempotency:
   lease: 1m
   retention: ${IDEMPOTENCY_RETENTION:30s} # want "idempotency.retention 30s is below idempotency.lease 1m0s"
 kafka:
   max-poll-records: 20
-  handler-timeout: 5s # want "kafka.max-poll-records 20 × kafka.handler-timeout 5s is 1m40s.*lower max-poll-records to 11 or handler-timeout below 3s"
+  handler-timeout: 5s # want "kafka.max-poll-records 20 × kafka.handler-timeout 5s is 1m40s.*Lower max-poll-records to 11 or handler-timeout below 3s"

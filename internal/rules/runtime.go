@@ -15,14 +15,15 @@ import (
 var serverHardeningFields = []string{"ReadHeaderTimeout", "IdleTimeout", "MaxHeaderBytes"}
 
 var connectServerHardening = Rule{
-	ID:        "runtime/connect-server-hardening",
-	Checks:    "`http.Server` sets `ReadHeaderTimeout`, `IdleTimeout`, `MaxHeaderBytes`; `otelconnect` wraps the logging carrier interceptor",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("runtime/connect-server-hardening", "The RPC server is bounded and traced outermost.", checkServerHardening),
+	ID:          "runtime/connect-server-hardening",
+	Checks:      "`http.Server` sets `ReadHeaderTimeout`, `IdleTimeout`, `MaxHeaderBytes`; `otelconnect` wraps the logging carrier interceptor",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("runtime/connect-server-hardening", "The RPC server is bounded and traced outermost.", checkServerHardening),
 }
 
 func checkServerHardening(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -66,8 +67,8 @@ func checkHTTPServer(pass *analysis.Pass, lit *ast.CompositeLit) {
 	}
 	if len(missing) > 0 {
 		reportAt(pass, lit.Pos(), "http.Server leaves "+strings.Join(missing, ", ")+" unset", Guidance{
-			Target: "The server bounds every connection with ReadHeaderTimeout, IdleTimeout and MaxHeaderBytes",
-			Change: "set " + strings.Join(missing, ", ") + ", as internal/pkg/connectrpc in the template does",
+			Design: "The server bounds every connection with ReadHeaderTimeout, IdleTimeout and MaxHeaderBytes",
+			Change: "Set " + strings.Join(missing, ", ") + ", as the generated internal/pkg/connectrpc does",
 		})
 	}
 }
@@ -100,22 +101,23 @@ func checkInterceptorOrder(pass *analysis.Pass, call *ast.CallExpr, traced map[t
 		}
 		if isOtel && i > 0 {
 			reportAt(pass, arg.Pos(), "the otelconnect interceptor runs inside "+types.ExprString(call.Args[0]), Guidance{
-				Target: "The otelconnect interceptor comes first, so the carrier's access log carries the span's trace_id and span_id",
-				Change: "list the otelconnect interceptor before the other interceptors",
+				Design: "The otelconnect interceptor comes first, so the carrier's access log carries the span's trace_id and span_id",
+				Change: "List the otelconnect interceptor before the other interceptors",
 			})
 		}
 	}
 }
 
 var noLogFullOption = Rule{
-	ID:        "runtime/no-log-full-option",
-	Checks:    "the entry logs chosen `Option` fields one by one, keeping the whole `Option` struct out of logs",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("runtime/no-log-full-option", "The entry logs settings field by field.", checkFullOptionLogs),
+	ID:          "runtime/no-log-full-option",
+	Checks:      "the entry logs chosen `Option` fields one by one, keeping the whole `Option` struct out of logs",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("runtime/no-log-full-option", "The entry logs settings field by field.", checkFullOptionLogs),
 }
 
 var printPackages = map[string]bool{"log/slog": true, "log": true, "fmt": true}
@@ -137,8 +139,8 @@ func checkFullOptionLogs(pass *analysis.Pass, _ *project.Model, role project.Rol
 			for _, arg := range call.Args {
 				if isOptionType(pass.Pkg, pass.TypesInfo.TypeOf(arg)) {
 					reportAt(pass, arg.Pos(), "the entry logs the whole "+types.TypeString(pass.TypesInfo.TypeOf(arg), types.RelativeTo(pass.Pkg))+" struct", Guidance{
-						Target: "The entry logs the settings an operator needs as single fields, so DSNs, passwords and tokens in Option stay out of logs",
-						Change: "log the specific fields with slog attributes",
+						Design: "The entry logs the settings an operator needs as single fields, so DSNs, passwords and tokens in Option stay out of logs",
+						Change: "Log the specific fields with slog attributes",
 					})
 				}
 			}
@@ -161,25 +163,26 @@ var sqlShapes = []struct {
 	found   string
 	change  string
 }{
-	{regexp.MustCompile(`(?is)\bselect\s+(distinct\s+)?\*`), "SELECT *", "name the columns the query reads"},
-	{regexp.MustCompile("(?is)^\\s*insert\\s+(ignore\\s+)?into\\s+[\\w.`\"]+\\s+values"), "an INSERT without a column list", "list the columns before VALUES"},
-	{regexp.MustCompile(`(?is)^\s*(update|delete)\b.*\bjoin\b`), "an UPDATE or DELETE with JOIN", "select the target IDs first, then update or delete by primary key"},
-	{regexp.MustCompile(`(?is)^\s*(update|delete)\b.*\blimit\b`), "an UPDATE or DELETE with LIMIT", "select the target IDs first, then update or delete by primary key"},
-	{regexp.MustCompile(`(?is)\blike\s+'%`), "a LIKE with a leading wildcard", "match a prefix (LIKE 'abc%') or use a search index"},
+	{regexp.MustCompile(`(?is)\bselect\s+(distinct\s+)?\*`), "SELECT *", "Name the columns the query reads"},
+	{regexp.MustCompile("(?is)^\\s*insert\\s+(ignore\\s+)?into\\s+[\\w.`\"]+\\s+values"), "an INSERT without a column list", "List the columns before VALUES"},
+	{regexp.MustCompile(`(?is)^\s*(update|delete)\b.*\bjoin\b`), "an UPDATE or DELETE with JOIN", "Select the target IDs first, then update or delete by primary key"},
+	{regexp.MustCompile(`(?is)^\s*(update|delete)\b.*\blimit\b`), "an UPDATE or DELETE with LIMIT", "Select the target IDs first, then update or delete by primary key"},
+	{regexp.MustCompile(`(?is)\blike\s+'%`), "a LIKE with a leading wildcard", "Match a prefix (LIKE 'abc%') or use a search index"},
 }
 
 var sqlStatement = regexp.MustCompile(`(?is)^\s*(select|insert|update|delete|with)\b`)
 
 var sqlQueryShape = Rule{
-	ID:        "sql/query-shape",
-	Checks:    "SQL literals name their columns, list `INSERT` columns, update and delete by key without `JOIN` or `LIMIT`, and match `LIKE` by prefix",
-	Severity:  SeverityWarning,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	When:      []project.Capability{project.CapSchema},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("sql/query-shape", "SQL literals keep an index-friendly, explicit shape.", checkSQLShape),
+	ID:          "sql/query-shape",
+	Checks:      "SQL literals name their columns, list `INSERT` columns, update and delete by key without `JOIN` or `LIMIT`, and match `LIKE` by prefix",
+	Severity:    SeverityWarning,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostSyntax,
+	When:        []project.Capability{project.CapSchema},
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("sql/query-shape", "SQL literals keep an index-friendly, explicit shape.", checkSQLShape),
 }
 
 func checkSQLShape(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -196,7 +199,7 @@ func checkSQLShape(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 			for _, shape := range sqlShapes {
 				if shape.pattern.MatchString(sql) {
 					reportAt(pass, lit.Pos(), "the SQL literal uses "+shape.found, Guidance{
-						Target: "SQL names its columns and reaches rows through indexes, so schema changes and table growth keep queries correct and fast",
+						Design: "SQL names its columns and reaches rows through indexes, so schema changes and table growth keep queries correct and fast",
 						Change: shape.change,
 					})
 				}

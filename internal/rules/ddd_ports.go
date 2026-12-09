@@ -48,8 +48,9 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 				pos = ts.Name.Pos()
 			}
 			reportAt(pass, pos, "port "+ts.Name.Name+" declares "+method.Name(), Guidance{
-				Target: "Ports name business capabilities, and the runtime in internal/pkg owns starting and stopping",
-				Change: "remove " + method.Name() + " from " + ts.Name.Name + " and register the adapter's lifecycle in internal/pkg (pkg.Contribute or an fx hook)",
+				Design:    "The port mixes a runtime concern into a business capability",
+				Principle: "ports name what the business needs, and the runtime in internal/pkg owns starting and stopping",
+				Change:    "Keep " + ts.Name.Name + " to its business methods and register the adapter's lifecycle in internal/pkg (pkg.Contribute or an fx hook)",
 			})
 		}
 	}
@@ -97,8 +98,9 @@ func checkOutcomeOrder(pass *analysis.Pass, _ *project.Model, role project.Role)
 				case target.Pkg() != nil && target.Pkg().Path() == "context" && (target.Name() == "Canceled" || target.Name() == "DeadlineExceeded"):
 					if !outcome.IsValid() {
 						reportAt(pass, n.Pos(), fd.Name.Name+" matches context."+target.Name()+" before transaction.ErrOutcomeUnknown", Guidance{
-							Target: "Error mapping matches transaction.ErrOutcomeUnknown first, since a commit canceled at its end may have committed",
-							Change: "add a transaction.ErrOutcomeUnknown case ahead of the context." + target.Name() + " case",
+							Design:    "A commit canceled at its end may have committed, and this mapping reports it to the caller as a plain cancellation",
+							Principle: "a transaction's outcome crosses the boundary as it is, known or unknown",
+							Change:    "Match transaction.ErrOutcomeUnknown ahead of the context." + target.Name() + " case, so the caller learns to check before retrying",
 						})
 					}
 				}
@@ -167,16 +169,18 @@ func checkCompileAssertions(pass *analysis.Pass, _ *project.Model, role project.
 		}
 		if name := localTypeName(fd.Type.Results.List[0].Type); structs[name] {
 			reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns the concrete type "+name, Guidance{
-				Target: "Constructors return the port the adapter implements, and the adapter asserts it with var _ Port = (*" + name + ")(nil)",
-				Change: "declare the result as the port interface and add the assertion next to " + name,
+				Design:    "The constructor hands out the adapter itself, so callers can bypass the port it implements",
+				Principle: "an adapter is reached only through the port it implements",
+				Change:    "Return the port interface from " + fd.Name.Name + " and assert it with var _ Port = (*" + name + ")(nil) next to " + name + ", as the generated adapters do",
 			})
 			continue
 		}
 		for _, name := range returnedLiterals(fd) {
 			if structs[name] && !asserted[name] {
 				reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns "+name+", which has no compile-time assertion of its port", Guidance{
-					Target: "Each adapter asserts the port it implements with var _ Port = (*" + name + ")(nil), so a signature change fails at compile time",
-					Change: "add var _ Port = (*" + name + ")(nil) next to " + name + ", naming the interface " + fd.Name.Name + " returns",
+					Design:    "The adapter's tie to its port is implicit, so a port change surfaces only where the adapter is wired",
+					Principle: "an adapter states the port it implements",
+					Change:    "Add var _ Port = (*" + name + ")(nil) next to " + name + ", naming the interface " + fd.Name.Name + " returns, as the generated adapters do",
 				})
 			}
 		}
@@ -282,8 +286,9 @@ func checkAdoptedWrappers(pass *analysis.Pass, _ *project.Model, _ project.Role)
 		}
 		if adopted, ok := adoptedContracts[methodKey(iface.Method(0))]; ok {
 			reportAt(pass, ts.Name.Pos(), ts.Name.Name+" restates "+adopted, Guidance{
-				Target: "Code depends on " + adopted + " itself, the contract components already defines",
-				Change: "replace " + ts.Name.Name + " with " + adopted,
+				Design:    "The interface " + ts.Name.Name + " duplicates a contract the service adopted from components",
+				Principle: "an adopted component contract already is the port, shared by every context",
+				Change:    "Depend on " + adopted + " directly and delete " + ts.Name.Name,
 			})
 		}
 	}

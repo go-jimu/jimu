@@ -21,15 +21,16 @@ var tableOwnerExclusive = Rule{
 }
 
 var doDDLAndCapabilitySync = Rule{
-	ID:        "schema/do-ddl-and-capability-sync",
-	Checks:    "DO columns match the owning table; each enabled store capability has its tables",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
-	When:      []project.Capability{project.CapSchema},
-	Scope:     ScopeGlobal,
-	Global:    joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
+	ID:          "schema/do-ddl-and-capability-sync",
+	Checks:      "DO columns match the owning table; each enabled store capability has its tables",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechArtifact,
+	Cost:        CostArtifacts,
+	When:        []project.Capability{project.CapSchema},
+	Scope:       ScopeGlobal,
+	Engineering: true,
+	Global:      joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
 }
 
 type schemaTable struct {
@@ -106,8 +107,9 @@ func checkTableOwnerExclusive(m *project.Model, facts []any) []Finding {
 
 func ownedGuide(ctx, table, owner string) Guidance {
 	return Guidance{
-		Target: "A context reads and writes only the tables it owns and reaches other data through the owner's published contract",
-		Change: fmt.Sprintf("read %s through %s's contract or an ACL in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
+		Design:    "This context maps another context's table, so the two share a persistence model across their boundary",
+		Principle: "a context reads and writes the tables it owns and reaches other data through the owner's published contract",
+		Change:    fmt.Sprintf("Read %s through %s's contract or an ACL in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
 	}
 }
 
@@ -124,14 +126,14 @@ func checkDODDLAndCapabilitySync(m *project.Model, facts []any) []Finding {
 			if !ok {
 				out = append(out, Finding{Position: mp.Pos, Table: mp.Table, Message: Message(
 					fmt.Sprintf("%s maps table %s, which no schema.sql creates", mp.Type, mp.Table), doGuide(
-						fmt.Sprintf("create %s in migrations/<db>/schema.sql with a patch, or return the existing table's name from TableName", mp.Table)))})
+						fmt.Sprintf("Create %s in migrations/<db>/schema.sql with a patch, or return the existing table's name from TableName", mp.Table)))})
 				continue
 			}
 			for _, c := range cols {
 				if _, ok := st.table.Column(c.Name); !ok {
 					out = append(out, Finding{Position: c.Pos, Table: mp.Table, Message: Message(
 						fmt.Sprintf("%s maps column %s, which table %s lacks", mp.Type, c.Name, mp.Table), doGuide(
-							fmt.Sprintf("add %s to %s in schema.sql and a patch, or remove the field from %s", c.Name, mp.Table, mp.Type)))})
+							fmt.Sprintf("Add %s to %s in schema.sql and a patch, or remove the field from %s", c.Name, mp.Table, mp.Type)))})
 				}
 			}
 		}
@@ -140,7 +142,7 @@ func checkDODDLAndCapabilitySync(m *project.Model, facts []any) []Finding {
 }
 
 func doGuide(change string) Guidance {
-	return Guidance{Target: "Every DO maps a table that schema.sql creates, column for column", Change: change}
+	return Guidance{Design: "Every DO maps a table that schema.sql creates, column for column", Change: change}
 }
 
 func storeFindings(m *project.Model) []Finding {
@@ -150,8 +152,8 @@ func storeFindings(m *project.Model) []Finding {
 			continue
 		}
 		guide := Guidance{
-			Target: "Each contrib store the service uses has its table in schema.sql as the store's Schema() defines it",
-			Change: fmt.Sprintf("copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/pkg package that builds the store", store.Symbol, store.Table),
+			Design: "Each contrib store the service uses has its table in schema.sql as the store's Schema() defines it",
+			Change: fmt.Sprintf("Copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/pkg package that builds the store", store.Symbol, store.Table),
 		}
 		st, ok := storeSchemaTable(m, store)
 		switch {

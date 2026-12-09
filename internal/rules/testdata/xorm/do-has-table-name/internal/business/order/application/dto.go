@@ -1,6 +1,6 @@
 package application
 
-type orderRow struct { // want `internal/business/order/application declares xorm data object orderRow\. Data objects with xorm tags live`
+type orderRow struct { // want `internal/business/order/application declares xorm data object orderRow\. A persistence model sits outside the adapter`
 	ID string `xorm:"'id' pk"`
 }
 

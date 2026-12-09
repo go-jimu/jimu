@@ -32,8 +32,9 @@ var (
 	comparedDir     = regexp.MustCompile(`^proto/[a-z][a-z0-9_]*/(public|integration|task)/`)
 	skeletonBufLine = regexp.MustCompile(`(?m)^BUF_VERSION\s*[?:]?=\s*(\S+)`)
 	breakingGuide   = Guidance{
-		Target: "Public, integration and task contracts stay wire-compatible with the merge-base, and a breaking change ships as a new package version",
-		Change: "restore the element the change removed or altered, or copy the contract to the next v<N> package and move callers to it",
+		Design:    "The published contract changed incompatibly, so its consumers break on their next call or message",
+		Principle: "a published language evolves compatibly, and an incompatible change is a new version",
+		Change:    "Restore the element the change removed or altered, or publish the new shape as the next v<N> package and migrate consumers to it",
 	}
 )
 

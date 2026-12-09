@@ -67,18 +67,24 @@ const (
 )
 
 // Rule is a registered lint rule and its metadata.
+//
+// Engineering marks a rule with no domain abstraction behind it (tooling,
+// hygiene, security, serialization); its diagnostics and explain document
+// state the target state where the others name a design misfit and its
+// DDD principle.
 type Rule struct {
-	ID        string
-	Checks    string
-	Severity  Severity
-	Stage     Stage
-	Mechanism Mechanism
-	Cost      Cost
-	When      []project.Capability
-	Scope     Scope
-	Fix       bool
-	Analyzer  func(*project.Model) *analysis.Analyzer
-	Global    *Global
+	ID          string
+	Checks      string
+	Severity    Severity
+	Stage       Stage
+	Mechanism   Mechanism
+	Cost        Cost
+	When        []project.Capability
+	Scope       Scope
+	Fix         bool
+	Engineering bool
+	Analyzer    func(*project.Model) *analysis.Analyzer
+	Global      *Global
 }
 
 // Global is the global-phase part of a rule: it reads per-package facts and artifact facts, never source.
@@ -148,15 +154,25 @@ func (r Rule) WhenText() string {
 	return strings.Join(parts, " or ")
 }
 
-// Guidance is the target state a diagnostic names and the change that reaches it.
+// Guidance leads a diagnostic from its finding to a design change.
+//
+// Design names the abstraction the finding reveals as missing or misplaced,
+// Principle the DDD principle behind the rule, and Change the design
+// adjustment that resolves it. An engineering rule leaves Principle empty
+// and states its target state in Design.
 type Guidance struct {
-	Target string
-	Change string
+	Design    string
+	Principle string
+	Change    string
 }
 
-// Message joins a plain finding with its guidance into a diagnostic message.
+// Message joins a plain finding with its guidance: "<found>. <Design>: <principle>. <Change>.".
 func Message(found string, g Guidance) string {
-	return found + ". " + g.Target + "; " + g.Change + "."
+	design := g.Design
+	if g.Principle != "" {
+		design += ": " + g.Principle
+	}
+	return found + ". " + design + ". " + g.Change + "."
 }
 
 func analyzerName(id string) string {

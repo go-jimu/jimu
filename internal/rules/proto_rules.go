@@ -34,8 +34,10 @@ var publicNoSecretFields = Rule{
 
 var (
 	contractPath = regexp.MustCompile(`^proto/([a-z][a-z0-9_]*)/(private|public|integration|task)/(v[0-9]+)/[^/]+\.proto$`)
-	layoutTarget = "Local contracts live in proto/<ctx>/<private|public|integration|task>/v<N>, with the matching proto package and a go_package under <module>/gen"
+	layoutDesign = "The contract sits outside its context, audience and version, so its owner and readers are unclear"
 )
+
+const layoutPrinciple = "each context publishes its language in proto/<ctx>/<private|public|integration|task>/v<N>, generated into <module>/gen"
 
 func checkProtoLayout(m *project.Model) []Finding {
 	var out []Finding
@@ -44,23 +46,27 @@ func checkProtoLayout(m *project.Model) []Finding {
 			continue
 		}
 		if f.Err != nil {
-			out = append(out, parseErrorFinding(m, f.Path, f.Err, Guidance{Target: "Proto files are complete text", Change: "close the string or comment that the reported line opens"}))
+			out = append(out, parseErrorFinding(m, f.Path, f.Err, Guidance{
+				Design:    "The contract file is incomplete text, so its published language is unreadable",
+				Principle: layoutPrinciple,
+				Change:    "Close the string or comment that the reported line opens",
+			}))
 		}
 		match := contractPath.FindStringSubmatch(f.Path)
 		if match == nil {
 			out = append(out, fileFinding(m, f.Path, max(f.PackageLine, 1), fmt.Sprintf("%s sits outside proto/<ctx>/<audience>/v<N>", f.Path),
-				Guidance{Target: layoutTarget, Change: layoutChange(f)}))
+				Guidance{Design: layoutDesign, Principle: layoutPrinciple, Change: layoutChange(f)}))
 			continue
 		}
 		dir := strings.Join(match[1:4], "/")
 		if want := strings.Join(match[1:4], "."); f.Package != want {
 			out = append(out, fileFinding(m, f.Path, max(f.PackageLine, 1), fmt.Sprintf("%s declares package %q", f.Path, f.Package),
-				Guidance{Target: layoutTarget, Change: fmt.Sprintf("declare package %s", want)}))
+				Guidance{Design: layoutDesign, Principle: layoutPrinciple, Change: fmt.Sprintf("Declare package %s", want)}))
 		}
 		goPkg, _, _ := strings.Cut(f.GoPackage, ";")
 		if want := m.Module + "/gen/" + dir; goPkg != want {
 			out = append(out, fileFinding(m, f.Path, max(f.GoPackageLine, f.PackageLine, 1), fmt.Sprintf("%s has go_package %q", f.Path, f.GoPackage),
-				Guidance{Target: layoutTarget, Change: fmt.Sprintf("set option go_package to the import path %s and, after the semicolon, the package name %s", want, strings.ReplaceAll(dir, "/", ""))}))
+				Guidance{Design: layoutDesign, Principle: layoutPrinciple, Change: fmt.Sprintf("Set option go_package to the import path %s and, after the semicolon, the package name %s", want, strings.ReplaceAll(dir, "/", ""))}))
 		}
 	}
 	for _, g := range m.Artifacts.Gen {
@@ -68,8 +74,9 @@ func checkProtoLayout(m *project.Model) []Finding {
 			continue
 		}
 		out = append(out, fileFinding(m, g.Path, 1, g.Path+" has no generated-code header", Guidance{
-			Target: "The gen/ directory holds only buf generate output, and hand-written code lives in the context that uses the contract",
-			Change: "move the code into that context's transport or infrastructure package, then rerun buf generate",
+			Design:    "Hand-written code sits among the generated contracts, so it sits outside every context",
+			Principle: "gen/ holds the generated published language, and each context translates it in its own adapters",
+			Change:    "Give the code a home in the transport or infrastructure adapter of the context that uses the contract, then rerun buf generate",
 		}))
 	}
 	return out
@@ -78,9 +85,9 @@ func checkProtoLayout(m *project.Model) []Finding {
 func layoutChange(f project.ProtoFile) string {
 	parts := strings.Split(f.Package, ".")
 	if len(parts) == 3 && parts[1] == "internal" {
-		return fmt.Sprintf("move it to proto/%s/private/%s and rename the package %s.private.%s", parts[0], parts[2], parts[0], parts[2])
+		return fmt.Sprintf("Publish it as the private contract proto/%s/private/%s with package %s.private.%s", parts[0], parts[2], parts[0], parts[2])
 	}
-	return "move the file to proto/<ctx>/<audience>/v<N> and name its package <ctx>.<audience>.v<N>"
+	return "Publish the file in proto/<ctx>/<audience>/v<N> with package <ctx>.<audience>.v<N>"
 }
 
 var (
@@ -100,8 +107,9 @@ func checkPublicNoSecretFields(m *project.Model) []Finding {
 				continue
 			}
 			out = append(out, fileFinding(m, f.Path, field.Line, fmt.Sprintf("public contract field %s.%s names a secret", field.Message, field.Name), Guidance{
-				Target: "Public contracts carry what callers outside the service may see, and secrets stay in private contracts or the service",
-				Change: fmt.Sprintf("move %s to a private contract, or return a derived value such as a masked hint or an expiry", field.Name),
+				Design:    "The public contract hands a secret to every caller outside the service",
+				Principle: "a public contract publishes what its outside audience may see, and private contracts serve trusted callers",
+				Change:    fmt.Sprintf("Carry %s in a private contract, or publish a derived value such as a masked hint or an expiry", field.Name),
 			}))
 		}
 	}

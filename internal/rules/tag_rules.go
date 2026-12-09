@@ -33,13 +33,14 @@ var infraTagKeys = []string{"xorm", "db", "gorm", "sql", "yaml", "toml", "protob
 func inDomain(s Source) bool { return inLayer(project.LayerDomain)(s) }
 
 var eventJSONTags = Rule{
-	ID:        "outbox/event-json-tags",
-	Checks:    "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechTag,
-	Cost:      CostTypes,
-	Scope:     ScopePackage,
+	ID:          "outbox/event-json-tags",
+	Checks:      "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechTag,
+	Cost:        CostTypes,
+	Scope:       ScopePackage,
+	Engineering: true,
 	Analyzer: tagPolicy("outbox/event-json-tags", "Stored and published events keep a stable JSON shape.", []tagRow{
 		{
 			where: inDomain,
@@ -56,8 +57,8 @@ var eventJSONTags = Rule{
 					Pos:   f.pos(),
 					Found: s.Rel + " event " + f.Type.Name.Name + "." + f.Name + " " + jsonTagState(f.Tag),
 					Guidance: Guidance{
-						Target: "Event fields carry explicit snake_case json tags, so renaming a Go field keeps the stored outbox records and published payloads readable",
-						Change: `tag the field json:"` + toSnake(f.Name) + `"`,
+						Design: "Event fields carry explicit snake_case json tags, so renaming a Go field keeps stored outbox records and published payloads readable",
+						Change: `Tag the field json:"` + toSnake(f.Name) + `"`,
 					},
 				}}
 			},
@@ -82,11 +83,11 @@ var noInfraTagsInDomain = Rule{
 				for _, f := range fields {
 					for _, key := range infraTagKeys {
 						if _, ok := f.Tag.Lookup(key); ok {
-							out = append(out, infraTagFinding(s, f, key, "map the field in an infrastructure DO (do.go) and convert in convert.go"))
+							out = append(out, infraTagFinding(s, f, key, "Map the field in an infrastructure DO (do.go) and translate it in convert.go"))
 						}
 					}
 					if _, ok := f.Tag.Lookup("json"); ok && !event {
-						out = append(out, infraTagFinding(s, f, "json", "move the JSON shape to the DTO or contract that serialises it"))
+						out = append(out, infraTagFinding(s, f, "json", "Give the JSON shape to the DTO or contract that serialises it"))
 					}
 				}
 				return out
@@ -100,8 +101,9 @@ func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
 		Pos:   f.pos(),
 		Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + " has a " + key + " tag",
 		Guidance: Guidance{
-			Target: "Domain types describe the model, while persistence, configuration and wire formats live in infrastructure DOs, DTOs and contracts, and json tags mark Domain Events",
-			Change: change,
+			Design:    "The domain type carries a persistence, configuration or wire format, so the model that format belongs to is missing",
+			Principle: "domain types describe the business, each external format has its own model at the boundary, and json tags mark Domain Events",
+			Change:    change,
 		},
 	}
 }
@@ -125,8 +127,9 @@ var noValidateTagsOutsideDomain = Rule{
 					Pos:   f.pos(),
 					Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + " has a validate tag",
 					Guidance: Guidance{
-						Target: "Business invariants are validate tags on domain types, checked once by the domain factory",
-						Change: "move the constraint onto the domain field and let the use case build the domain value",
+						Design:    "A business invariant sits on a type outside the domain, so the domain value that owns it lacks it",
+						Principle: "the domain owns business invariants, checked once by the domain factory",
+						Change:    "State the constraint on the domain field and let the use case build the domain value",
 					},
 				}}
 			},
@@ -135,15 +138,16 @@ var noValidateTagsOutsideDomain = Rule{
 }
 
 var quotedColumnTag = Rule{
-	ID:        "xorm/quoted-column-tag",
-	Checks:    "`xorm` tags are `-`, `'col'` or `'col' pk`",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechTag,
-	Cost:      CostSyntax,
-	When:      []project.Capability{project.CapXorm},
-	Scope:     ScopePackage,
-	Fix:       true,
+	ID:          "xorm/quoted-column-tag",
+	Checks:      "`xorm` tags are `-`, `'col'` or `'col' pk`",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechTag,
+	Cost:        CostSyntax,
+	When:        []project.Capability{project.CapXorm},
+	Scope:       ScopePackage,
+	Fix:         true,
+	Engineering: true,
 	Analyzer: tagPolicy("xorm/quoted-column-tag", "xorm tags name columns only.", []tagRow{
 		{
 			where: anywhere,
@@ -154,15 +158,15 @@ var quotedColumnTag = Rule{
 					return nil
 				}
 				fixed, safe := quoteColumn(value)
-				change := "quote the column name and move the behaviour the other words switched on into the repository"
+				change := "Quote the column name and move the behaviour the other words switched on into the repository"
 				if safe {
-					change = `write xorm:"` + fixed + `"`
+					change = `Write xorm:"` + fixed + `"`
 				}
 				t := tagFinding{
 					Pos:   f.pos(),
 					Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + ` has xorm tag "` + value + `"`,
 					Guidance: Guidance{
-						Target: "An xorm tag is '-', a quoted column name, or a quoted column name with pk, so a column called version or created stays a plain column",
+						Design: "An xorm tag is '-', a quoted column name, or a quoted column name with pk, so a column called version or created stays a plain column",
 						Change: change,
 					},
 				}
@@ -218,6 +222,8 @@ func retag(f tagField, key, from, to string) []analysis.SuggestedFix {
 	}}
 }
 
+const doPrinciple = "infrastructure owns the persistence model and translates it to the domain"
+
 var doHasTableName = Rule{
 	ID:        "xorm/do-has-table-name",
 	Checks:    "structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string`",
@@ -251,8 +257,9 @@ func doTableNameFindings(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fiel
 			Pos:   spec.Name.Pos(),
 			Found: s.Rel + " declares xorm data object " + spec.Name.Name,
 			Guidance: Guidance{
-				Target: "Data objects with xorm tags live in the owning context's infrastructure (do.go) or in internal/pkg",
-				Change: "move " + spec.Name.Name + " into infrastructure/do.go and convert to domain types in convert.go",
+				Design:    "A persistence model sits outside the adapter that maps it, so storage leaks into the layer that holds it",
+				Principle: doPrinciple,
+				Change:    "Declare " + spec.Name.Name + " in infrastructure/do.go and translate it to domain types in convert.go",
 			},
 		})
 	}
@@ -262,8 +269,9 @@ func doTableNameFindings(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fiel
 			Pos:   spec.Name.Pos(),
 			Found: s.Rel + " data object " + spec.Name.Name + " lacks a TableName method",
 			Guidance: Guidance{
-				Target: "Each data object names its table with TableName() string, so the mapping matches schema.sql whatever the Go type is called",
-				Change: "add func (" + spec.Name.Name + ") TableName() string returning the table from schema.sql",
+				Design:    "The data object leaves its table to xorm's naming, so the mapping to the owning context's schema is implicit",
+				Principle: doPrinciple,
+				Change:    "Add func (" + spec.Name.Name + ") TableName() string returning its table from schema.sql",
 			},
 		})
 	}
@@ -287,14 +295,15 @@ func jsonTagState(tag reflect.StructTag) string {
 }
 
 var snapshotJSONTags = Rule{
-	ID:        "idempotency/snapshot-json-tags",
-	Checks:    "exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechTag,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapIdempotency},
-	Scope:     ScopePackage,
+	ID:          "idempotency/snapshot-json-tags",
+	Checks:      "exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechTag,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapIdempotency},
+	Scope:       ScopePackage,
+	Engineering: true,
 	Analyzer: symbolPolicy("idempotency/snapshot-json-tags", "Replayed idempotent results keep a stable JSON shape.", []symbolRow{
 		{
 			match: known("idempotency.Do", "idempotency.DoWithin"),
@@ -322,8 +331,8 @@ func snapshotFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 		Pos:   u.Call.Pos(),
 		Found: s.Rel + " stores " + types.TypeString(res, types.RelativeTo(pass.Pkg)) + " from " + u.Name + ", whose fields " + strings.Join(missing, ", ") + " lack json tags",
 		Guidance: Guidance{
-			Target: "Idempotent results are stored as JSON snapshots with explicit json tags, so a replay after a field rename still decodes",
-			Change: "tag each exported field of the result type with its snake_case json name",
+			Design: "Idempotent results are stored as JSON snapshots with explicit json tags, so a replay after a field rename still decodes",
+			Change: "Tag each exported field of the result type with its snake_case json name",
 		},
 	}}
 }

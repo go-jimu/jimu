@@ -1,8 +1,8 @@
 package telemetry
 
 import (
-	_ "connectrpc.com/connect/v2"        // want "Connect servers live in transport/connectrpc"
-	_ "github.com/hibiken/asynq"         // want "Task queue and Redis clients live in internal/pkg/task"
-	_ "github.com/twmb/franz-go/pkg/kgo" // want "Kafka clients live in internal/pkg/messagebus"
-	_ "xorm.io/xorm"                     // want "Database drivers and ORMs live in infrastructure and internal/pkg/database"
+	_ "connectrpc.com/connect/v2"        // want "A connect server or client sits outside its adapter"
+	_ "github.com/hibiken/asynq"         // want "The task queue is reached outside internal/pkg/task"
+	_ "github.com/twmb/franz-go/pkg/kgo" // want "Kafka is reached outside internal/pkg/messagebus"
+	_ "xorm.io/xorm"                     // want "persistence is adapted in infrastructure repositories and internal/pkg/database"
 )

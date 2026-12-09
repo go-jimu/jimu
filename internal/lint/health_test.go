@@ -143,12 +143,12 @@ func TestRetractionFindingsCarryTheRationaleAndTheFix(t *testing.T) {
 	}
 	for m, d := range got {
 		if !guidingShape.MatchString(d.Message) {
-			t.Errorf("%s finding %q does not read \"<found>. <Target>; <change>.\"", m, d.Message)
+			t.Errorf("%s finding %q does not read \"<found>. <Target state>. <Change>.\"", m, d.Message)
 		}
 	}
 }
 
-var guidingShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^;]*; [a-z][^;]*\.$`)
+var guidingShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^.]\. [A-Z].*[^.]\.$`)
 
 func TestExperimentalHealthFindingsWarn(t *testing.T) {
 	dir := healthModule(t, startProxy(t))

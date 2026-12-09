@@ -59,6 +59,8 @@ func callName(f *types.Func) string {
 	return pkg + "." + s.Name
 }
 
+const txPrinciple = "one use case commits one aggregate in one transaction"
+
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
 	Checks:    "a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)`",
@@ -73,15 +75,17 @@ var noNestedWithin = Rule{
 		for _, region := range r.All {
 			if region.Nested && region.Kind == txOpens {
 				rep.report(region.Open.Pos(), callName(calleeFunc(region.Open.Common()))+" opens a transaction inside another transaction callback", Guidance{
-					Target: "A use case opens one transaction, and its callback holds the Save and DispatchAll that commit together",
-					Change: "move this work into the outer callback, or pass transaction.Detach(ctx) when it commits on its own",
+					Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
+					Principle: txPrinciple,
+					Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
 				})
 			}
 		}
 		for _, open := range sequentialOpens(r) {
 			rep.report(open.Pos(), callName(calleeFunc(open.Common()))+" opens a second transaction in "+open.Parent().Name(), Guidance{
-				Target: "A use case opens one Within or DoWithin holding its Save and DispatchAll",
-				Change: "merge the writes into the first callback, or split the use case so each one commits one aggregate",
+				Design:    "The function holds two units of work, so it is two use cases or one aggregate split across transactions",
+				Principle: txPrinciple,
+				Change:    "Merge the writes into the first callback, or split the use case so each one commits one aggregate",
 			})
 		}
 	}),
@@ -156,8 +160,9 @@ var singleAggregatePerWithin = Rule{
 				}
 				if saves++; saves > 1 {
 					rep.report(c.Site.Pos(), "a second Repository Save runs in the same transaction", Guidance{
-						Target: "One transaction saves one aggregate, and other aggregates follow through Domain Events",
-						Change: "save this aggregate from a must-run Event Handler reacting to the first aggregate's event",
+						Design:    "The transaction spans two aggregates, so the consistency boundary between them is missing",
+						Principle: txPrinciple + ", and other aggregates follow through Domain Events",
+						Change:    "Save this aggregate from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when both must change atomically",
 					})
 				}
 			}
@@ -186,8 +191,9 @@ var noBackgroundCtxInWithin = Rule{
 					found = callName(c.Callee) + " inside a transaction callback gets context.Background() or TODO()"
 				}
 				rep.report(c.Site.Pos(), found, Guidance{
-					Target: "Repositories and dispatchers inside a transaction callback use the callback's ctx, which carries the transaction",
-					Change: "pass the callback's ctx parameter",
+					Design:    "The call leaves the transaction the callback opened, so its write commits apart from the aggregate",
+					Principle: txPrinciple + "; the callback's ctx carries the transaction",
+					Change:    "Pass the callback's ctx parameter",
 				})
 			}
 		}
@@ -216,8 +222,9 @@ var noExternalIOInWithin = Rule{
 			for _, c := range region.Calls {
 				if what := externalIO(m, c.Callee); what != "" {
 					rep.report(c.Site.Pos(), what+" runs inside a transaction callback", Guidance{
-						Target: "A transaction callback holds only the writes that commit together: Save, then DispatchAll",
-						Change: "move the call before the transaction, or let a must-run Event Handler make it after commit",
+						Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
+						Principle: "a transaction callback holds the writes that commit together, Save then DispatchAll",
+						Change:    "Call it before the transaction, or let a must-run Event Handler call it after commit",
 					})
 				}
 			}

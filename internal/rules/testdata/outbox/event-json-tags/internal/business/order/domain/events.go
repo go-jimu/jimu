@@ -7,7 +7,7 @@ type OrderPlaced struct {
 	OrderID   string `json:"order_id"` // allowed
 	Total     int64  `json:"total"`    // allowed
 	Internal  string `json:"-"`        // allowed: excluded on purpose
-	CreatedAt string // want `internal/business/order/domain event OrderPlaced\.CreatedAt has an implicit json name\. Event fields carry explicit snake_case json tags.*tag the field json:"created_at"`
+	CreatedAt string // want `internal/business/order/domain event OrderPlaced\.CreatedAt has an implicit json name\. Event fields carry explicit snake_case json tags.*Tag the field json:"created_at"`
 	Customer  string `json:"customerID"` // want `event OrderPlaced\.Customer has json tag "customerID"`
 	note      string
 }

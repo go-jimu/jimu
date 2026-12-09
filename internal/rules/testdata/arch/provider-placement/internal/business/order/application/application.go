@@ -1,6 +1,6 @@
 package application
 
 import (
-	_ "connectrpc.com/connect/v2" // want "move the handler into transport/connectrpc"
-	_ "go.uber.org/fx"            // want "keep the constructor a plain function"
+	_ "connectrpc.com/connect/v2" // want "Serve the contract from a handler in transport/connectrpc"
+	_ "go.uber.org/fx"            // want "Keep the constructor a plain function"
 )

@@ -21,8 +21,9 @@ var dispatchInsideTx = Rule{
 	Analyzer: regionRule("outbox/dispatch-inside-tx", "Events commit with the aggregate that raised them.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
 		rep := newReporter(pass)
 		g := Guidance{
-			Target: "Save and DispatchAll share one Within or DoWithin, so the Outbox records the events exactly when the aggregate commits",
-			Change: "call Save and then DispatchAll inside the same transaction callback",
+			Design:    "The events and the aggregate commit separately, so the outbox can disagree with the aggregate's state",
+			Principle: "a Domain Event commits with the aggregate that raised it",
+			Change:    "Call Save and then DispatchAll inside the same transaction callback",
 		}
 		for _, fn := range r.SSA.SrcFuncs {
 			if fn.Parent() != nil {
@@ -70,6 +71,8 @@ func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruc
 	return saves, dispatches
 }
 
+const markDonePrinciple = "an Event Handler's writes and its outbox record commit together"
+
 var markDoneTail = Rule{
 	ID:        "outbox/markdone-tail",
 	Checks:    "`outbox.MarkDone(ctx)` is the last step inside the transaction callback",
@@ -89,13 +92,15 @@ var markDoneTail = Rule{
 				switch {
 				case r.RegionOf(call) == nil:
 					rep.report(call.Pos(), "outbox.MarkDone runs outside a transaction callback", Guidance{
-						Target: "The handler calls outbox.MarkDone as the last step of the handler's transaction callback, so the record is done exactly when the handler's writes commit",
-						Change: "open Within around the handler's writes and return outbox.MarkDone(ctx) from its callback",
+						Design:    "The handler marks its outbox record done apart from its writes, so a crash between them loses or repeats the work",
+						Principle: markDonePrinciple,
+						Change:    "Open Within around the handler's writes and return outbox.MarkDone(ctx) from its callback",
 					})
 				case callsAfter(call):
 					rep.report(call.Pos(), "more calls follow outbox.MarkDone in the transaction callback", Guidance{
-						Target: "The handler calls outbox.MarkDone as the last step of its transaction callback",
-						Change: "move the writes before outbox.MarkDone and return its error",
+						Design:    "Writes follow the done mark, so the record reads done before the handler's work",
+						Principle: markDonePrinciple,
+						Change:    "Put the writes before outbox.MarkDone and return its error",
 					})
 				}
 			})

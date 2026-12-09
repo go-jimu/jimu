@@ -5,8 +5,8 @@ import "github.com/go-jimu/components/event"
 // Order is the aggregate.
 type Order struct {
 	ID     string `validate:"required"`               // allowed
-	Status int    `xorm:"'status'"`                   // want `internal/business/order/domain field Order\.Status has a xorm tag\. Domain types describe the model.*map the field in an infrastructure DO`
-	Total  int64  `json:"total" yaml:"total"`         // want `field Order\.Total has a yaml tag` `field Order\.Total has a json tag.*move the JSON shape`
+	Status int    `xorm:"'status'"`                   // want `internal/business/order/domain field Order\.Status has a xorm tag\. The domain type carries a persistence.*Map the field in an infrastructure DO`
+	Total  int64  `json:"total" yaml:"total"`         // want `field Order\.Total has a yaml tag` `field Order\.Total has a json tag.*Give the JSON shape`
 	Notes  string `db:"notes" protobuf:"bytes,1,opt"` // want `field Order\.Notes has a db tag` `field Order\.Notes has a protobuf tag`
 }
 

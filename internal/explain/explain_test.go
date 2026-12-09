@@ -11,8 +11,10 @@ import (
 	"github.com/go-jimu/jimu/internal/rules"
 )
 
+const wordBudget = 6000
+
 var judgmentTopics = []string{
-	"workflow", "aggregate-boundaries", "best-effort-vs-must-run", "optimistic-vs-pessimistic-locking",
+	"aggregate-boundaries", "best-effort-vs-must-run", "optimistic-vs-pessimistic-locking",
 	"port-and-acl", "read-models", "polling-deadlines", "expand-contract",
 }
 
@@ -22,11 +24,12 @@ func TestWrite(t *testing.T) {
 		arg  string
 		want []string
 	}{
-		{"no argument lists rules and topics", "", []string{"Rules", "arch/layer-direction", "test/no-prod-import-test-pkgs", "Topics", "workflow", "expand-contract"}},
+		{"no argument lists documents, topics and groups", "", []string{"Documents", "workflow", "layers", "Judgment topics", "expand-contract", "Rule groups", "arch (9)", "test (1)"}},
 		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/forbidden-deps"}},
 		{"a group pattern lists its rules", "test/*", []string{"test rules", "test/no-prod-import-test-pkgs"}},
-		{"a rule prints its metadata and document", "arch/domain-denylist", []string{"arch/domain-denylist", "Status:    experimental", "## Example", "## Moving existing code"}},
-		{"a topic prints its document", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},
+		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Status:    experimental", "go tool jimu explain layers", "## arch/domain-denylist"}},
+		{"a topic prints the document opening and its section", "port-and-acl", []string{"go tool jimu explain contexts", "## Port and ACL"}},
+		{"a document prints whole", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -40,6 +43,16 @@ func TestWrite(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWriteIndexListsGroupsInsteadOfRules(t *testing.T) {
+	var out bytes.Buffer
+	if err := explain.Write(&out, ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "arch/layer-direction") {
+		t.Errorf("index lists individual rules:\n%s", out.String())
 	}
 }
 
@@ -61,50 +74,80 @@ func TestWriteUnknownName(t *testing.T) {
 	}
 }
 
-func TestEveryJudgmentTopicIsEmbedded(t *testing.T) {
+func TestEveryJudgmentTopicIsASection(t *testing.T) {
 	for _, topic := range judgmentTopics {
-		if _, err := explain.Topic(topic); err != nil {
-			t.Errorf("topic %s: %v", topic, err)
+		if _, s, ok := explain.Lookup(topic); !ok || s == nil {
+			t.Errorf("topic %s is no section of a document", topic)
 		}
+	}
+}
+
+func TestEveryRuleHasOneSection(t *testing.T) {
+	seen := map[string][]string{}
+	for _, d := range explain.Documents() {
+		for _, s := range d.Sections {
+			seen[s.Name] = append(seen[s.Name], d.Name)
+			if _, ok := rules.Lookup(s.Name); s.IsRule() && !ok {
+				t.Errorf("%s: section %s names no registered rule", d.Name, s.Name)
+			}
+		}
+	}
+	for _, r := range rules.All() {
+		if docs := seen[r.ID]; len(docs) != 1 {
+			t.Errorf("%s has a section in %q, want exactly one document", r.ID, docs)
+		}
+	}
+	for name, docs := range seen {
+		if len(docs) > 1 {
+			t.Errorf("section %s appears in %q; section names are unique", name, docs)
+		}
+		if _, s, _ := explain.Lookup(name); s == nil || len(rules.InGroup(name)) > 0 {
+			t.Errorf("section %s is shadowed by a document or rule group of the same name", name)
+		}
+	}
+}
+
+var (
+	codeSpan    = regexp.MustCompile("`[^`]*`")
+	sentenceEnd = regexp.MustCompile(`[.?!](\s|$)`)
+)
+
+func TestRuleSectionsAreShort(t *testing.T) {
+	for _, d := range explain.Documents() {
+		for _, s := range d.Sections {
+			if !s.IsRule() {
+				continue
+			}
+			_, text, _ := strings.Cut(s.Body, "\n")
+			if strings.Contains(text, "```") {
+				t.Errorf("%s: a rule section is prose; shared examples belong in a topic section of %s", s.Name, d.Name)
+			}
+			if n := len(sentenceEnd.FindAllString(codeSpan.ReplaceAllString(text, "x"), -1)); n < 1 || n > 5 {
+				t.Errorf("%s: section has %d sentences, want 1 to 5", s.Name, n)
+			}
+		}
+	}
+}
+
+func TestCorpusStaysWithinBudget(t *testing.T) {
+	words := 0
+	for _, d := range explain.Documents() {
+		words += len(strings.Fields(d.Body))
+	}
+	if words > wordBudget {
+		t.Errorf("explain documents hold %d words, budget %d: cut what an agent already knows", words, wordBudget)
 	}
 }
 
 var negation = regexp.MustCompile(`(?i)\b(not|never|no|don't|doesn't|cannot|can't|mustn't|avoid|forbid\w*|prohibit\w*|disallow\w*)\b`)
 
-func TestEveryRuleDocumentLeadsWithTheTarget(t *testing.T) {
-	for _, r := range rules.All() {
-		doc, err := explain.RuleDoc(r.ID)
-		if err != nil {
-			t.Errorf("%s has no explain document: %v", r.ID, err)
-			continue
+func TestEveryDocumentOpensWithTheTarget(t *testing.T) {
+	for _, d := range explain.Documents() {
+		switch {
+		case d.Title == "" || d.Opening == "":
+			t.Errorf("%s: document opens with a \"# \" title and a target paragraph", d.Name)
+		case negation.MatchString(d.Opening):
+			t.Errorf("%s: opening paragraph %q names what to avoid; open with the target and its reason", d.Name, d.Opening)
 		}
-		assertOpensWithTarget(t, r.ID, doc)
-		example := strings.Index(doc, "\n## Example\n")
-		moving := strings.Index(doc, "\n## Moving existing code\n")
-		if example < 0 || moving < example || !strings.Contains(doc[example:moving], "```go") {
-			t.Errorf("%s: document needs a target paragraph, then \"## Example\" with a Go block, then \"## Moving existing code\"", r.ID)
-		}
-	}
-}
-
-func TestEveryTopicLeadsWithTheTarget(t *testing.T) {
-	for _, topic := range explain.Topics() {
-		doc, err := explain.Topic(topic)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertOpensWithTarget(t, topic, doc)
-	}
-}
-
-func assertOpensWithTarget(t *testing.T, name, doc string) {
-	t.Helper()
-	paragraphs := strings.Split(strings.TrimSpace(doc), "\n\n")
-	if len(paragraphs) < 2 || !strings.HasPrefix(paragraphs[0], "# ") {
-		t.Errorf("%s: document opens with a \"# \" title and a target paragraph", name)
-		return
-	}
-	if lead := paragraphs[1]; negation.MatchString(lead) {
-		t.Errorf("%s: opening paragraph %q names what to avoid; open with the target state and its reason", name, lead)
 	}
 }

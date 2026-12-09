@@ -27,16 +27,18 @@ var entrypointAndPkgIsolation = Rule{
 				return t.Role.Area == project.AreaBusiness && t.Role.Layer != project.LayerRoot
 			},
 			Guidance: Guidance{
-				Target: "Entry points import context modules (internal/business/<ctx>) and internal/pkg",
-				Change: "export what the entry needs from the context's fx.Module and add that module to the entry's module list",
+				Design:    "The entry point reaches inside a context, so the context module is bypassed",
+				Principle: "a context exposes itself to the entry point through its module",
+				Change:    "Export what the entry needs from the context's fx.Module and add the module to the entry's module list",
 			},
 		},
 		{
 			from: inArea(project.AreaPkg),
 			to:   func(_ Source, t Target) bool { return t.Role.Area == project.AreaBusiness || t.Contract != nil },
 			Guidance: Guidance{
-				Target: "The shared runtime in internal/pkg serves every context",
-				Change: "move the context-specific code into that context and let its module (<ctx>.go) register it with internal/pkg",
+				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
+				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",
+				Change:    "Keep the context-specific part in that context and let its module (<ctx>.go) register it with internal/pkg",
 			},
 		},
 	}, nil),
@@ -55,8 +57,9 @@ var noGenericPackageNames = Rule{
 			match: func(s Source) bool { return s.Role.Context != "" && !s.Role.Conventional() },
 			found: func(s Source) string { return "package " + s.Rel + " sits outside the context's layer packages" },
 			Guidance: Guidance{
-				Target: "A context holds its root module, domain, application (query, task, eventhandler), infrastructure (publication) and transport (connectrpc, messagehandler, taskhandler)",
-				Change: "move each type into the layer whose responsibility it carries",
+				Design:    "The package sits beside the context's layers, so the responsibility it carries lacks a layer",
+				Principle: "a context is layered as its module, domain, application, infrastructure and transport",
+				Change:    "Place each type in the layer whose responsibility it carries, such as domain, application (query, task, eventhandler), infrastructure (publication) or transport (connectrpc, messagehandler, taskhandler)",
 			},
 		},
 		{
@@ -65,21 +68,23 @@ var noGenericPackageNames = Rule{
 			},
 			found: func(s Source) string { return "package " + s.Rel + " has a generic name" },
 			Guidance: Guidance{
-				Target: "Package names state the capability or concept they own",
-				Change: "rename the package after what it provides, or move its code into the packages that use it",
+				Design:    "The package is named after a kind of code, so the concept it owns is unnamed",
+				Principle: "packages are named in the ubiquitous language after what they own",
+				Change:    "Name the package after the concept or capability it provides, or merge its code into the packages that use it",
 			},
 		},
 	}),
 }
 
 var forbiddenDeps = Rule{
-	ID:        "arch/forbidden-deps",
-	Checks:    "imports use the maintained successor of a retired module, such as `github.com/samber/oops` for `github.com/pkg/errors`",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechImport,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
+	ID:          "arch/forbidden-deps",
+	Engineering: true,
+	Checks:      "imports use the maintained successor of a retired module, such as `github.com/samber/oops` for `github.com/pkg/errors`",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechImport,
+	Cost:        CostSyntax,
+	Scope:       ScopePackage,
 	Analyzer: importPolicy("arch/forbidden-deps", "The service builds on the maintained successor of each retired module.", []importRow{
 		{
 			from:  func(Source) bool { return true },
@@ -88,20 +93,21 @@ var forbiddenDeps = Rule{
 			found: func(s Source, t Target) string { return s.Rel + " imports " + t.Path + ", a retired module" },
 			guide: func(_ Source, t Target) Guidance {
 				repl := project.Replacement(t.Path)
-				return Guidance{Target: "The service builds on " + repl, Change: "replace the import with " + repl}
+				return Guidance{Design: "The service builds on " + repl + ", the maintained successor", Change: "Replace the import with " + repl}
 			},
 		},
 	}, nil),
 }
 
 var noProdImportTestPkgs = Rule{
-	ID:        "test/no-prod-import-test-pkgs",
-	Checks:    "`*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) are imported from `_test.go` files",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechImport,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
+	ID:          "test/no-prod-import-test-pkgs",
+	Engineering: true,
+	Checks:      "`*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) are imported from `_test.go` files",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechImport,
+	Cost:        CostSyntax,
+	Scope:       ScopePackage,
 	Analyzer: importPolicy("test/no-prod-import-test-pkgs", "Test support packages serve tests only.", []importRow{
 		{
 			from: func(s Source) bool { return !strings.HasSuffix(path.Base(s.Path), "test") },
@@ -110,8 +116,8 @@ var noProdImportTestPkgs = Rule{
 				return s.Rel + " (" + s.File + ") imports test support package " + t.Path
 			},
 			Guidance: Guidance{
-				Target: "Test support packages serve _test.go files",
-				Change: "move the code that needs the test support package into a _test.go file",
+				Design: "Test support packages serve _test.go files, keeping test doubles and containers out of the build",
+				Change: "Move the code that needs the test support package into a _test.go file",
 			},
 		},
 	}, nil),

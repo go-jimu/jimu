@@ -16,6 +16,8 @@ import (
 
 const fxPath = "go.uber.org/fx"
 
+const modulePrinciple = "a bounded context composes itself in its module (<ctx>.go)"
+
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
 	Checks:    "each context has `<ctx>.go` exposing `fx.Module(\"business.<ctx>\", ...)`, and `application.go` when it has `application/`",
@@ -39,16 +41,18 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 			if fileName(pass, f) == role.Context+".go" {
 				if !declaresModule(f, module) {
 					reportAt(pass, f.Name.Pos(), role.Context+".go declares no fx.Module named "+module, Guidance{
-						Target: "The context's module file declares var Module = fx.Module(\"" + module + "\", ...)",
-						Change: "declare Module there with the context's fx.Provide and fx.Invoke options",
+						Design:    "The module file has drifted from the generated shape, so the context lacks its single composition point",
+						Principle: modulePrinciple,
+						Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) there with the context's fx.Provide and fx.Invoke options, as jimu add generates it",
 					})
 				}
 				return
 			}
 		}
 		reportAt(pass, files[0].Name.Pos(), "context "+role.Context+" has no "+role.Context+".go", Guidance{
-			Target: "Each context wires itself in internal/business/" + role.Context + "/" + role.Context + ".go",
-			Change: "create " + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...)",
+			Design:    "The context's module file is missing, so the context lacks its single composition point",
+			Principle: modulePrinciple,
+			Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
 		})
 	case role.Layer == project.LayerApplication && role.Sub == "":
 		checkContextRootExists(pass, m, role, files[0])
@@ -58,8 +62,9 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 			}
 		}
 		reportAt(pass, files[0].Name.Pos(), "package application of context "+role.Context+" has no application.go", Guidance{
-			Target: "A context's application package declares its Application type and constructor in application.go",
-			Change: "move the Application type and NewApplication into application.go",
+			Design:    "The application package has drifted from the generated shape, so its use cases lack a visible entry",
+			Principle: "a context's application layer exposes its use cases through one Application type",
+			Change:    "Declare the Application type and NewApplication in application.go, following the generated code",
 		})
 	default:
 		checkContextRootExists(pass, m, role, files[0])
@@ -108,8 +113,9 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 		return
 	}
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
-		Target: "Each context wires itself in internal/business/" + role.Context + "/" + role.Context + ".go",
-		Change: "create " + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...)",
+		Design:    "The context's root package is missing, so the context lacks its single composition point",
+		Principle: modulePrinciple,
+		Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
 	})
 }
 
@@ -172,8 +178,9 @@ func checkHandlersBound(pass *analysis.Pass, m *project.Model, role project.Role
 	for _, p := range provided {
 		if !containsType(bound, p.result) {
 			reportAt(pass, p.arg.Pos(), p.name+" is provided, and no fx.Invoke passes its handler to a registration function", Guidance{
-				Target: "Every handler reaches its registration function (Register*Handler or Bind) through fx.Invoke in " + role.Context + ".go",
-				Change: "add an fx.Invoke that takes the handler and passes it to its Register*Handler or Bind call",
+				Design:    "The handler is provided and left unbound, so its route or subscription stays inactive",
+				Principle: modulePrinciple + ", binding every handler it provides",
+				Change:    "Add an fx.Invoke in " + role.Context + ".go that passes the handler to its Register*Handler or Bind call, as the generated handlers are bound",
 			})
 		}
 	}
@@ -261,14 +268,15 @@ func containsType(ts []types.Type, t types.Type) bool {
 }
 
 var lastInFxOptions = Rule{
-	ID:        "lifecycle/last-in-fx-options",
-	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
+	ID:          "lifecycle/last-in-fx-options",
+	Engineering: true,
+	Checks:      "the entry's `Lifecycle` module comes after every capability and context module",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostSyntax,
+	Scope:       ScopePackage,
+	Analyzer:    customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
 }
 
 func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -291,8 +299,8 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 					lifecycle = arg
 				case ok && lifecycle != nil && strings.HasSuffix(name, "Module"):
 					reportAt(pass, lifecycle.Pos(), "pkg.Lifecycle comes before "+types.ExprString(arg), Guidance{
-						Target: "The entry lists pkg.Lifecycle after every module in its fx options, so every handler is bound before the runtimes start",
-						Change: "move pkg.Lifecycle after " + types.ExprString(arg),
+						Design: "The entry lists pkg.Lifecycle after every module, so every handler is bound before the runtimes start",
+						Change: "Place pkg.Lifecycle after " + types.ExprString(arg),
 					})
 					return true
 				}

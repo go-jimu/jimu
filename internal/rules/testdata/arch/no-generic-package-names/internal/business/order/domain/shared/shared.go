@@ -1,1 +1,1 @@
-package shared // want "move each type into the layer whose responsibility it carries"
+package shared // want "Place each type in the layer whose responsibility it carries"

@@ -34,6 +34,8 @@ func typeName(t types.Type) string {
 	return types.TypeString(t, nil)
 }
 
+const aggregatePrinciple = "an aggregate guards its invariants and records its events"
+
 var aggregateMutateViaMethods = Rule{
 	ID:        "ddd/aggregate-mutate-via-methods",
 	Checks:    "outside domain, aggregates (domain structs holding `event.Events`) change through their methods: assignment, index assignment and address-of on their fields stay in domain",
@@ -55,8 +57,9 @@ func checkAggregateMutation(pass *analysis.Pass, m *project.Model, role project.
 			return
 		}
 		reportAt(pass, expr.Pos(), verb+" "+typeName(owner)+"."+field+" outside domain", Guidance{
-			Target: "Aggregates change through their own methods, which keep their invariants and record their events",
-			Change: "add a method on " + typeName(owner) + " in domain that makes this change, and call it here",
+			Design:    "The caller decides a change the aggregate owns, so a domain method is missing",
+			Principle: aggregatePrinciple,
+			Change:    "Name the business operation as a method on " + typeName(owner) + " in domain, and call it here",
 		})
 	}
 	for _, f := range productionFiles(pass) {
@@ -124,13 +127,15 @@ func checkAggregateLiterals(pass *analysis.Pass, m *project.Model, role project.
 				switch {
 				case !restore:
 					reportAt(pass, lit.Pos(), name+" is built as a literal outside domain", Guidance{
-						Target: "New aggregates come from domain factories, and restored ones from infrastructure/convert.go",
-						Change: "call the domain factory for " + name + ", or move the restore into convert.go",
+						Design:    "The caller assembles the aggregate itself, so the factory that enforces its invariants is bypassed",
+						Principle: aggregatePrinciple + "; it comes into being through its domain factory",
+						Change:    "Create " + name + " through its domain factory, and restore stored ones in infrastructure/convert.go",
 					})
 				case !validates:
 					reportAt(pass, lit.Pos(), fileName(pass, f)+" restores "+name+" without calling Validate()", Guidance{
-						Target: "A restored aggregate passes its Validate() before use",
-						Change: "call Validate() on the restored " + name + " and return its error",
+						Design:    "The restored aggregate enters the model unchecked, so stored state that breaks an invariant goes unnoticed",
+						Principle: aggregatePrinciple + " on every path into the model",
+						Change:    "Call Validate() on the restored " + name + " in convert.go and return its error",
 					})
 				}
 				return true
@@ -177,8 +182,9 @@ func checkPureMapping(pass *analysis.Pass, _ *project.Model, role project.Role) 
 		return
 	}
 	g := Guidance{
-		Target: "Mapping files turn one value into another, so they run anywhere and test without I/O",
-		Change: "move the call into the repository, use case or handler that calls the mapping, and pass the mapping its result",
+		Design:    "The mapping does I/O, so loading sits inside the translation between models",
+		Principle: "convert.go and assembler.go translate between models, and their callers own I/O",
+		Change:    "Let the repository, use case or handler that calls the mapping do the I/O, and pass the mapping its result",
 	}
 	for _, f := range productionFiles(pass) {
 		file := fileName(pass, f)
@@ -246,8 +252,9 @@ func checkConvertCopies(pass *analysis.Pass, _ *project.Model, role project.Role
 		switch t.Underlying().(type) {
 		case *types.Slice, *types.Map:
 			reportAt(pass, value.Pos(), "convert.go shares "+types.ExprString(value)+" ("+types.TypeString(t, types.RelativeTo(pass.Pkg))+") with its copy", Guidance{
-				Target: "Conversions copy slices, maps and []byte, so the domain model and the DO each own their storage",
-				Change: "copy the value with slices.Clone, maps.Clone or bytes.Clone",
+				Design:    "The domain model and the data object share one backing store, so a change on one side leaks into the other",
+				Principle: "each model owns its state, and convert.go translates by value",
+				Change:    "Copy the value with slices.Clone, maps.Clone or bytes.Clone",
 			})
 		}
 	}

@@ -66,6 +66,12 @@ func toContract(_ Source, t Target) bool {
 	return t.Contract != nil
 }
 
+const (
+	contextPrinciple = "bounded contexts keep their models private and meet through published contracts"
+	inwardPrinciple  = "dependencies point inward, towards the domain model"
+	domainPrinciple  = "domain expresses business capabilities and rules in its own language"
+)
+
 var contextIsolation = Rule{
 	ID:        "arch/context-isolation",
 	Checks:    "`internal/business/<A>` reaches `<B>` through `<B>`'s published contracts; `<B>`'s packages and task contract stay inside `<B>`",
@@ -81,8 +87,9 @@ var contextIsolation = Rule{
 				return t.Role.Area == project.AreaBusiness && t.Role.Context != "" && t.Role.Context != s.Role.Context
 			},
 			Guidance: Guidance{
-				Target: "A context reaches another context through that context's published contracts",
-				Change: "call its private or public contract from an ACL in infrastructure (<other>_acl.go), or handle its integration messages in transport/messagehandler",
+				Design:    "This context borrows the other context's model, so the published contract between them is missing",
+				Principle: contextPrinciple,
+				Change:    "Name what this context needs as a port in its own domain or application and implement it with an ACL (<other>_acl.go) over the other context's private or public contract, or react to the other context's integration messages in transport/messagehandler",
 			},
 		},
 		{
@@ -91,8 +98,9 @@ var contextIsolation = Rule{
 				return t.Contract != nil && t.Contract.Audience == project.AudienceTask && t.Contract.Context != s.Role.Context
 			},
 			Guidance: Guidance{
-				Target: "A task contract belongs to the context that enqueues and handles it",
-				Change: "ask the owning context to schedule the work through its private contract or an integration message",
+				Design:    "This context schedules work the other context owns, so a request through the owner's contract is missing",
+				Principle: contextPrinciple + "; a task contract is internal to the context that enqueues and handles it",
+				Change:    "Ask the owning context for the outcome through its private contract or an integration message, and let it enqueue its own task",
 			},
 		},
 	}, nil),
@@ -111,56 +119,69 @@ var layerDirection = Rule{
 			from: inLayer(project.LayerDomain),
 			to:   sameContextLayer(project.LayerRoot, project.LayerApplication, project.LayerInfrastructure, project.LayerTransport, project.LayerUnknown),
 			Guidance: Guidance{
-				Target: "Domain depends only on its own domain packages",
-				Change: "move the needed type into domain, or declare a port in domain that the outer layer implements",
+				Design:    "Domain depends on how it is used or stored, so a domain type or port is missing",
+				Principle: inwardPrinciple,
+				Change:    "Model the concept the domain needs as a domain type, or name the capability as a domain port that the outer layer implements",
 			},
 		},
 		{
 			from: inLayer(project.LayerApplication),
 			to:   sameContextLayer(project.LayerInfrastructure, project.LayerTransport),
 			Guidance: Guidance{
-				Target: "Application depends on domain and on ports it declares",
-				Change: "declare a port in application or domain and implement it in infrastructure",
+				Design:    "The use case depends on an adapter, so the port the use case owns is missing",
+				Principle: inwardPrinciple + "; application owns the ports its use cases need",
+				Change:    "Declare the capability as a port in application (a repository in domain), implement it in infrastructure, and provide it from <ctx>.go",
 			},
 		},
 		{
 			from: inLayer(project.LayerApplication),
 			to:   toArea(project.AreaPkg),
 			Guidance: Guidance{
-				Target: "Application depends on domain and go-jimu component contracts",
-				Change: "declare a port for the runtime capability and implement it in infrastructure, or receive a components interface through the context module",
+				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
+				Principle: inwardPrinciple + "; the composition root supplies implementations",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on a port the use case declares, and let <ctx>.go inject it",
 			},
 		},
 		{
 			from: inLayer(project.LayerTransport),
 			to:   sameContextLayer(project.LayerInfrastructure),
 			Guidance: Guidance{
-				Target: "Transport depends on application and domain",
-				Change: "expose the behaviour as an application use case or query and call that",
+				Design:    "The handler reaches past the use case into an adapter, so an application use case or query is missing",
+				Principle: inwardPrinciple + "; transport adapts a protocol to application",
+				Change:    "Expose the behaviour as an application use case or query and call it from the handler",
 			},
 		},
 		{
 			from: inLayer(project.LayerTransport),
 			to:   toArea(project.AreaPkg),
 			Guidance: Guidance{
-				Target: "Transport depends on application, domain and its contracts",
-				Change: "take the runtime dependency in the context module (<ctx>.go) and hand the handler application services",
+				Design:    "The handler depends on a runtime implementation, so the application service between them is missing",
+				Principle: inwardPrinciple + "; the composition root supplies runtime to the layers",
+				Change:    "Take the runtime in the context module (<ctx>.go) and hand the handler the application services it calls",
 			},
 		},
 		{
 			from: inLayer(project.LayerInfrastructure),
 			to:   sameContextLayer(project.LayerTransport),
 			Guidance: Guidance{
-				Target: "Infrastructure implements domain and application ports",
-				Change: "move the shared code into application or domain",
+				Design:    "Two adapters share a concept that sits in one of them",
+				Principle: inwardPrinciple + "; adapters depend on application and domain",
+				Change:    "Model the shared concept in application or domain, where both adapters reach it",
 			},
 		},
 	}, nil),
 }
 
 var domainPort = Guidance{
-	Target: "Domain imports only its own packages and value libraries",
-	Change: "move the call behind a domain port implemented in infrastructure",
+	Design:    "The domain model describes how a capability is reached instead of what the business needs, so a port is missing",
+	Principle: domainPrinciple,
+	Change:    "Name the capability as a domain port in business terms (such as PaymentStatus), implement it in an infrastructure ACL or repository, and inject it",
+}
+
+var domainUseCase = Guidance{
+	Design:    "The domain model coordinates a transaction, outbox or message, so the use case that orchestrates it is missing",
+	Principle: domainPrinciple + "; application orchestrates",
+	Change:    "Let an application use case coordinate the runtime around the domain calls, and keep the domain decisions in domain methods",
 }
 
 var domainDenylist = Rule{
@@ -173,28 +194,34 @@ var domainDenylist = Rule{
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/domain-denylist", "Domain holds business rules and value types only.", []importRow{
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaPkg), Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "declare a port in domain and implement it with the runtime in infrastructure",
+			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
+			Principle: domainPrinciple,
+			Change:    "Name the capability as a domain port in business terms and implement it with the runtime in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toContract, Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "map the contract to domain types in transport or infrastructure and pass those inward",
+			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",
+			Principle: domainPrinciple,
+			Change:    "Model the concept as a domain type and translate the contract into it in transport or an infrastructure ACL",
 		}},
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaOther, project.AreaCmd, project.AreaGen), Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "move the value type into domain, or reach the code through a domain port",
+			Design:    "Domain borrows a concept from code outside the model, so that concept is missing from the domain",
+			Principle: domainPrinciple,
+			Change:    "Model the concept as a domain value type, or name the capability as a domain port implemented in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toCategory(project.CatLog), Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "return errors or raise domain events and let application or infrastructure log them",
+			Design:    "Domain reports through a logger, so the outcome it observes lacks a business name",
+			Principle: domainPrinciple,
+			Change:    "Name the outcome as a domain error or a domain event, and let application or infrastructure log it",
 		}},
 		{from: inLayer(project.LayerDomain), to: toCategory(project.CatOTel), Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "record spans and metrics in transport or infrastructure",
+			Design:    "Domain carries telemetry, a technical concern of the adapters around it",
+			Principle: domainPrinciple,
+			Change:    "Record spans and metrics in transport or infrastructure, around the domain calls",
 		}},
 		{from: inLayer(project.LayerDomain), to: toCategory(project.CatDI), Guidance: Guidance{
-			Target: domainPort.Target,
-			Change: "register the domain constructors in the context module (<ctx>.go)",
+			Design:    "Domain wires itself, so the composition root's work sits inside the model",
+			Principle: domainPrinciple + "; the context module composes it",
+			Change:    "Provide the domain constructors from the context module (<ctx>.go)",
 		}},
 		{
 			from: inLayer(project.LayerDomain),
@@ -205,7 +232,12 @@ var domainDenylist = Rule{
 			found: func(s Source, t Target) string {
 				return s.Rel + " imports " + t.Path + " (" + string(firstCategory(t)) + ")"
 			},
-			Guidance: domainPort,
+			guide: func(_ Source, t Target) Guidance {
+				if t.Is(project.CatComponentsRuntime) {
+					return domainUseCase
+				}
+				return domainPort
+			},
 		},
 	}, nil),
 }

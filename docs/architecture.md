@@ -39,7 +39,7 @@ flowchart LR
 | `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks` |
 | `go tool jimu add <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu lint ./...` | Check the service against the rules |
-| `go tool jimu explain [rule \| group \| topic]` | Explain a rule, list a group, or discuss a design topic |
+| `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
 
 Upgrading jimu is a dependency PR in the service:
 `go get -tool github.com/go-jimu/jimu@latest`, gated by `make verify`.
@@ -314,15 +314,28 @@ behaviour and makes it more available.
   per DDD principle (layers and dependency direction, aggregates,
   transactions and consistency, events and async reliability, contracts and
   context boundaries, persistence and schema, runtime), plus `workflow`.
-  Judgment topics are sections of the principle they belong to. Each rule
-  is a short section of one document: the misfit signal, the design
-  question it raises, and the go-jimu shape that answers it.
+  Judgment topics are sections of the principle they belong to, and their
+  names (`aggregate-boundaries`, `port-and-acl`, ...) print that section.
+  Each rule is a short section of one document: the misfit signal, the
+  design question it raises, and the go-jimu shape that answers it.
+  `explain <rule>` prints the rule's metadata, the document's opening and
+  the section; `explain` alone lists the documents, topics and rule groups.
+- Code that `new` and `add` generate is the example for structure. A rule
+  guarding generated structure (the context module, handler wiring, the
+  use-case shape, DO and convert files) gets one sentence: what drifted
+  from the generated shape, and to follow the generated code in the same
+  context. The words go to decisions the generators cannot make.
 - The documents hold only what an agent cannot already know: go-jimu's
   conventions and the reasons behind them. General DDD, Go and SQL knowledge
   stays out, and an example appears where the go-jimu shape is not obvious.
   The whole corpus stays under 6,000 words.
 - A prohibition appears only as a hard guardrail with no positive form, and
   then follows the target it protects.
+- Engineering rules are the exception to the design chain: rules with no
+  domain abstraction behind them (tooling, security, hygiene,
+  serialization) are marked `Engineering` in the registry. Their
+  diagnostics read found → target → change, and their sections state the
+  target and its reason.
 - Tests check every registered rule's message and document against this
   shape.
 

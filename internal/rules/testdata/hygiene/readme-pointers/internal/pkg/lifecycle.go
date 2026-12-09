@@ -11,5 +11,5 @@ func Start() {}
 // Drain follows "Not a heading" in README.md. // want "cites \"Not a heading\""
 func Drain() {}
 
-// Lowercase follows "shutdown" in README.md. // want "cite the current heading \\(\"Shutdown\"\\)"
+// Lowercase follows "shutdown" in README.md. // want "Cite the current heading \\(\"Shutdown\"\\)"
 func Lowercase() {}

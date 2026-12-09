@@ -10,26 +10,28 @@ import (
 )
 
 var capabilityAndTopicsSync = Rule{
-	ID:        "config/capability-and-topics-sync",
-	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
-	Scope:     ScopeGlobal,
-	Global:    joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
+	ID:          "config/capability-and-topics-sync",
+	Checks:      "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechArtifact,
+	Cost:        CostArtifacts,
+	Scope:       ScopeGlobal,
+	Engineering: true,
+	Global:      joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
 }
 
 var timeoutBudgets = Rule{
-	ID:        "config/timeout-budgets",
-	Checks:    "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
-	When:      []project.Capability{project.CapOutbox, project.CapIdempotency, project.CapMessaging},
-	Scope:     ScopeGlobal,
-	Global:    artifactGlobal(checkTimeoutBudgets),
+	ID:          "config/timeout-budgets",
+	Checks:      "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechArtifact,
+	Cost:        CostArtifacts,
+	When:        []project.Capability{project.CapOutbox, project.CapIdempotency, project.CapMessaging},
+	Scope:       ScopeGlobal,
+	Engineering: true,
+	Global:      artifactGlobal(checkTimeoutBudgets),
 }
 
 const messagePackage = "github.com/go-jimu/components/message"
@@ -42,7 +44,7 @@ func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 	for _, d := range m.Artifacts.Defaults {
 		byEntry[d.Entry] = d
 		if d.Err != nil {
-			out = append(out, parseErrorFinding(m, d.Path, d.Err, Guidance{Target: "defaults.yml is valid YAML", Change: "fix the YAML at the reported line"}))
+			out = append(out, parseErrorFinding(m, d.Path, d.Err, Guidance{Design: "The defaults.yml file is valid YAML", Change: "Fix the YAML at the reported line"}))
 		}
 	}
 	validators := map[string]bool{}
@@ -62,7 +64,7 @@ func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 		if !ok {
 			out = append(out, Finding{Position: e.Options[0].Type.Pos, Message: Message(
 				fmt.Sprintf("cmd/%s has an Option struct and no configs/%s/defaults.yml", entry, entry),
-				Guidance{Target: sectionGuide, Change: fmt.Sprintf("create configs/%s/defaults.yml with one section per Option field", entry)})})
+				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Create configs/%s/defaults.yml with one section per Option field", entry)})})
 			continue
 		}
 		if d.Err == nil {
@@ -87,18 +89,18 @@ func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defa
 		if !sections[o.Section] {
 			out = append(out, Finding{Position: o.Type.Pos, Message: Message(
 				fmt.Sprintf("Option field %s reads section %s, which %s lacks", o.Name, o.Section, d.Path),
-				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add a %s: section with the shipped defaults to %s", o.Section, d.Path)})})
+				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add a %s: section with the shipped defaults to %s", o.Section, d.Path)})})
 		}
 		if m.Role(path).Area != project.AreaExternal && !validators[path+"."+o.Type.Name] {
 			out = append(out, Finding{Position: o.Type.Pos, Message: Message(
 				fmt.Sprintf("Option field %s has type %s.%s, which has no value-receiver Validate() error", o.Name, o.Type.Qualifier, o.Type.Name),
-				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add func (c %s) Validate() error to %s that checks the section at start", o.Type.Name, path)})})
+				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add func (c %s) Validate() error to %s that checks the section at start", o.Type.Name, path)})})
 		}
 	}
 	for _, s := range d.Sections() {
 		if !fields[s.Value] {
 			out = append(out, fileFinding(m, d.Path, s.Line, fmt.Sprintf("section %s in %s has no Option field in cmd/%s", s.Value, d.Path, entry),
-				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add a field tagged yaml:\"%s\" to Option in cmd/%s, or remove the section", s.Value, entry)}))
+				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add a field tagged yaml:\"%s\" to Option in cmd/%s, or remove the section", s.Value, entry)}))
 		}
 	}
 	for _, mod := range e.Modules {
@@ -109,7 +111,7 @@ func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defa
 		}
 		out = append(out, Finding{Position: mod.Pos, Message: Message(
 			fmt.Sprintf("%s.Module runs in cmd/%s and Option has no field of a type from %s", mod.Qualifier, entry, path),
-			Guidance{Target: sectionGuide, Change: fmt.Sprintf("add the %s configuration type to Option with its yaml section in %s", mod.Qualifier, d.Path)})})
+			Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add the %s configuration type to Option with its yaml section in %s", mod.Qualifier, d.Path)})})
 	}
 	return out
 }
@@ -140,8 +142,8 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 				out = append(out, Finding{Position: c.Payload.Pos, Message: Message(
 					fmt.Sprintf("message handler %s consumes %s, which kafka.topics in %s lacks", c.Handler, kind, d.Path),
 					Guidance{
-						Target: "The kafka.topics list holds one topic per Integration Message kind a handler binds with message.Bind",
-						Change: fmt.Sprintf("add - %s to kafka.topics in %s", kind, d.Path),
+						Design: "The kafka.topics list holds one topic per Integration Message kind a handler binds with message.Bind",
+						Change: fmt.Sprintf("Add - %s to kafka.topics in %s", kind, d.Path),
 					})})
 			}
 		}
@@ -174,8 +176,8 @@ func checkTimeoutBudgets(m *project.Model) []Finding {
 			out = append(out, fileFinding(m, d.Path, timeout.Line,
 				fmt.Sprintf("kafka.max-poll-records %d × kafka.handler-timeout %s is %s in %s", n, per, time.Duration(n)*per, d.Path),
 				Guidance{
-					Target: "A Kafka batch ends within the 60s rebalance timeout, so max-poll-records × handler-timeout stays below 60s",
-					Change: fmt.Sprintf("lower max-poll-records to %d or handler-timeout below %s", int((rebalanceTimeout-1)/per), rebalanceTimeout/time.Duration(n)),
+					Design: "A Kafka batch ends within the 60s rebalance timeout, so max-poll-records × handler-timeout stays below 60s",
+					Change: fmt.Sprintf("Lower max-poll-records to %d or handler-timeout below %s", int((rebalanceTimeout-1)/per), rebalanceTimeout/time.Duration(n)),
 				}))
 		}
 		out = append(out, atLeast(m, d, "idempotency", "retention", "lease",
@@ -196,5 +198,5 @@ func atLeast(m *project.Model, d project.Defaults, section, high, low, target st
 	}
 	return []Finding{fileFinding(m, d.Path, h.Line,
 		fmt.Sprintf("%s.%s %s is below %s.%s %s in %s", section, high, hv, section, low, lv, d.Path),
-		Guidance{Target: target, Change: fmt.Sprintf("raise %s to %s or more, or lower %s", high, lv, low)})}
+		Guidance{Design: target, Change: fmt.Sprintf("Raise %s to %s or more, or lower %s", high, lv, low)})}
 }

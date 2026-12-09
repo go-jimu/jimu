@@ -22,14 +22,15 @@ const (
 )
 
 var retractedDeps = Rule{
-	ID:        "health/retracted-deps",
-	Checks:    "go-jimu modules and jimu stay at versions their authors stand behind: a `[critical]` retraction fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechNetwork,
-	Cost:      CostNetwork,
-	Scope:     ScopeGlobal,
-	Global:    &Global{Command: checkRetractions},
+	ID:          "health/retracted-deps",
+	Checks:      "go-jimu modules and jimu stay at versions their authors stand behind: a `[critical]` retraction fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechNetwork,
+	Cost:        CostNetwork,
+	Scope:       ScopeGlobal,
+	Engineering: true,
+	Global:      &Global{Command: checkRetractions},
 }
 
 var proxyCredentials = regexp.MustCompile(`(://)[^/@\s"]+@`)
@@ -83,7 +84,7 @@ func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error)
 		if m.Deprecated != "" {
 			found = append(found, Finding{Position: pos, Severity: SeverityWarning, Message: Message(
 				fmt.Sprintf("%s is deprecated: %s", m.Path, strings.TrimRight(m.Deprecated, ". ")),
-				Guidance{Target: "The service depends on maintained go-jimu modules", Change: "move to the replacement the deprecation notice names, then run go mod tidy"},
+				Guidance{Design: "The service depends on maintained go-jimu modules", Change: "Move to the replacement the deprecation notice names, then run go mod tidy"},
 			)})
 		}
 	}
@@ -108,8 +109,8 @@ func retraction(pos token.Position, m toolchain.Module, goModChanged bool) Findi
 	return Finding{Position: pos, Severity: severity, Message: Message(
 		fmt.Sprintf("go.mod requires %s %s, which its authors %s: %s", m.Path, m.Version, kind, rationale),
 		Guidance{
-			Target: "The service requires go-jimu modules and jimu at versions their authors stand behind",
-			Change: fmt.Sprintf("run go get %s@%s and go mod tidy", m.Path, target),
+			Design: "The service requires go-jimu modules and jimu at versions their authors stand behind",
+			Change: fmt.Sprintf("Run go get %s@%s and go mod tidy", m.Path, target),
 		},
 	)}
 }
@@ -128,7 +129,7 @@ func unreachableProxy(gomod string, err error) Finding {
 	}
 	return Finding{Position: token.Position{Filename: gomod, Line: 1, Column: 1}, Severity: severity, Message: Message(
 		"the module proxy left unanswered whether the go-jimu modules in go.mod are retracted: "+strings.TrimRight(proxyCredentials.ReplaceAllString(reason, "$1"), ". "),
-		Guidance{Target: "Every full run checks go-jimu modules against the module proxy", Change: "make GOPROXY reachable from this machine, or set GOPROXY=off to skip the check offline"},
+		Guidance{Design: "Every full run checks go-jimu modules against the module proxy", Change: "Make GOPROXY reachable from this machine, or set GOPROXY=off to skip the check offline"},
 	)}
 }
 

@@ -12,12 +12,12 @@ CREATE TABLE `order_line` ( -- allowed
 ) ENGINE=InnoDB COMMENT='Order lines';
 
 -- Owner: order
-CREATE TABLE `OrderNote` ( -- want "table OrderNote is not lower snake_case.*rename it to order_note"
+CREATE TABLE `OrderNote` ( -- want "table OrderNote is not lower snake_case.*Rename it to order_note"
   `id` varchar(36) NOT NULL COMMENT 'ID'
 ) ENGINE=InnoDB COMMENT='Notes';
 
 -- Owner: order
-CREATE TABLE `order_items` ( -- want "table order_items reads as plural.*rename it to order_item"
+CREATE TABLE `order_items` ( -- want "table order_items reads as plural.*Rename it to order_item"
   `id` varchar(36) NOT NULL COMMENT 'ID'
 ) ENGINE=InnoDB COMMENT='Items';
 

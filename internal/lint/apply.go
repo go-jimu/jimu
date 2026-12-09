@@ -63,13 +63,13 @@ func check(index int, e Exemption, hits int, now time.Time, changes *Changes) (P
 	switch {
 	case hits == 0:
 		p.Message = rules.Message(subject+" matches no diagnostic", rules.Guidance{
-			Target: "Every exemption covers a current diagnostic",
-			Change: "delete this entry from " + ExemptionFileName,
+			Design: "Every exemption covers a current diagnostic",
+			Change: "Delete this entry from " + ExemptionFileName,
 		})
 	case hits > e.Count:
 		p.Message = rules.Message(fmt.Sprintf("%s covers %d diagnostics and its count is %d", subject, hits, e.Count), rules.Guidance{
-			Target: "An exemption covers exactly the diagnostics the team accepted",
-			Change: "fix the new diagnostics in the scope, or raise count with a reason that covers them",
+			Design: "An exemption covers exactly the diagnostics the team accepted",
+			Change: "Fix the new diagnostics in the scope, or raise count with a reason that covers them",
 		})
 	case !e.until.IsZero() && now.After(e.until.AddDate(0, 0, 1)):
 		touched := changes != nil && e.scope.touchedBy(changes.Files)
@@ -80,8 +80,8 @@ func check(index int, e Exemption, hits int, now time.Time, changes *Changes) (P
 			p.Severity = rules.SeverityWarning
 		}
 		p.Message = rules.Message(found, rules.Guidance{
-			Target: "Code in an expired exemption's scope meets the rule",
-			Change: "fix the diagnostics in the scope and delete the entry, or record a new until date with its reason",
+			Design: "Code in an expired exemption's scope meets the rule",
+			Change: "Fix the diagnostics in the scope and delete the entry, or record a new until date with its reason",
 		})
 	default:
 		return Problem{}, false

@@ -14,7 +14,10 @@ import (
 	"github.com/go-jimu/jimu/internal/rules"
 )
 
-var messageShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^;]*; [a-z][^;]*\.$`)
+var (
+	designShape      = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^ ]: [a-z].*[^.]\. [A-Z].*[^.]\.$`)
+	engineeringShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^.]\. [A-Z].*[^.]\.$`)
+)
 
 func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 	t.Parallel()
@@ -46,11 +49,11 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 				facts = append(facts, res.Result)
 				for _, d := range res.Diagnostics {
 					reported++
-					assertGuiding(t, d.Message)
+					assertGuiding(t, r, d.Message)
 				}
 			}
 			if r.Global != nil {
-				assertGlobal(t, dir, r.Global.Run(p.Model, facts))
+				assertGlobal(t, r, dir, r.Global.Run(p.Model, facts))
 			}
 			if reported == 0 {
 				t.Errorf("rule %s reported nothing on its fixture", r.ID)
@@ -84,21 +87,25 @@ func assertMarkers(t *testing.T, dir string) {
 
 var negation = regexp.MustCompile(`(?i)\b(not|never|no|don't|doesn't|cannot|can't|mustn't|avoid|forbid\w*|prohibit\w*|disallow\w*)\b`)
 
-func assertGuiding(t *testing.T, msg string) {
+func assertGuiding(t *testing.T, r rules.Rule, msg string) {
 	t.Helper()
-	if !messageShape.MatchString(msg) {
-		t.Errorf("message %q does not read \"<found>. <Target>; <change>.\"", msg)
+	switch {
+	case r.Engineering && !engineeringShape.MatchString(msg):
+		t.Errorf("%s: message %q does not read \"<found>. <Target state>. <Change>.\"", r.ID, msg)
+		return
+	case !r.Engineering && !designShape.MatchString(msg):
+		t.Errorf("%s: message %q does not read \"<found>. <Design misfit>: <DDD principle>. <Design change>.\"", r.ID, msg)
 		return
 	}
 	_, guidance, _ := strings.Cut(msg, ". ")
 	if negation.MatchString(guidance) {
-		t.Errorf("message %q names what to avoid; state the target and the change that reaches it", msg)
+		t.Errorf("%s: message %q names what to avoid; state the design and the change that reaches it", r.ID, msg)
 	}
 }
 
 var globalMarker = regexp.MustCompile("// global ((?:`[^`]*`\\s*)+)$")
 
-func assertGlobal(t *testing.T, dir string, findings []rules.Finding) {
+func assertGlobal(t *testing.T, r rules.Rule, dir string, findings []rules.Finding) {
 	t.Helper()
 	expected := map[string][]*regexp.Regexp{}
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -128,7 +135,7 @@ func assertGlobal(t *testing.T, dir string, findings []rules.Finding) {
 		t.Errorf("fixture %s has no // global markers for the rule's global phase", dir)
 	}
 	for _, f := range findings {
-		assertGuiding(t, f.Message)
+		assertGuiding(t, r, f.Message)
 		key := fmt.Sprintf("%s:%d", f.Position.Filename, f.Position.Line)
 		matched := false
 		for i, re := range expected[key] {

@@ -13,14 +13,15 @@ import (
 )
 
 var oopsNoDoubleWrap = Rule{
-	ID:        "err/oops-no-double-wrap",
-	Checks:    "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
-	Severity:  SeverityWarning,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostSSA,
-	Scope:     ScopePackage,
-	Analyzer:  ssaRule("err/oops-no-double-wrap", "Errors are wrapped once, at their origin.", checkDoubleWrap),
+	ID:          "err/oops-no-double-wrap",
+	Checks:      "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
+	Severity:    SeverityWarning,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostSSA,
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    ssaRule("err/oops-no-double-wrap", "Errors are wrapped once, at their origin.", checkDoubleWrap),
 }
 
 func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
@@ -40,8 +41,8 @@ func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
 				return
 			}
 			rep.report(call.Pos(), callName(wrap)+" wraps the error "+callName(origin)+" already returns", Guidance{
-				Target: "An error becomes an oops error once, where it starts, and passes up unchanged from there",
-				Change: "return the error as it is, and add any context with oops.With where " + callName(origin) + " creates it",
+				Design: "An error becomes an oops error once, where it starts, and passes up unchanged from there",
+				Change: "Return the error as it is, and add any context with oops.With where " + callName(origin) + " creates it",
 			})
 		})
 	}
@@ -130,14 +131,15 @@ func sensitiveKey(key string) bool {
 }
 
 var noPIIInLogsOrOops = Rule{
-	ID:        "log/no-pii-in-logs-or-oops",
-	Checks:    "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
+	ID:          "log/no-pii-in-logs-or-oops",
+	Checks:      "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostSyntax,
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
 }
 
 var slogAttrs = map[string]bool{"String": true, "Int": true, "Int64": true, "Uint64": true, "Float64": true, "Bool": true, "Time": true, "Duration": true, "Any": true, "Group": true}
@@ -159,8 +161,8 @@ func checkPIIKeys(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 			for _, key := range logKeys(imports, call) {
 				if s, ok := stringLit(key); ok && sensitiveKey(s) {
 					reportAt(pass, key.Pos(), "log or error context key "+strings.TrimSpace(s)+" names sensitive data", Guidance{
-						Target: "Log records and oops context carry identifiers and outcomes, such as user_id and status, that are safe to store and share",
-						Change: "log the record's ID instead of " + s + ", or leave the value out",
+						Design: "Log records and oops context carry identifiers and outcomes, such as user_id and status, that are safe to store and share",
+						Change: "Log the record's ID instead of " + s + ", or leave the value out",
 					})
 				}
 			}
@@ -207,14 +209,15 @@ func kvKeys(imports map[string]string, args []ast.Expr, start int) []ast.Expr {
 }
 
 var noLogAndReturn = Rule{
-	ID:        "log/no-log-and-return-or-silent-drop",
-	Checks:    "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
-	Severity:  SeverityWarning,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostSSA,
-	Scope:     ScopePackage,
-	Analyzer:  ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
+	ID:          "log/no-log-and-return-or-silent-drop",
+	Checks:      "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
+	Severity:    SeverityWarning,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostSSA,
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
 }
 
 func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -232,8 +235,8 @@ func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 				for _, e := range loggedErrors(call.Common().Args) {
 					if flowsToReturn(e) {
 						rep.report(call.Pos(), "the error is logged and also returned", Guidance{
-							Target: "An error is logged once, by the code that handles it, usually the transport adapter or runtime at the top",
-							Change: "return the error and let the caller that handles it log it",
+							Design: "An error is logged once, by the code that handles it, usually the transport adapter or runtime at the top",
+							Change: "Return the error and let the caller that handles it log it",
 						})
 					}
 				}
@@ -353,8 +356,8 @@ func reportDroppedErrors(rep *reporter, fn *ssa.Function) {
 				}
 			}
 			rep.report(pos, "the best-effort handler "+fn.Name()+" drops this error", Guidance{
-				Target: "A best-effort handler that gives up on an error logs it with logging.Error, so the failure stays visible",
-				Change: "log the error with the handler's logger and logging.Error(err)",
+				Design: "A best-effort handler that gives up on an error logs it with logging.Error, so the failure stays visible",
+				Change: "Log the error with the handler's logger and logging.Error(err)",
 			})
 		}
 	}

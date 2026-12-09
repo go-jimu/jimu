@@ -18,7 +18,7 @@ func deliver(ctx context.Context, logger *slog.Logger, err error) {
 	logger.ErrorContext(ctx, "delivery failed", logging.Error(err))                        // allowed
 	logger.ErrorContext(ctx, "delivery failed", "error", err)                              // want `logs an error as a plain attribute\. Errors are logged through logging\.Error\(err\)`
 	logger.ErrorContext(ctx, "delivery failed", slog.Any("error", errLate))                // want `logs an error as a plain attribute`
-	logger.WarnContext(ctx, "slow", "orderID", "o-1")                                      // want `logs the key "orderID"\. Log attribute keys are snake_case.*rename the key to "order_id"`
+	logger.WarnContext(ctx, "slow", "orderID", "o-1")                                      // want `logs the key "orderID"\. Log attribute keys are snake_case.*Rename the key to "order_id"`
 	logger.LogAttrs(ctx, slog.LevelInfo, "delivered", slog.Int("retry-count", 1))          // want `logs the key "retry-count"`
 	go func() {
 		logger.Info("background") // want `calls slog\.Logger\.Info with ctx in scope`

@@ -13,15 +13,16 @@ import (
 )
 
 var eventValidateReceiver = Rule{
-	ID:        "outbox/event-validate-receiver",
-	Checks:    "value-type events implementing `Validate() error` use a value receiver",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapEvent},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
+	ID:          "outbox/event-validate-receiver",
+	Checks:      "value-type events implementing `Validate() error` use a value receiver",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapEvent},
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
 }
 
 func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -43,8 +44,8 @@ func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project
 		}
 		name := typeName(ptr.Elem())
 		reportAt(pass, fd.Name.Pos(), "event "+name+" implements Validate on a pointer receiver", Guidance{
-			Target: "A value event declares Validate() error on a value receiver, so the event value itself satisfies the validation interface",
-			Change: "change the receiver of " + name + ".Validate to the value type",
+			Design: "A value event declares Validate() error on a value receiver, so the event value itself satisfies the validation interface",
+			Change: "Change the receiver of " + name + ".Validate to the value type",
 		})
 	}
 }
@@ -99,8 +100,9 @@ func checkPureTranslation(pass *analysis.Pass, _ *project.Model, _ project.Role)
 
 func checkTranslator(pass *analysis.Pass, body *ast.BlockStmt) {
 	g := Guidance{
-		Target: "A translator reads the event alone and sets Payload and OccurredAt from it, so every retry publishes the same message",
-		Change: "take the time and every other field from the event",
+		Design:    "The translator reads state beyond the event, so a retry can publish a different message",
+		Principle: "publication translates a Domain Event into the published language from the event alone",
+		Change:    "Take OccurredAt, Payload and every other field from the event, and add what the message needs to the event itself",
 	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -152,15 +154,16 @@ func funcBody(pass *analysis.Pass, files []*ast.File, expr ast.Expr) *ast.BlockS
 var secretFieldName = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential)`)
 
 var fingerprintNoSecret = Rule{
-	ID:        "idempotency/fingerprint-no-secret",
-	Checks:    "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapIdempotency},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
+	ID:          "idempotency/fingerprint-no-secret",
+	Checks:      "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapIdempotency},
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
 }
 
 func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -175,8 +178,8 @@ func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Ro
 			}
 			for _, field := range secretFields(pass.TypesInfo.TypeOf(call.Args[0]), 0) {
 				reportAt(pass, call.Args[0].Pos(), "the idempotency fingerprint includes "+field, Guidance{
-					Target: "A fingerprint digests the fields a retry repeats, and secrets stay out of the stored digest",
-					Change: "fingerprint a struct holding only the non-secret request fields, as createUserFingerprint does in the template",
+					Design: "A fingerprint digests the fields a retry repeats, and secrets stay out of the stored digest",
+					Change: "Fingerprint a struct of the request's non-secret fields",
 				})
 			}
 			return true
@@ -207,15 +210,16 @@ func secretFields(t types.Type, depth int) []string {
 }
 
 var middlewareOrder = Rule{
-	ID:        "async/middleware-order",
-	Checks:    "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapMessaging, project.CapTasks},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
+	ID:          "async/middleware-order",
+	Checks:      "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapMessaging, project.CapTasks},
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
 }
 
 func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -249,8 +253,8 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 					recovered = true
 				case recovered && isSymbol(c, "task.Logging", "task.Observing", "message.Logging", "message.Observing"):
 					reportAt(pass, mw.Pos(), callName(c.(*types.Func))+" runs inside task.Recover", Guidance{
-						Target: "Logging and Observing come before Recover in the middleware list, so they see the error a recovered panic becomes",
-						Change: "move " + callName(c.(*types.Func)) + " ahead of task.Recover()",
+						Design: "Logging and Observing come before Recover in the middleware list, so they see the error a recovered panic becomes",
+						Change: "Put " + callName(c.(*types.Func)) + " ahead of task.Recover()",
 					})
 				}
 			}
@@ -260,15 +264,16 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 }
 
 var retryPredicateSafety = Rule{
-	ID:        "retry/predicate-safety",
-	Checks:    "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapRetry},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
+	ID:          "retry/predicate-safety",
+	Checks:      "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechCustom,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapRetry},
+	Scope:       ScopePackage,
+	Engineering: true,
+	Analyzer:    customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
 }
 
 func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -276,8 +281,8 @@ func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role)
 		return
 	}
 	g := Guidance{
-		Target: "A retry names the transient errors it retries with WithIf or WithErrors, and an unknown commit outcome goes back to the caller",
-		Change: "pass retry.WithErrors with the transient errors, or a WithIf predicate that matches them",
+		Design: "A retry names the transient errors it repeats with WithIf or WithErrors, and an unknown commit outcome goes back to the caller",
+		Change: "Pass retry.WithErrors with the transient errors, or a WithIf predicate that matches them",
 	}
 	for _, f := range productionFiles(pass) {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -339,6 +344,8 @@ func alwaysTrue(e ast.Expr) bool {
 
 var fsmLabel = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 
+const fsmPrinciple = "an aggregate's lifecycle is a domain rule, defined once next to the aggregate"
+
 var fsmContractRules = Rule{
 	ID:        "fsm/contract-rules",
 	Checks:    "state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; transitions are defined outside infrastructure",
@@ -368,8 +375,9 @@ func checkFSM(pass *analysis.Pass, _ *project.Model, role project.Role) {
 				}
 				if label := strings.Trim(n.Value, "\"`"); !fsmLabel.MatchString(label) {
 					rep.report(n.Pos(), "state label "+n.Value+" lacks its aggregate prefix", Guidance{
-						Target: "State labels read <aggregate>.<state> in lower snake case, such as order.paid",
-						Change: "rename the label to <aggregate>." + strings.ToLower(label),
+						Design:    "The state name is detached from its aggregate, so stored states and logs lose their owner",
+						Principle: fsmPrinciple,
+						Change:    "Rename the label to <aggregate>." + strings.ToLower(label),
 					})
 				}
 			}
@@ -383,13 +391,15 @@ func checkFSMCall(pass *analysis.Pass, rep *reporter, role project.Role, call *a
 	switch {
 	case isSymbol(callee, "fsm.MustFreeze") && !inRanges(packageLevel, call.Pos()):
 		rep.report(call.Pos(), "fsm.MustFreeze runs inside a function", Guidance{
-			Target: "A state machine is built and frozen once, in a package-level var initialised with fsm.MustFreeze",
-			Change: "declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level",
+			Design:    "The state machine is rebuilt per call, so the lifecycle rule exists in many copies",
+			Principle: fsmPrinciple,
+			Change:    "Declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level in domain",
 		})
 	case isSymbol(callee, "fsm.StateMachine.AddTransition", "fsm.StateMachine.RegisterStateBuilder") && role.Layer == project.LayerInfrastructure:
 		rep.report(call.Pos(), "infrastructure defines state machine transitions", Guidance{
-			Target: "Domain defines the aggregate's states and transitions next to the aggregate",
-			Change: "move the state machine definition into the domain package",
+			Design:    "An adapter decides the aggregate's lifecycle, so the domain rule sits in infrastructure",
+			Principle: fsmPrinciple,
+			Change:    "Define the states and transitions in the aggregate's domain package and let infrastructure persist the state",
 		})
 	}
 }

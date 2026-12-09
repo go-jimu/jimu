@@ -14,14 +14,15 @@ import (
 )
 
 var readmePointers = Rule{
-	ID:        "hygiene/readme-pointers",
-	Checks:    "comments citing `\"<Heading>\" in README.md` point at a real heading",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
-	Scope:     ScopeGlobal,
-	Global:    joinGlobal(pointerAnalyzer, checkReadmePointers),
+	ID:          "hygiene/readme-pointers",
+	Checks:      "comments citing `\"<Heading>\" in README.md` point at a real heading",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechArtifact,
+	Cost:        CostArtifacts,
+	Scope:       ScopeGlobal,
+	Engineering: true,
+	Global:      joinGlobal(pointerAnalyzer, checkReadmePointers),
 }
 
 type readmePointer struct {
@@ -71,8 +72,8 @@ func checkReadmePointers(m *project.Model, facts []any) []Finding {
 				found = fmt.Sprintf("comment cites %q in README.md, and the module root has no README.md", p.Heading)
 			}
 			out = append(out, Finding{Position: p.Pos, Message: Message(found, Guidance{
-				Target: "A comment that cites README.md names a heading the module root's README.md has, word for word",
-				Change: "cite the current heading" + nearest(p.Heading, headings) + ", or add the section to README.md",
+				Design: "A comment that cites README.md names a heading the module root's README.md has, word for word",
+				Change: "Cite the current heading" + nearest(p.Heading, headings) + ", or add the section to README.md",
 			})})
 		}
 	}

@@ -57,7 +57,7 @@ func TestLintFullRunPrintsDiagnosticsAndSummary(t *testing.T) {
 		t.Fatalf("exit %d, want %d (experimental rules warn); stderr:\n%s", code, cli.ExitOK, stderr)
 	}
 	for _, want := range []string{
-		"arch/domain-denylist [warning]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http). Domain imports only its own packages and value libraries;",
+		"arch/domain-denylist [warning]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http). The domain model describes how a capability is reached instead of what the business needs, so a port is missing: domain expresses business capabilities and rules in its own language.",
 		"See go tool jimu explain arch/domain-denylist.",
 		"full run: ",
 		"0 exemptions applied.",
@@ -224,12 +224,12 @@ func TestExplain(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{[]string{"explain"}, cli.ExitOK, "arch/layer-direction", ""},
+		{[]string{"explain"}, cli.ExitOK, "Rule groups", ""},
 		{[]string{"explain", "arch"}, cli.ExitOK, "arch rules", ""},
-		{[]string{"explain", "arch/layer-direction"}, cli.ExitOK, "## Moving existing code", ""},
+		{[]string{"explain", "arch/layer-direction"}, cli.ExitOK, "## arch/layer-direction", ""},
 		{[]string{"explain", "workflow"}, cli.ExitOK, "make verify", ""},
 		{[]string{"explain", "nope"}, cli.ExitUsage, "", `unknown name "nope"`},
-		{[]string{"explain", "a", "b"}, cli.ExitUsage, "", "one rule, group or topic"},
+		{[]string{"explain", "a", "b"}, cli.ExitUsage, "", "one name"},
 	}
 	for _, tt := range tests {
 		var stdout, stderr bytes.Buffer

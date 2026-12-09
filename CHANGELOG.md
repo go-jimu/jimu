@@ -48,10 +48,19 @@
   touching its scope (compared with `--base`, default
   `origin/$GITHUB_BASE_REF` or `origin/HEAD`) and warns otherwise;
   `contract/*` entries are rejected.
-- Added: `jimu explain` lists every rule and topic, a group, a rule with its
-  metadata and document, or a topic: `workflow` and the judgment topics
-  (aggregate boundaries, best-effort vs must-run, optimistic vs pessimistic
-  locking, ports and ACLs, read models, polling deadlines, expand/contract).
+- Added: `jimu explain` lists the documents, judgment topics and rule
+  groups; prints a group's rules, a rule's metadata with its section of a
+  principle document, a whole document, or a topic. The documents are
+  `workflow` and one per DDD principle (layers, aggregates, transactions,
+  events, contexts, persistence, runtime), under 6,000 words in all; the
+  judgment topics (aggregate boundaries, best-effort vs must-run, optimistic
+  vs pessimistic locking, ports and ACLs, read models, polling deadlines,
+  expand/contract) are sections of them.
+- Added: every diagnostic leads from what was found to the abstraction it
+  reveals as missing or misplaced, the DDD principle behind the rule, and
+  the design change that resolves it; engineering rules (tooling, security,
+  hygiene) state the target instead. Tests check every rule's messages and
+  its explain section against this shape.
 - Added (experimental, warns): `arch/context-isolation`,
   `arch/layer-direction`, `arch/domain-denylist`,
   `arch/core-no-contrib-or-sdk`, `arch/provider-placement`,

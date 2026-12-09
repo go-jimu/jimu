@@ -20,20 +20,21 @@ var snakeKey = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 
 var useCtxAndLoggingError = Rule{
-	ID:        "log/use-ctx-and-logging-error",
-	Checks:    "services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechSymbol,
-	Cost:      CostTypes,
-	Scope:     ScopePackage,
+	ID:          "log/use-ctx-and-logging-error",
+	Checks:      "services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechSymbol,
+	Cost:        CostTypes,
+	Scope:       ScopePackage,
+	Engineering: true,
 	Analyzer: symbolPolicy("log/use-ctx-and-logging-error", "Logs are structured, carry the context and record errors one way.", []symbolRow{
 		{
 			match: stdSymbols("log", "Print", "Printf", "Println", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln"),
 			where: func(s Source) bool { return s.Role.Area != project.AreaCmd || !within(s.Role.Sub, "client") },
 			Guidance: Guidance{
-				Target: "Services log through log/slog, so every record is structured and carries the context's attributes",
-				Change: "call logging.FromContext(ctx).InfoContext(ctx, msg, attrs...) or the injected *slog.Logger",
+				Design: "Services log through log/slog, so every record is structured and carries the context's attributes",
+				Change: "Call logging.FromContext(ctx).InfoContext(ctx, msg, attrs...) or the injected *slog.Logger",
 			},
 		},
 		{
@@ -77,8 +78,8 @@ func slogCall(first int, needsCtx bool) func(*analysis.Pass, Source, symbolUse) 
 				Pos:   u.Expr.Pos(),
 				Found: s.Rel + " calls " + u.Name + " with " + ctx + " in scope",
 				Guidance: Guidance{
-					Target: "Log calls pass the request context, so trace and request attributes reach the record",
-					Change: "call " + method + "(" + ctx + ", msg, attrs...)",
+					Design: "Log calls pass the request context, so trace and request attributes reach the record",
+					Change: "Call " + method + "(" + ctx + ", msg, attrs...)",
 				},
 			})
 		}
@@ -137,8 +138,8 @@ func keyFinding(s Source, at ast.Expr, key string) (symbolFinding, bool) {
 		Pos:   at.Pos(),
 		Found: s.Rel + " logs the key " + `"` + key + `"`,
 		Guidance: Guidance{
-			Target: "Log attribute keys are snake_case, the form dashboards and alerts query",
-			Change: `rename the key to "` + toSnake(key) + `"`,
+			Design: "Log attribute keys are snake_case, the form dashboards and alerts query",
+			Change: `Rename the key to "` + toSnake(key) + `"`,
 		},
 	}, true
 }
@@ -148,8 +149,8 @@ func errorFinding(s Source, at ast.Expr) symbolFinding {
 		Pos:   at.Pos(),
 		Found: s.Rel + " logs an error as a plain attribute",
 		Guidance: Guidance{
-			Target: "Errors are logged through logging.Error(err), which records the message and the oops context in one attribute",
-			Change: "pass logging.Error(err) in place of the key and error",
+			Design: "Errors are logged through logging.Error(err), which records the message and the oops context in one attribute",
+			Change: "Pass logging.Error(err) in place of the key and error",
 		},
 	}
 }

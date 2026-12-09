@@ -114,7 +114,8 @@ func TestContractBreakingFailsOnABreakingChangeInANestedModule(t *testing.T) {
 	if d.File != "proto/order/public/v1/order.proto" || !strings.Contains(d.Message, `"note"`) || !strings.Contains(d.Message, "FIELD_NO_DELETE") {
 		t.Errorf("diagnostic = %+v", d)
 	}
-	assertGuiding(t, d.Message)
+	r, _ := rules.Lookup("contract/breaking")
+	assertGuiding(t, r, d.Message)
 }
 
 func TestContractBreakingPassesACompatibleChange(t *testing.T) {

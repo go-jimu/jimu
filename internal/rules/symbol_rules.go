@@ -13,22 +13,23 @@ import (
 func anywhere(Source) bool { return true }
 
 var uuidV7Only = Rule{
-	ID:        "ddd/uuid-v7-only",
-	Checks:    "new IDs come from `uuid.NewV7()`, written `uuid.Must(uuid.NewV7())`, in place of `uuid.New()` or `NewString()`",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechSymbol,
-	Cost:      CostTypes,
-	Scope:     ScopePackage,
-	Fix:       true,
+	ID:          "ddd/uuid-v7-only",
+	Checks:      "new IDs come from `uuid.NewV7()`, written `uuid.Must(uuid.NewV7())`, in place of `uuid.New()` or `NewString()`",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechSymbol,
+	Cost:        CostTypes,
+	Scope:       ScopePackage,
+	Fix:         true,
+	Engineering: true,
 	Analyzer: symbolPolicy("ddd/uuid-v7-only", "New identifiers are time-ordered UUIDv7.", []symbolRow{
 		{
 			match: known("uuid.New", "uuid.NewString"),
 			where: anywhere,
 			fix:   uuidV7Fix,
 			Guidance: Guidance{
-				Target: "New IDs are UUIDv7, ordered by creation time so primary-key inserts stay sequential",
-				Change: "generate the ID with uuid.Must(uuid.NewV7())",
+				Design: "New IDs are UUIDv7, ordered by creation time so primary-key inserts stay sequential",
+				Change: "Generate the ID with uuid.Must(uuid.NewV7())",
 			},
 		},
 	}),
@@ -69,8 +70,9 @@ var noRawDBInBusiness = Rule{
 			match: known("xorm.Engine", "sql.DB", "pgxpool.Pool"),
 			where: inArea(project.AreaBusiness),
 			Guidance: Guidance{
-				Target: "Business code reaches the database through the transaction-aware *jimuxorm.DB, so reads and writes join the caller's transaction",
-				Change: "inject *jimuxorm.DB and query through db.Session(ctx)",
+				Design:    "Business code holds a database handle outside the caller's transaction, so its reads and writes bypass the use case's unit of work",
+				Principle: "a use case's transaction spans every write it makes",
+				Change:    "Inject *jimuxorm.DB and query through db.Session(ctx), which joins the caller's transaction",
 			},
 		},
 	}),
@@ -90,8 +92,9 @@ var appTransactorOnly = Rule{
 			match: known("transaction.Manager"),
 			where: inLayer(project.LayerApplication),
 			Guidance: Guidance{
-				Target: "Application depends on the transaction.Transactor port, which tests replace with a stub",
-				Change: "declare the dependency as transaction.Transactor and let fx provide the *transaction.Manager as that interface",
+				Design:    "The use case depends on the transaction runtime, so the Transactor port between them is missing",
+				Principle: "application depends on ports, and the composition root supplies implementations",
+				Change:    "Depend on transaction.Transactor and let the context module provide *transaction.Manager as that interface",
 			},
 		},
 	}),
@@ -113,8 +116,9 @@ var publisherPlacement = Rule{
 				return inArea(project.AreaBusiness)(s) && !inSub(project.LayerInfrastructure, "publication")(s) && !isACL(s)
 			},
 			Guidance: Guidance{
-				Target: "A context publishes integration events from infrastructure/publication, translated from Domain Events by publish.Bind, and calls other services from infrastructure/*_acl.go",
-				Change: "move the publishing code into infrastructure/publication and bind it with publish.Bind",
+				Design:    "Business code publishes integration messages itself, so the translation from Domain Events into the published language is missing",
+				Principle: "a context publishes through its publication adapter, translated from Domain Events",
+				Change:    "Raise a Domain Event and translate it into the integration message with publish.Bind in infrastructure/publication",
 			},
 		},
 	}),
@@ -136,8 +140,9 @@ var noExecInfoInDomain = Rule{
 				return inArea(project.AreaBusiness)(s) && !inSub(project.LayerTransport, "taskhandler")(s)
 			},
 			Guidance: Guidance{
-				Target: "Execution info (attempt, queue, task ID) feeds logs in transport/taskhandler, and business decisions depend on the task payload alone",
-				Change: "read it in the task handler for logging and carry business inputs in the payload",
+				Design:    "A business decision depends on how the task runs, so an input is missing from the task payload",
+				Principle: "business decisions take business inputs, and execution info is diagnostics",
+				Change:    "Carry the input in the task payload, and read execution info in transport/taskhandler for logs",
 			},
 		},
 	}),
@@ -156,8 +161,9 @@ var cqrsQueryReadOnly = Rule{
 			match: eitherSymbol(known("transaction.Transactor", "event.Dispatcher", "idempotency.Guard"), domainRepository),
 			where: inSub(project.LayerApplication, "query"),
 			Guidance: Guidance{
-				Target: "Query services read through a query repository declared in application/query and return read models",
-				Change: "move the write into an application use case and give the query its own read repository",
+				Design:    "The query service holds write-side machinery, so reads and writes share one model",
+				Principle: "queries read through their own query repository and return read models",
+				Change:    "Give the write to an application use case, and let the query read through a query repository declared in application/query",
 			},
 		},
 	}),
@@ -176,30 +182,32 @@ var transportThinAdapter = Rule{
 			match: eitherSymbol(known("transaction.Transactor"), domainRepository),
 			where: inLayer(project.LayerTransport),
 			Guidance: Guidance{
-				Target: "Transport maps a request to one application use case or query and maps the result back",
-				Change: "call the application method that owns the repository and the transaction",
+				Design:    "The handler orchestrates repositories or transactions, so the application use case that owns them is missing",
+				Principle: "transport adapts one request to one application use case or query",
+				Change:    "Expose the behaviour as an application use case or query and call it from the handler",
 			},
 		},
 	}),
 }
 
 var noORMAutosync = Rule{
-	ID:        "sql/no-orm-autosync",
-	Checks:    "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
-	Severity:  SeverityError,
-	Stage:     StageExperimental,
-	Mechanism: MechSymbol,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapXorm},
-	Scope:     ScopePackage,
+	ID:          "sql/no-orm-autosync",
+	Checks:      "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
+	Severity:    SeverityError,
+	Stage:       StageExperimental,
+	Mechanism:   MechSymbol,
+	Cost:        CostTypes,
+	When:        []project.Capability{project.CapXorm},
+	Scope:       ScopePackage,
+	Engineering: true,
 	Analyzer: symbolPolicy("sql/no-orm-autosync", "Migrations own the schema.", []symbolRow{
 		{
 			match: known("xorm.Engine.Sync", "xorm.Engine.Sync2", "xorm.Engine.SyncWithOptions", "xorm.Engine.CreateTables",
 				"xorm.Session.Sync", "xorm.Session.Sync2", "xorm.Session.SyncWithOptions", "xorm.Session.CreateTable"),
 			where: notTestSupport,
 			Guidance: Guidance{
-				Target: "The schema is migrations/<db>/schema.sql plus its patches, reviewed and applied by the migration step",
-				Change: "put the table definition in schema.sql (and a patch for existing databases) and delete the call",
+				Design: "The schema is migrations/<db>/schema.sql plus its patches, reviewed and applied by the migration step",
+				Change: "Put the table definition in schema.sql, with a patch for existing databases, and remove the call",
 			},
 		},
 	}),

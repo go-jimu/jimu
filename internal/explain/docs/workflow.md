@@ -23,29 +23,39 @@ changed, `make integration` passes too.
 
 ## Judgment calls
 
-Run `go tool jimu explain` to list the rules and topics, and read the topic
-before deciding:
+Generated code in the same context is the example for structure. Decisions
+the generators cannot make have a topic; read it before deciding:
 
-- `aggregate-boundaries`: what one aggregate and one transaction hold.
-- `best-effort-vs-must-run`: in-memory dispatch or the outbox.
-- `optimistic-vs-pessimistic-locking`: version columns or row locks.
-- `port-and-acl`: how a context calls another context or system.
-- `read-models`: queries and projections.
-- `polling-deadlines`: waiting for an outcome another system decides.
-- `expand-contract`: changing a schema or contract in compatible steps.
+- `go tool jimu explain aggregate-boundaries`: what one aggregate and one
+  transaction hold.
+- `go tool jimu explain best-effort-vs-must-run`: in-memory dispatch or the
+  outbox.
+- `go tool jimu explain optimistic-vs-pessimistic-locking`: version columns
+  or row locks.
+- `go tool jimu explain port-and-acl`: how a context calls another context
+  or system.
+- `go tool jimu explain read-models`: queries and projections.
+- `go tool jimu explain polling-deadlines`: waiting for an outcome another
+  system decides.
+- `go tool jimu explain expand-contract`: changing a schema or contract in
+  compatible steps.
 
 ## Reading lint output
 
 `go tool jimu lint ./...` from the module root is a full run; given other
 paths it is a partial run, which skips cross-package rules and exemption
-checks. Each diagnostic reads:
+checks. A diagnostic is a design signal. It reads from what was found to the
+abstraction that is missing or misplaced, the DDD principle behind the rule,
+and the design change that resolves it:
 
 ```text
-<rule> [<severity>]: <file>:<line>:<column>: <what was found>. <Target state>; <change to make>. See go tool jimu explain <rule>.
+<rule> [<severity>]: <file>:<line>:<column>: <found>. <design>: <principle>. <change>. See go tool jimu explain <rule>.
 ```
 
-Make the change the diagnostic names, then run lint again. `go tool jimu
-explain <rule>` shows a compliant example and how to move existing code.
+Engineering rules (tooling, security, hygiene) have no domain abstraction
+behind them and read `<found>. <target>. <change>.`. Make the design
+change, then run lint again. `go tool jimu explain <rule>`
+teaches the design behind the rule and the question that leads to it.
 `go tool jimu lint --fix ./...` applies the fixes a rule marks safe (such as
 `uuid.Must(uuid.NewV7())` for `uuid.New()`), lints again and reports what
 remains.
