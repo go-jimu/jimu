@@ -304,11 +304,13 @@ behaviour and makes it more available.
   3. **change**: the design adjustment that resolves it;
   4. `go tool jimu explain <rule>`.
 
-  For example: `arch/domain-denylist: internal/business/order/domain/order.go:5:
-  domain imports net/http. The domain model is describing how payment status
-  is fetched instead of what the business needs, so a port is missing:
-  domain expresses business capabilities only. Name the capability as a
-  domain port (PaymentStatus), implement it in an infrastructure ACL, and
+  For example: `arch/domain-denylist [error]:
+  internal/business/order/domain/order.go:5:8: internal/business/order/domain
+  imports net/http (net/http). The domain model describes how a capability
+  is reached instead of what the business needs, so a port is missing:
+  domain expresses business capabilities and rules in its own language.
+  Name the capability as a domain port in business terms (such as
+  PaymentStatus), implement it in an infrastructure ACL or repository, and
   inject it. See go tool jimu explain arch/domain-denylist.`
 - `explain` teaches design through a handful of principle documents, one
   per DDD principle (layers and dependency direction, aggregates,
@@ -320,11 +322,6 @@ behaviour and makes it more available.
   design question it raises, and the go-jimu shape that answers it.
   `explain <rule>` prints the rule's metadata, the document's opening and
   the section; `explain` alone lists the documents, topics and rule groups.
-- Code that `new` and `add` generate is the example for structure. A rule
-  guarding generated structure (the context module, handler wiring, the
-  use-case shape, DO and convert files) gets one sentence: what drifted
-  from the generated shape, and to follow the generated code in the same
-  context. The words go to decisions the generators cannot make.
 - The documents hold only what an agent cannot already know: go-jimu's
   conventions and the reasons behind them. Structure that `new` and `add`
   generate is taught by the generated code itself; a rule guarding it says
