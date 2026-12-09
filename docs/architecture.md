@@ -2,9 +2,10 @@
 
 jimu is one binary with four commands. It embeds the service skeleton, the
 rules and their explanations; a service pins jimu in its `go.mod`, so every
-agent, developer and CI run of that service uses the same version. Decisions
-and their reasons are logged in go-jimu/jimu#1; candidate rules come from
-go-jimu/jimu#2 and are tracked in [rules.md](rules.md).
+agent, developer and CI run of that service uses the same version. This
+document is how jimu is built; what it asks of a service and why is
+[principles.md](principles.md), and the rules are catalogued in
+[rules.md](rules.md).
 
 ## Context
 
@@ -36,7 +37,7 @@ flowchart LR
 
 | Command | Does |
 |---|---|
-| `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks` |
+| `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks`; `--owner @org/team` also writes `.github/CODEOWNERS` |
 | `go tool jimu add <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu lint ./...` | Check the service against the rules |
 | `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
@@ -89,7 +90,14 @@ flowchart LR
 - Both commands compute every change as a Plan first; `--dry-run` prints it.
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
-  `<module>/internal/pkg`), and appending to `schema.sql`.
+  `<module>/internal/pkg`), and appending to `schema.sql`. Each table `add`
+  appends to `schema.sql` also gets a new patch in `patches/` that creates
+  it, headed by `Intent`, `Compatibility` and `Reversal`, so the merge-base
+  schema plus the patches still builds `schema.sql` and existing databases
+  gain the table.
+- `new --owner @org/team` writes `.github/CODEOWNERS` naming that team for
+  `jimu.lint.json`, the `Makefile`, `.github/` and `migrations/`; without
+  `--owner` no CODEOWNERS is written, since jimu cannot know the team.
 - `add` refuses to run while the files it would modify have uncommitted
   changes, so an interrupted run is recoverable with git.
 - `--cmd` and `--db` pick the entry and the database when there is more than
@@ -142,17 +150,18 @@ work for every combination: `make verify` (generate, test, vet, lint) and
 `make integration` (only the `Test` functions declared in files behind
 `//go:build integration`, found with grep and passed to `-run`, so unit
 tests run once, in `make test`). `make
-lint` is `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
-the service. CI also runs `make vulncheck`, which is `go run
+lint` runs `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
+the service, then `go run
+github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run`
+with the skeleton's `.golangci.yml`, which carries the general Go checks jimu
+leaves to golangci-lint: `forbidigo` (`uuid.New` and `uuid.NewString` give way
+to `uuid.NewV7`), `depguard` (retired modules such as `github.com/pkg/errors`;
+`*test` support packages only in `_test.go` files) and `gosec` (`http.Server`
+timeouts). CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
 never enters `go.mod`.
 
-## Contract placement
-
-Decided per contract, not per service: a contract only this repository uses
-lives in local `proto/`; one other repositories use lives in an IDL
-repository, and the service depends on the Go module its CI generates.
-`public`/`private` describe audience and compatibility, not location.
+## Contract recognition
 
 A package is recognised as a contract by its generated-code header, then by
 the proto package and services decoded from its embedded descriptor.
@@ -178,19 +187,8 @@ flowchart LR
     end
     p -- "diagnostics + facts" --> g["2 Global (full run only)<br/>repository-wide uniqueness<br/>cross-file consistency<br/>stale exemptions"]
     m -. "artifact facts" .-> g
-    g --> o["3 Output<br/>exemptions, severity<br/>--fix, --json"]
+    g --> o["3 Output<br/>exemptions, severity<br/>--json"]
 ```
-
-Every rule enforces a Domain-Driven Design principle: layer
-responsibility, aggregate and transaction boundaries, bounded-context
-isolation, Ports and their adapters. A rule's scope follows from what
-each layer is for, and its explain doc names the principle. Vocabulary
-follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
-Port (named with the `Port` suffix) in `application`, and each is
-implemented by a Port adapter in `infrastructure`. Contracts and clients are
-judged by layer, never by file name: other contexts' contracts and external
-clients belong anywhere in infrastructure and never in domain or
-application; transport serves only its own context's contracts.
 
 Most candidate rules share a handful of shapes, so each shape is one
 mechanism and a new rule is usually a table row plus test data.
@@ -198,25 +196,25 @@ mechanism and a new rule is usually a table row plus test data.
 | Mechanism | A rule is | Examples |
 |---|---|---|
 | Import policy | source role → target role or dependency category, own or other context | `arch/*` |
-| Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `ddd/uuid-v7-only` |
-| Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `xorm/quoted-column-tag` |
+| Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `tx/app-transactor-only` |
+| Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `ddd/no-infra-tags-in-domain` |
 | Registered value | argument N of a call: constant, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
 | Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA | `tx/*` |
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
 Every rule carries metadata: ID (`group/name`) and deprecated aliases,
-severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
-capabilities or known symbols it needs, scope (`package` or `global`),
-whether it has a safe fix, its doc and its test data.
+kind (see [principles.md](principles.md#rule-kinds)), severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
+capabilities or known symbols it needs, scope (`package` or `global`), its
+doc (an `explain` section for design and style rules, a go doc target,
+package and symbol, for contract rules) and its test data. A test checks
+that every go doc target exists in the known-symbol index. jimu has no
+`--fix`: findings are design decisions, not edits a tool makes safely.
 
-- Severity is fixed per rule and is the only dimension: `error` fails lint,
-  `warning` informs. A rule ships once its false positives are fixed; a
-  service adopting a new or tightened rule (at least a minor version)
-  records its existing findings as exemptions with a reason and `until`.
-- IDs are a public contract and are never removed. A renamed rule keeps its
-  old ID as an alias: `--rules`, `explain` and `jimu.lint.json` accept it
-  and print a notice naming the current ID.
+- Rules are written against `go-jimu/components` v1 package paths. A service
+  on an older major gets one `health/components-v1` error at `go.mod`, and
+  the rules keyed on component package paths stay inactive, since they would
+  misread the older layout.
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
   roles, SSA and transaction regions are computed once per package and
@@ -228,7 +226,7 @@ whether it has a safe fix, its doc and its test data.
   type-checks only those the cache misses, so an unchanged run reads no
   source and editing one package re-analyses it and its dependents.
   Packages that fail to load are never cached; entries unused for five days
-  are deleted. `lint --fix` bypasses the cache, which holds no fixes.
+  are deleted.
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
@@ -268,8 +266,9 @@ too easily and a reviewer sees too rarely.
 - `contract/*` rules cannot be exempted: a PR merged on an exemption leaves an
   entry that matches nothing and blocks every later PR. Breaking a contract
   means a new package version (`v2`).
-- CI and CODEOWNERS (covering this file, the Makefile and workflows) are the
-  boundary; `.claude/settings.json` and editor hooks only prevent accidents.
+- CI and CODEOWNERS (written by `new --owner`, covering this file, the
+  Makefile, workflows and migrations) are the boundary; editor hooks only
+  prevent accidents.
 
 ## Dependency health
 
@@ -303,58 +302,6 @@ flowchart LR
   verify` is done, `explain` before a judgment call) is the
   `jimu explain workflow` topic, and `new` names it in its next steps.
 
-## Guiding wording
-
-Diagnostics, `explain` documents and command output are read by agents,
-which act on the words they see. A violation is a symptom: it shows an
-abstraction that does not fit the design. Every message leads from the
-symptom to the design problem and from there to a design change, so the
-agent fixes the model rather than moving code until the rule goes quiet.
-Each step is stated as the target; a prohibition names the unwanted
-behaviour and makes it more available.
-
-- A diagnostic reads: rule ID, position, then
-  1. **found**: what the code does, as a plain fact;
-  2. **design**: the abstraction this reveals as missing or misplaced, and
-     the DDD principle behind the rule;
-  3. **change**: the design adjustment that resolves it;
-  4. `go tool jimu explain <rule>`.
-
-  For example: `arch/domain-denylist [error]:
-  internal/business/order/domain/order.go:5:8: internal/business/order/domain
-  imports net/http (net/http). The domain model describes how a capability
-  is reached instead of what the business needs, so a port is missing:
-  domain expresses business capabilities and rules in its own language.
-  Name the capability as a Domain-owned Port in business terms (such as
-  PaymentStatus), implement it with a Port adapter or repository in
-  infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`
-- `explain` teaches design through a handful of principle documents, one
-  per DDD principle (layers and dependency direction, aggregates,
-  transactions and consistency, events and async reliability, contracts and
-  context boundaries, persistence and schema, runtime), plus `workflow`.
-  Judgment topics are sections of the principle they belong to, and their
-  names (`aggregate-boundaries`, `ports`, ...) print that section.
-  Each rule is a short section of one document: the misfit signal, the
-  design question it raises, and the go-jimu shape that answers it.
-  `explain <rule>` prints the rule's metadata, the document's opening and
-  the section; `explain` alone lists the documents, topics and rule groups.
-- The documents hold only what an agent cannot already know: go-jimu's
-  conventions and the reasons behind them. Structure that `new` and `add`
-  generate is taught by the generated code itself; a rule guarding it says
-  which part drifted from the generated shape. The words go to the decisions
-  the generators cannot make. General DDD, Go and SQL knowledge
-  stays out, and an example appears where the go-jimu shape is not obvious.
-  The whole corpus stays under 6,000 words.
-- A prohibition appears only as a hard guardrail with no positive form, and
-  then follows the target it protects.
-- Engineering rules are the exception to the design chain: rules with no
-  domain abstraction behind them (tooling, security, hygiene,
-  serialization) are marked `Engineering` in the registry. Their
-  diagnostics read found → target → change, and their sections state the
-  target and its reason.
-- Tests check every registered rule's message and document against this
-  shape.
-
 ## Dependencies
 
 jimu lands in every service's module graph, so its dependencies are limited
@@ -384,4 +331,5 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 `add` for event handlers, message handlers, tasks, use cases or capabilities;
 `jimu update`; releases, patch application and deployment manifests; IDL
 repository scaffolding; semantic rules (invariant ownership, ubiquitous
-language, authorization placement).
+language, authorization placement); how code uses goroutines; general Go
+checks golangci-lint offers (the skeleton's `.golangci.yml` carries them).

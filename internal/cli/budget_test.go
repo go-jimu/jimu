@@ -25,7 +25,7 @@ import (
 
 const (
 	jimuModule = "github.com/go-jimu/jimu"
-	// dependencyBudget is how many modules jimu may add to the template's go.mod; raising it needs a decision recorded in go-jimu/jimu#1.
+	// dependencyBudget is how many modules jimu may add to the template's go.mod; raising it needs a decision recorded in docs/architecture.md.
 	dependencyBudget = 3
 	// newestGo is the newest Go a service may need, the lowest services support.
 	newestGo = "go1.26"
@@ -60,7 +60,7 @@ func checkBudget(with, without []byte, budget int) error {
 		return err
 	}
 	if len(added) > budget {
-		return fmt.Errorf("jimu adds %d modules to the service's go.mod (%s); the budget is %d: drop the new dependency, or record the decision to raise the budget in go-jimu/jimu#1 and raise dependencyBudget", len(added), strings.Join(added, ", "), budget)
+		return fmt.Errorf("jimu adds %d modules to the service's go.mod (%s); the budget is %d: drop the new dependency, or record the decision to raise the budget in docs/architecture.md and raise dependencyBudget", len(added), strings.Join(added, ", "), budget)
 	}
 	f, err := modfile.ParseLax("with/go.mod", with, nil)
 	if err != nil {

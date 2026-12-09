@@ -26,10 +26,10 @@ go get -tool github.com/go-jimu/jimu@latest
 
 ## Documentation
 
+- [Principles](docs/principles.md): what jimu asks of a service and why.
 - [Architecture](docs/architecture.md): commands, skeleton, contracts, lint
   engine, exemptions, dependency health.
 - [Rules](docs/rules.md): every lint rule, its mechanism and its status.
-- Decisions and their reasons: go-jimu/jimu#1. Candidate rules: go-jimu/jimu#2.
 
 ## Development
 
