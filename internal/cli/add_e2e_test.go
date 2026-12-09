@@ -90,7 +90,7 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	} {
 		cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GITHUB_BASE_REF=main", "SCHEMA_BASE=origin/main")
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GITHUB_BASE_REF=main")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", command, err, output)
