@@ -29,16 +29,16 @@ func (h *PaymentPoll) Handle(ctx context.Context, p *ordertaskv1.PollPayment) er
 }
 
 func (a *Application) PollPayment(ctx context.Context, orderID string) error {
+	order, err := a.orders.Get(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	status, err := a.payments.Status(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	order.ObservePayment(status, a.clock.Now())
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		order, err := a.orders.Get(ctx, orderID)
-		if err != nil {
-			return err
-		}
-		status, err := a.payments.Status(ctx, orderID)
-		if err != nil {
-			return err
-		}
-		order.ObservePayment(status, a.clock.Now())
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}

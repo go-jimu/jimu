@@ -1,0 +1,40 @@
+package infrastructure
+
+import (
+	"errors"
+
+	"github.com/go-jimu/components/event"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"github.com/samber/oops"
+)
+
+// errCorrupt[[.Aggregate]] means a stored row does not restore a valid
+// [[.Aggregate]]: a server fault that reaches the client as an internal error.
+var errCorrupt[[.Aggregate]] = errors.New("stored [[.Words]] is invalid")
+
+func [[.Var]]ToDO([[.Var]] *domain.[[.Aggregate]]) *[[.Var]]DO {
+	return &[[.Var]]DO{ID: [[.Var]].ID, Name: [[.Var]].Name, Version: [[.Var]].Version}
+}
+
+// [[.Var]]FromDO restores the [[.Aggregate]] of a row, reporting an invalid row as errCorrupt[[.Aggregate]] rather than domain.ErrInvalid[[.Aggregate]].
+func [[.Var]]FromDO(data *[[.Var]]DO) (*domain.[[.Aggregate]], error) {
+	errs := oops.With("[[.Snake]]_id", data.ID, "version", data.Version)
+	if data.Version < 1 {
+		return nil, errs.Wrap(errCorrupt[[.Aggregate]])
+	}
+	[[.Var]] := &domain.[[.Aggregate]]{
+		ID:      data.ID,
+		Name:    data.Name,
+		Version: data.Version,
+		Events:  event.NewCollection(),
+	}
+	if err := [[.Var]].Validate(); err != nil {
+		return nil, errs.With("validation_error", err.Error()).Wrap(errCorrupt[[.Aggregate]])
+	}
+	return [[.Var]], nil
+}
+
+func [[.Var]]ReadModelFromDO(data *[[.Var]]DO) query.[[.Aggregate]] {
+	return query.[[.Aggregate]]{ID: data.ID, Name: data.Name}
+}

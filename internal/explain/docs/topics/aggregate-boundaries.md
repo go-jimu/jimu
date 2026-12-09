@@ -23,11 +23,11 @@ place.
 
 ```go
 func (a *Application) Place(ctx context.Context, cmd PlaceCommand) error {
+	order, err := domain.NewOrder(cmd.CustomerID, cmd.Lines)
+	if err != nil {
+		return err
+	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		order, err := domain.NewOrder(cmd.CustomerID, cmd.Lines)
-		if err != nil {
-			return err
-		}
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}
@@ -35,6 +35,10 @@ func (a *Application) Place(ctx context.Context, cmd PlaceCommand) error {
 	})
 }
 ```
+
+The use case builds or loads the aggregate and runs the command first; the
+`Within` callback holds only `Save` followed by `DispatchAll`, so the
+transaction stays as short as the write itself.
 
 The `OrderPlaced` event then reserves stock in the inventory aggregate
 through an outbox handler, which retries until it succeeds.

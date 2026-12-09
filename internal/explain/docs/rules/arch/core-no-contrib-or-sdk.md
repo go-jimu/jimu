@@ -27,11 +27,11 @@ type Application struct {
 }
 
 func (a *Application) Place(ctx context.Context, cmd PlaceCommand) error {
+	order, err := domain.NewOrder(cmd.Amount)
+	if err != nil {
+		return err
+	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		order, err := domain.NewOrder(cmd.Amount)
-		if err != nil {
-			return err
-		}
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}

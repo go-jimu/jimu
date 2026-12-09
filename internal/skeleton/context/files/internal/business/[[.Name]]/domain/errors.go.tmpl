@@ -1,0 +1,12 @@
+package domain
+
+import "errors"
+
+var (
+	// Err[[.Aggregate]]NotFound means the requested [[.Aggregate]] does not exist.
+	Err[[.Aggregate]]NotFound = errors.New("[[.Words]] not found")
+	// ErrConcurrentModification means a stale [[.Aggregate]] version was saved.
+	ErrConcurrentModification = errors.New("[[.Words]] was modified concurrently")
+	// ErrInvalid[[.Aggregate]] means [[.Aggregate]] data breaks an invariant.
+	ErrInvalid[[.Aggregate]] = errors.New("invalid [[.Words]]")
+)

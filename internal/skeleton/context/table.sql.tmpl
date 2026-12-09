@@ -1,0 +1,14 @@
+
+-- Owner: [[.Name]]
+-- The [[.Aggregate]] Aggregate.
+CREATE TABLE `[[.Name]]` (
+  `id` varchar(36) NOT NULL COMMENT '[[.Aggregate]] UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT '[[.Aggregate]] name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='[[.Aggregate]] Aggregate persistence';

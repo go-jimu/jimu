@@ -5,6 +5,8 @@ import (
 	"io"
 	"runtime/debug"
 
+	"github.com/go-jimu/jimu/internal/add"
+	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
@@ -16,14 +18,13 @@ const (
 	ExitUsage   = 2
 )
 
-const statusURL = "https://github.com/go-jimu/jimu/blob/master/docs/rules.md"
-
 // Env is everything a command reads besides its arguments.
 type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Go     create.Go
 	Jimu   create.Jimu
+	Tools  add.Tools
 }
 
 type command struct {
@@ -34,14 +35,20 @@ type command struct {
 
 var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: runNew},
-	{name: "add", summary: "Add a bounded context to the service.", run: notImplemented("add")},
+	{name: "add", summary: "Add a bounded context to the service.", run: runAdd},
 	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: runLint},
 	{name: "explain", summary: "Explain a rule, a rule group or a design topic.", run: runExplain},
 }
 
 // Run executes the subcommand named by args[0] in the process environment and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	return Env{Stdout: stdout, Stderr: stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Version: buildVersion()}}.Run(args)
+	return Env{
+		Stdout: stdout,
+		Stderr: stderr,
+		Go:     toolchain.Go{},
+		Jimu:   create.Jimu{Version: buildVersion()},
+		Tools:  add.Tools{Git: toolchain.Git{}, Buf: toolchain.Buf{}, Go: toolchain.Go{}, Contract: contract.Load},
+	}.Run(args)
 }
 
 // Run executes the subcommand named by args[0] in env and returns the exit code.
@@ -77,12 +84,5 @@ func writeUsage(w io.Writer) {
 	fmt.Fprint(w, "Usage: jimu <command> [flags]\n\nCommands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-8s %s\n", c.name, c.summary)
-	}
-}
-
-func notImplemented(name string) func(Env, []string) int {
-	return func(env Env, _ []string) int {
-		fmt.Fprintf(env.Stderr, "jimu %s is not implemented yet; see %s\n", name, statusURL)
-		return ExitUsage
 	}
 }

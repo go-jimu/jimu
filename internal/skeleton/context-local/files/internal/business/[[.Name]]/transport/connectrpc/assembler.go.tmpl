@@ -1,0 +1,15 @@
+package connectrpc
+
+import (
+	[[.MessageImport]]
+	"[[.Module]]/internal/business/[[.Name]]/application"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+)
+
+func [[.Var]]ToProto([[.Var]] *application.[[.Aggregate]]) *[[.Message.Alias]].[[.Aggregate]] {
+	return &[[.Message.Alias]].[[.Aggregate]]{Id: [[.Var]].ID, Name: [[.Var]].Name}
+}
+
+func readModelToProto([[.Var]] query.[[.Aggregate]]) *[[.Message.Alias]].[[.Aggregate]] {
+	return &[[.Message.Alias]].[[.Aggregate]]{Id: [[.Var]].ID, Name: [[.Var]].Name}
+}

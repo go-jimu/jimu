@@ -1,0 +1,9 @@
+package query
+
+import "context"
+
+// Repository serves the [[.Name]] context's read models.
+type Repository interface {
+	// Get returns the [[.Aggregate]] with the ID, or domain.Err[[.Aggregate]]NotFound.
+	Get(context.Context, string) ([[.Aggregate]], error)
+}
