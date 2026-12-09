@@ -302,9 +302,18 @@ behaviour and makes it more available.
   domain expresses business capabilities only. Name the capability as a
   domain port (PaymentStatus), implement it in an infrastructure ACL, and
   inject it. See go tool jimu explain arch/domain-denylist.`
-- An `explain` document follows the same chain: the target design and its
-  DDD reason; how to recognise the abstraction that does not fit; how to
-  redesign it, step by step; then a compliant example to copy.
+- An `explain` rule document teaches design, in four parts:
+  1. an opening paragraph: the target design and the DDD principle behind
+     it;
+  2. `## Recognising the misfit`: what a violation says about the model,
+     which abstraction is missing or sits in the wrong place;
+  3. `## Designing it`: the questions that lead to the right abstraction
+     (what the business needs, which boundary owns it, how to name it) and
+     the design each answer leads to;
+  4. `## Example`: the resulting design in code.
+
+  The document ends on the design; the code follows from it, so it carries
+  no migration recipe.
 - A prohibition appears only as a hard guardrail with no positive form, and
   then follows the target it protects.
 - Tests check every registered rule's message and document against this
