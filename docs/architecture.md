@@ -310,18 +310,17 @@ behaviour and makes it more available.
   domain expresses business capabilities only. Name the capability as a
   domain port (PaymentStatus), implement it in an infrastructure ACL, and
   inject it. See go tool jimu explain arch/domain-denylist.`
-- An `explain` rule document teaches design, in four parts:
-  1. an opening paragraph: the target design and the DDD principle behind
-     it;
-  2. `## Recognising the misfit`: what a violation says about the model,
-     which abstraction is missing or sits in the wrong place;
-  3. `## Designing it`: the questions that lead to the right abstraction
-     (what the business needs, which boundary owns it, how to name it) and
-     the design each answer leads to;
-  4. `## Example`: the resulting design in code.
-
-  The document ends on the design; the code follows from it, so it carries
-  no migration recipe.
+- `explain` teaches design through a handful of principle documents, one
+  per DDD principle (layers and dependency direction, aggregates,
+  transactions and consistency, events and async reliability, contracts and
+  context boundaries, persistence and schema, runtime), plus `workflow`.
+  Judgment topics are sections of the principle they belong to. Each rule
+  is a short section of one document: the misfit signal, the design
+  question it raises, and the go-jimu shape that answers it.
+- The documents hold only what an agent cannot already know: go-jimu's
+  conventions and the reasons behind them. General DDD, Go and SQL knowledge
+  stays out, and an example appears where the go-jimu shape is not obvious.
+  The whole corpus stays under 6,000 words.
 - A prohibition appears only as a hard guardrail with no positive form, and
   then follows the target it protects.
 - Tests check every registered rule's message and document against this
