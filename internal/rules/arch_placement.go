@@ -163,7 +163,7 @@ func ownsRPC(s Source, c *project.Contract) bool {
 
 var contractVisibility = Rule{
 	ID:        "arch/contract-visibility",
-	Checks:    "private/public contracts live in the owning context's transport and module and in other contexts' ACL; integration in the owner's `publication` and others' messagehandler; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport and infrastructure; `cmd` uses any contract",
+	Checks:    "private/public contracts live in the owning context's transport and module and in other contexts' ACL; integration in the owner's `publication` and others' messagehandler; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport, infrastructure and the context module that binds them; `cmd` uses any contract",
 	Severity:  SeverityError,
 	Stage:     StageExperimental,
 	Mechanism: MechImport,
@@ -219,12 +219,13 @@ var contractVisibility = Rule{
 		},
 		{
 			from: func(s Source) bool {
-				return inContext(s) && s.Role.Layer != project.LayerTransport && s.Role.Layer != project.LayerInfrastructure && s.Role.Layer != project.LayerDomain
+				return inContext(s) && s.Role.Layer != project.LayerTransport && s.Role.Layer != project.LayerInfrastructure &&
+					s.Role.Layer != project.LayerDomain && s.Role.Layer != project.LayerRoot
 			},
 			to:    func(_ Source, t Target) bool { return t.Contract != nil && !t.Contract.Conventional() },
 			found: contractFound,
 			Guidance: Guidance{
-				Target: "Contracts named outside <ctx>.<private|public|integration|task>.v<N> are used in transport and infrastructure",
+				Target: "Contracts named outside <ctx>.<private|public|integration|task>.v<N> are used in transport and infrastructure and bound in the context module",
 				Change: "map the external contract to application types in transport or infrastructure",
 			},
 		},

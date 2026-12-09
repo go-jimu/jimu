@@ -149,7 +149,7 @@ func funcBody(pass *analysis.Pass, files []*ast.File, expr ast.Expr) *ast.BlockS
 	return nil
 }
 
-var secretField = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential)`)
+var secretFieldName = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential)`)
 
 var fingerprintNoSecret = Rule{
 	ID:        "idempotency/fingerprint-no-secret",
@@ -198,7 +198,7 @@ func secretFields(t types.Type, depth int) []string {
 	var out []string
 	for i := range st.NumFields() {
 		field := st.Field(i)
-		if secretField.MatchString(field.Name()) {
+		if secretFieldName.MatchString(field.Name()) {
 			out = append(out, field.Name())
 		}
 		out = append(out, secretFields(field.Type(), depth+1)...)

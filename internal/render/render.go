@@ -60,6 +60,16 @@ func Render(fsys fs.FS, layers []string, data any) ([]File, error) {
 	return files, nil
 }
 
+// Text renders the single template name from fsys with data, for text a command adds to an existing file.
+func Text(fsys fs.FS, name string, data any) ([]byte, error) {
+	r := &renderer{fsys: fsys, data: data, slots: map[string][]string{}, used: map[string]bool{}}
+	text, err := r.execute(name)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(text), nil
+}
+
 func (r *renderer) loadSlots() error {
 	for _, layer := range r.layers {
 		dir := path.Join(layer, "slots")

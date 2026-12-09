@@ -1,0 +1,28 @@
+// Package [[.Name]] assembles the [[.Name]] bounded context.
+package [[.Name]]
+
+import (
+	[[.ConnectImport]]
+	"[[.Module]]/internal/business/[[.Name]]/application"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"[[.Module]]/internal/business/[[.Name]]/infrastructure"
+	[[.Name]]connectrpc "[[.Module]]/internal/business/[[.Name]]/transport/connectrpc"
+	sharedconnectrpc "[[.Module]]/internal/pkg/connectrpc"
+	"go.uber.org/fx"
+)
+
+// Module provides the [[.Name]] context and binds its handler to the
+// ConnectRPC server.
+var Module = fx.Module(
+	"business.[[.Name]]",
+	fx.Provide(
+		infrastructure.New[[.Aggregate]]Repository,
+		infrastructure.New[[.Aggregate]]QueryRepository,
+		application.NewApplication,
+		query.New[[.Plural]],
+		[[.Name]]connectrpc.NewHandler,
+	),
+	fx.Invoke(func(handler [[.Contract.ConnectAlias]].[[.Contract.Service]]Handler, server sharedconnectrpc.Server) {
+		[[.Contract.ConnectAlias]].Register[[.Contract.Service]]Handler(server.Registry(), handler)
+	}),
+)

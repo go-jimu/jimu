@@ -27,5 +27,15 @@
 // merge-base rebuild schema.sql, and information_schema shows only the
 // allowed physical properties.
 //
-// Templates see the data of package create: .Module, .Name and .Jimu.
+// Base and the capability layers see the data of package create: .Module,
+// .Name and .Jimu.
+//
+// The context layers are what add renders, apart from base, with the data of
+// package add; they only create files, with paths under [[.Name]], and fill
+// no slots: Context (domain, application, query, infrastructure, the
+// transport's error mapping and <name>.go), then ContextLocal (the private
+// proto and a handler serving it) or ContextExternal (a handler with every
+// method of an external contract), and Buf (buf.yaml and buf.gen.yaml, each
+// only when the service has none). Table is the CREATE TABLE add appends to
+// schema.sql; add edits main.go itself.
 package skeleton

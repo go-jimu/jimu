@@ -14,4 +14,14 @@
 // embedded descriptor or the connect service name, wherever it lives: local
 // gen/ or an IDL module. Third-party descriptors (google.*, grpc.*,
 // opentelemetry.*) are not contracts.
+//
+// Artifacts holds the facts read from non-Go files at the module root:
+// migrations/<db>/schema.sql and patches/*.sql (lexical, see ParseSchema and
+// ParsePatch: clauses they do not model are skipped, so generated columns,
+// partitions, prefix or descending indexes and escaped quotes read cleanly),
+// configs/<entry>/defaults.yml (go.yaml.in/yaml/v3), local .proto files
+// (ParseProto), gen/ file headers, go.mod, buf.yaml, the Makefile's
+// BUF_VERSION and README.md headings. The schema, MySQL and local contracts
+// capabilities come from them. Rules read these facts and never re-read the
+// files.
 package project

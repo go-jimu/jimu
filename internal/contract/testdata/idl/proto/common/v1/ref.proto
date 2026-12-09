@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package common.v1;
+
+option go_package = "example.com/idl/gen/common/v1;v1";
+
+// Ref names a resource by ID.
+message Ref {
+  // id is the resource ID.
+  string id = 1;
+}

@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+// Package comment with message Fake { string nope = 1; }
+package order.public.v1;
+
+option go_package = "example.com/artifacts/gen/order/public/v1;orderpublicv1";
+
+import "google/protobuf/timestamp.proto";
+
+message Order {
+  string id = 1;
+  /* string ghost = 9; */
+  map<string, int64> quantities = 2;
+  message Line {
+    string sku = 1 [json_name = "sku"];
+  }
+  oneof payer {
+    string account_id = 3;
+  }
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+  }
+  repeated Line lines = 4;
+  reserved 5, 6;
+  string note = 7; // a trailing comment with "quotes"
+}

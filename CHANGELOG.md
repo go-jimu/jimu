@@ -64,6 +64,62 @@
   texts in `docs/rules.md` state the target layout. `arch/core-no-contrib-or-sdk`
   also keeps `net/http` out of application, as the template's architecture
   test did.
+- Changed: `arch/contract-visibility` accepts an unconventionally named
+  external contract in the context module `<ctx>.go` too, which registers
+  the handler serving it, as `add --contract` writes.
+- Added: `go tool jimu add <name>` adds a bounded context: a domain
+  Aggregate with a factory, `Validate()`, one Domain Event and a
+  Repository; the `Create<Aggregate>` use case saving and dispatching in
+  one transaction; a query read side; MySQL infrastructure on
+  `DB.Session(ctx)`; a ConnectRPC handler bound through `fx.Invoke` in
+  `<name>.go`; one example test per layer. By default it writes
+  `proto/<name>/private/v1/<name>_api.proto` (and `buf.yaml`,
+  `buf.gen.yaml` when absent) and runs `buf generate --path proto/<name>`;
+  `--contract <import path>` binds a generated contract from a required
+  IDL module instead, with a handler method per contract method (unary and
+  streaming, messages from other packages) returning `CodeUnimplemented`;
+  a message package leads to its connect subpackage, `--service` picks
+  among several services, and a contract generated for another connect
+  major version exits 2. It appends the table to `schema.sql`, inserts
+  `<name>.Module` before `pkg.Lifecycle` in the entry's `main.go`, and
+  requires the modules the context imports with `go get`. `--cmd` and
+  `--db` pick the entry and database when there are several. It exits 2
+  without writing when `main.go`, `schema.sql`, `go.mod` or `go.sum` have
+  uncommitted changes, or when `buf` is missing or older than the
+  Makefile's `BUF_VERSION` (with the install command). It builds only the
+  entry and the new context; on failure it removes what it created and
+  restores every modified file byte for byte. `--dry-run` lists every
+  change and command; `--json` structures the output. `make e2e` runs
+  `new`, `add order`, `add --contract` against a test IDL module, and the
+  service's `make verify` and `make integration`.
+- Added: the lint project model reads artifact facts: `schema.sql` and
+  patches (lexical; generated columns, partitions, prefix or descending
+  indexes and escaped quotes read cleanly, unknown clauses are skipped),
+  `-- Owner:` and `-- Role:` annotations, `configs/<entry>/defaults.yml`
+  (with `${VAR:default}` defaults), local `.proto` files, `gen/` headers,
+  `go.mod`, `buf.yaml`, `BUF_VERSION` and `README.md` headings. The
+  `schema`, `MySQL` and `local contracts` capabilities come from them.
+- Added (experimental, warns): `schema/layout-and-owner`,
+  `schema/table-owner-exclusive`, `schema/naming-and-comments`,
+  `schema/prohibited-types-and-ddl`, `schema/columns-by-table-role`,
+  `schema/do-ddl-and-capability-sync`, `config/capability-and-topics-sync`,
+  `config/timeout-budgets`, `proto/layout-and-no-internal`,
+  `proto/public-no-secret-fields` and `hygiene/readme-pointers`, as global
+  rules that join artifact facts with facts from Go code (full runs only).
+  Constant-SQL table names in `schema/table-owner-exclusive` stay warnings
+  when the rule becomes stable.
+- Added (experimental, warns): `contract/breaking` runs `buf breaking`
+  against the merge-base of `--base` for local public, integration and task
+  contracts, with `subdir=` for a module below the git root. A missing or
+  older buf than the Makefile's `BUF_VERSION` exits 2 with the install
+  command; without a merge-base it warns on stderr and skips.
+- Changed: `docs/rules.md` Checks of `schema/prohibited-types-and-ddl`,
+  `proto/layout-and-no-internal`, `contract/breaking` and
+  `proto/public-no-secret-fields` state the target; `config/timeout-budgets`
+  is active with `outbox`, `idempotency` or `messaging`.
+- Fixed: the test variant of a `main` package with tests (go/packages leaves
+  its `ForTest` empty) replaces the plain package, so `cmd/*` is analysed
+  once and its diagnostics are not doubled.
 - Added: the transaction-region analysis. Built once per package with SSA
   and shared by every rule that needs it, it finds the callbacks of
   `Transactor.Within`, `Manager.Within`/`WithinOrJoin`,

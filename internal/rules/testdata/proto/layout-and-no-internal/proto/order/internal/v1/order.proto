@@ -1,0 +1,3 @@
+syntax = "proto3";
+
+package order.internal.v1; // want "proto/order/internal/v1/order.proto sits outside proto/<ctx>/<audience>/v<N>.*proto/order/private/v1"

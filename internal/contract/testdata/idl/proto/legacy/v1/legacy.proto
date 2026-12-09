@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package legacy.v1;
+
+option go_package = "example.com/idl/gen/legacy/v1;legacyv1";
+
+// LegacyService is generated with connect v1.
+service LegacyService {
+  // Ping answers.
+  rpc Ping(PingRequest) returns (PingResponse) {}
+}
+
+// PingRequest is empty.
+message PingRequest {}
+
+// PingResponse is empty.
+message PingResponse {}

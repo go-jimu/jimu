@@ -44,17 +44,20 @@ func newPlan(m *project.Model, active []rules.Rule) *plan {
 			pl.rules[a] = r
 			pl.roots = append(pl.roots, a)
 		case r.Global != nil:
+			pl.globals = append(pl.globals, r)
+			if r.Global.Facts == nil {
+				continue
+			}
 			a := r.Global.Facts(m)
 			pl.facts[a] = r
 			pl.byGlobal[r.ID] = a
 			pl.roots = append(pl.roots, a)
-			pl.globals = append(pl.globals, r)
 		}
 	}
 	return pl
 }
 
-func analyze(ctx context.Context, p *project.Project, active []rules.Rule) ([]Diagnostic, error) {
+func analyze(ctx context.Context, p *project.Project, active []rules.Rule, base string) ([]Diagnostic, []string, error) {
 	pl := newPlan(p.Model, active)
 	units := make([]*unit, len(p.Packages))
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
@@ -77,11 +80,15 @@ func analyze(ctx context.Context, p *project.Project, active []rules.Rule) ([]Di
 	var diags []Diagnostic
 	for _, u := range units {
 		if u.err != nil {
-			return nil, u.err
+			return nil, nil, u.err
 		}
 		diags = append(diags, u.diags...)
 	}
-	return append(diags, pl.runGlobals(units)...), nil
+	globals, warnings, err := pl.runGlobals(ctx, units, base)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(diags, globals...), warnings, nil
 }
 
 func (pl *plan) run(u *unit) error {
@@ -186,29 +193,59 @@ func (pl *plan) relative(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-func (pl *plan) runGlobals(units []*unit) []Diagnostic {
-	var diags []Diagnostic
+func (pl *plan) runGlobals(ctx context.Context, units []*unit, base string) ([]Diagnostic, []string, error) {
+	var (
+		diags    []Diagnostic
+		warnings []string
+	)
 	for _, r := range pl.globals {
-		a := pl.byGlobal[r.ID]
-		var facts []any
-		for _, u := range units {
-			if res, ok := u.results[a]; ok {
-				facts = append(facts, res)
-			}
+		var findings []rules.Finding
+		if r.Global.Run != nil {
+			findings = r.Global.Run(pl.model, pl.factsOf(r, units))
 		}
-		for _, f := range r.Global.Run(pl.model, facts) {
-			diags = append(diags, Diagnostic{
-				Rule:     r.ID,
-				Severity: r.Effective(),
-				File:     pl.relative(f.Position.Filename),
-				Line:     f.Position.Line,
-				Column:   f.Position.Column,
-				Message:  f.Message,
-				Table:    f.Table,
-			})
+		if r.Global.Command != nil {
+			found, warned, err := r.Global.Command(ctx, rules.Env{Model: pl.model, Base: base})
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w", r.ID, err)
+			}
+			findings = append(findings, found...)
+			warnings = append(warnings, warned...)
+		}
+		for _, f := range findings {
+			diags = append(diags, pl.globalDiagnostic(r, f))
 		}
 	}
-	return diags
+	return diags, warnings, nil
+}
+
+func (pl *plan) factsOf(r rules.Rule, units []*unit) []any {
+	a, ok := pl.byGlobal[r.ID]
+	if !ok {
+		return nil
+	}
+	var facts []any
+	for _, u := range units {
+		if res, ok := u.results[a]; ok {
+			facts = append(facts, res)
+		}
+	}
+	return facts
+}
+
+func (pl *plan) globalDiagnostic(r rules.Rule, f rules.Finding) Diagnostic {
+	severity := r.Effective()
+	if f.Severity == rules.SeverityWarning {
+		severity = rules.SeverityWarning
+	}
+	return Diagnostic{
+		Rule:     r.ID,
+		Severity: severity,
+		File:     pl.relative(f.Position.Filename),
+		Line:     f.Position.Line,
+		Column:   f.Position.Column,
+		Message:  f.Message,
+		Table:    f.Table,
+	}
 }
 
 func enclosingSymbol(files []*ast.File, pos token.Pos) string {

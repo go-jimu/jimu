@@ -42,7 +42,13 @@ const (
 	CapRetry       Capability = "retry"
 	CapFSM         Capability = "fsm"
 	CapXorm        Capability = "xorm"
-	CapSchema      Capability = "schema"
+)
+
+// Capabilities detected from artifacts rather than imports.
+const (
+	CapSchema         Capability = "schema"
+	CapMySQL          Capability = "MySQL"
+	CapLocalContracts Capability = "local contracts"
 )
 
 // Symbol is a qualified package-level identifier of components or contrib that rules refer to.
@@ -171,6 +177,33 @@ var symbolIndex = map[string]Symbol{
 	"fx.Module":                             {fx, "Module"},
 	"fx.Provide":                            {fx, "Provide"},
 	"fx.Invoke":                             {fx, "Invoke"},
+	"outboxxorm.Store":                      {contrib + "/event/outbox/xorm", "Store"},
+	"idempotencyxorm.Store":                 {contrib + "/idempotency/xorm", "Store"},
+	"inboxxorm.Store":                       {contrib + "/message/inbox/xorm", "Store"},
+}
+
+// Store is a contrib store whose table the service's schema carries as the store defines it.
+type Store struct {
+	Symbol  string
+	Table   string
+	Columns []string
+}
+
+var stores = []Store{
+	{"outboxxorm.Store", "outbox_records", []string{
+		"id", "handler", "events", "event_count", "progress", "status", "attempts", "lease_owner",
+		"lease_until", "next_attempt_at", "last_error", "trace", "created_at", "updated_at",
+	}},
+	{"idempotencyxorm.Store", "idempotency_records", []string{
+		"scope", "idem_key", "fingerprint", "status", "response", "owner", "attempt", "lease_until",
+		"created_at", "updated_at", "expires_at",
+	}},
+	{"inboxxorm.Store", "inbox_records", []string{"consumer", "message_id", "processed_at"}},
+}
+
+// Stores returns the contrib stores with tables, each under the known symbol of its Store type.
+func Stores() []Store {
+	return append([]Store(nil), stores...)
 }
 
 // Categorize returns the dependency categories of the package at importPath.

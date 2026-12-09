@@ -224,7 +224,7 @@ func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 	}
 	rep := newReporter(pass)
 	for _, fn := range s.SrcFuncs {
-		if returnsError(fn) {
+		if fnReturnsError(fn) {
 			eachCall(fn, func(call ssa.CallInstruction) {
 				if !isLogCall(calleeFunc(call.Common())) {
 					return
@@ -250,7 +250,7 @@ func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 	}
 }
 
-func returnsError(fn *ssa.Function) bool {
+func fnReturnsError(fn *ssa.Function) bool {
 	res := fn.Signature.Results()
 	return res.Len() > 0 && isErrorType(res.At(res.Len()-1).Type())
 }

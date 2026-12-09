@@ -1,0 +1,21 @@
+// Package query is the [[.Name]] context's read side: it serves read
+// models straight from a Repository, without the Aggregate, a transaction,
+// or the write-side Application.
+package query
+
+import "context"
+
+// [[.Plural]] serves [[.Aggregate]] reads.
+type [[.Plural]] struct {
+	repository Repository
+}
+
+// New[[.Plural]] creates the [[.Aggregate]] read side.
+func New[[.Plural]](repository Repository) *[[.Plural]] {
+	return &[[.Plural]]{repository: repository}
+}
+
+// Get returns one [[.Aggregate]] read model, or domain.Err[[.Aggregate]]NotFound.
+func (q *[[.Plural]]) Get(ctx context.Context, id string) ([[.Aggregate]], error) {
+	return q.repository.Get(ctx, id)
+}

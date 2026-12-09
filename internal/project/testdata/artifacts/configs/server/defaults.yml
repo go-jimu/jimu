@@ -1,0 +1,8 @@
+outbox:
+  lease: 1m
+kafka:
+  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:5s}
+  topics:
+    - order.integration.v1.OrderPlaced
+connect:
+  addr: "${CONNECT_ADDR::8080}"

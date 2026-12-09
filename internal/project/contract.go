@@ -182,6 +182,11 @@ func bytesValue(expr ast.Expr) (string, bool) {
 	return string(b), true
 }
 
+// IsThirdParty reports whether a proto package belongs to a third party (google.*, grpc.*, ...) rather than a business contract.
+func IsThirdParty(protoPackage string) bool {
+	return isThirdParty(protoPackage)
+}
+
 func isThirdParty(protoPackage string) bool {
 	first, _, _ := strings.Cut(protoPackage, ".")
 	for _, p := range thirdParty {

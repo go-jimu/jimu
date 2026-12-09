@@ -1,0 +1,34 @@
+// Package connectrpc adapts the [[.Name]] context to the external contract
+// [[.Contract.Service]] of [[.Contract.Connect]].
+//
+// A handler validates the request, delegates once (writes to the
+// Application, reads to query.[[.Plural]]), and translates errors to Connect
+// codes with mapError.
+package connectrpc
+
+import (
+[[- range .Contract.Imports]]
+	[[.Alias]] "[[.Path]]"
+[[- end]]
+	"[[.Module]]/internal/business/[[.Name]]/application"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+)
+
+// Handler serves the [[.Contract.Service]] contract.
+type Handler struct {
+	application *application.Application
+	queries     *query.[[.Plural]]
+}
+
+var _ [[.Contract.ConnectAlias]].[[.Contract.Service]]Handler = (*Handler)(nil)
+
+// NewHandler creates the [[.Contract.Service]] handler.
+func NewHandler(app *application.Application, queries *query.[[.Plural]]) [[.Contract.ConnectAlias]].[[.Contract.Service]]Handler {
+	return &Handler{application: app, queries: queries}
+}
+[[range .Contract.Methods]]
+// [[.Name]] reports CodeUnimplemented until it delegates to a use case of h.application or h.queries.
+func (h *Handler) [[.Name]][[.Signature]] {
+	return [[.Return]]
+}
+[[end]]

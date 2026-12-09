@@ -1,0 +1,34 @@
+package connectrpc
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"github.com/samber/oops"
+)
+
+// An unexpected error reaches the client as Internal without its message, and keeps its cause for the log.
+func TestMapErrorHidesInternalMessageAndPreservesCause(t *testing.T) {
+	cause := oops.With("[[.Snake]]_id", "first").Wrap(errors.New("database credentials rejected"))
+	mapped := mapError(cause)
+
+	if connect.CodeOf(mapped) != connect.CodeInternal {
+		t.Fatalf("Connect code = %s, want %s", connect.CodeOf(mapped), connect.CodeInternal)
+	}
+	if strings.Contains(mapped.Error(), "credentials") {
+		t.Fatalf("public Connect error leaked internal cause: %q", mapped.Error())
+	}
+	if !errors.Is(mapped, cause) {
+		t.Fatalf("mapped error does not preserve diagnostic cause: %v", mapped)
+	}
+}
+
+// A missing [[.Aggregate]] reaches the client as NotFound.
+func TestMapErrorNotFound(t *testing.T) {
+	if code := connect.CodeOf(mapError(domain.Err[[.Aggregate]]NotFound)); code != connect.CodeNotFound {
+		t.Fatalf("Connect code = %s, want %s", code, connect.CodeNotFound)
+	}
+}

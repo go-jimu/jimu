@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -124,6 +125,48 @@ func TestLintExitCodes(t *testing.T) {
 				t.Errorf("stdout %q stderr %q, want %q and %q", stdout, stderr, tt.wantStdout, tt.wantStderr)
 			}
 		})
+	}
+}
+
+func TestLintWithLocalContractsAndNoBufExitsWithTheInstallCommand(t *testing.T) {
+	dir := tempModule(t, "")
+	contract := "syntax = \"proto3\";\n\npackage order.public.v1;\n\nmessage Order {\n  string id = 1;\n}\n"
+	for name, content := range map[string]string{
+		"buf.yaml":                          "version: v2\nmodules:\n- path: proto\n",
+		"proto/order/public/v1/order.proto": contract,
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitCmd := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	gitCmd("init", "-q", "-b", "main")
+	gitCmd("add", ".")
+	gitCmd("commit", "-qm", "base")
+	bin := t.TempDir()
+	for _, tool := range []string{"go", "git"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	code, _, stderr := runIn(t, dir, "lint", "--rules", "contract/breaking", "--base", "main")
+	if code != cli.ExitUsage || !strings.Contains(stderr, "go install github.com/bufbuild/buf/cmd/buf@") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 2 and the buf install command", code, stderr)
 	}
 }
 

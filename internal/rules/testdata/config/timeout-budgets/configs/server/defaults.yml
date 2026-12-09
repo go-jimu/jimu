@@ -1,0 +1,9 @@
+outbox:
+  min-backoff: 1s
+  max-backoff: 5m # allowed
+idempotency:
+  lease: 30s
+  retention: 24h # allowed
+kafka:
+  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:5s} # allowed
+  max-poll-records: 10
