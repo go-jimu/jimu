@@ -36,7 +36,7 @@ var entrypointAndPkgIsolation = Rule{
 			Guidance: Guidance{
 				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
 				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",
-				Change:    "Keep the context-specific part in that context and let its module (<ctx>.go) register it with internal/pkg",
+				Change:    "Keep the context-specific part in that context and let its module register it with internal/pkg",
 			},
 		},
 	}, nil),

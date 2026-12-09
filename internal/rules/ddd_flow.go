@@ -142,7 +142,7 @@ func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
 var handlerSingleDelegation = Rule{
 	ID:        "ddd/handler-single-delegation",
 	Kind:      KindDesign,
-	Checks:    "each transport and eventhandler method calls at most one Application or Query method",
+	Checks:    "each transport method and event handler calls at most one Application or Query method; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -152,7 +152,7 @@ var handlerSingleDelegation = Rule{
 
 func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.Role) {
 	s := ssaOf(pass)
-	if s == nil || !isHandlerPackage(role) {
+	if s == nil || role.Area != project.AreaBusiness || role.Context == "" {
 		return
 	}
 	rep := newReporter(pass)
@@ -160,7 +160,11 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		if fn.Parent() != nil || fn.Signature.Recv() == nil {
 			continue
 		}
+		if role.Layer != project.LayerTransport && !isHandlerType(fn.Signature.Recv().Type(), pass.Pkg) {
+			continue
+		}
 		var calls []ssa.CallInstruction
+		returned := map[ssa.Value]bool{}
 		seen := map[*ssa.Function]bool{}
 		var visit func(*ssa.Function)
 		visit = func(f *ssa.Function) {
@@ -169,8 +173,13 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 			}
 			seen[f] = true
 			eachCall(f, func(call ssa.CallInstruction) {
+				if onReturned(call.Common(), returned) {
+					markReturned(call, returned)
+					return
+				}
 				if isUseCase(m, role, calleeFunc(call.Common())) {
 					calls = append(calls, call)
+					markReturned(call, returned)
 					return
 				}
 				if callee := call.Common().StaticCallee(); callee != nil && callee.Pkg == s.Pkg && callee.Blocks != nil && callee.Signature.Recv() == nil {
@@ -197,7 +206,7 @@ func isUseCase(m *project.Model, from project.Role, f *types.Func) bool {
 		return false
 	}
 	r := m.Role(f.Pkg().Path())
-	if r.Context != from.Context || r.Layer != project.LayerApplication || (r.Sub != "" && r.Sub != "query") {
+	if r.Context != from.Context || r.Layer != project.LayerApplication {
 		return false
 	}
 	recv := recvType(f)
@@ -209,6 +218,41 @@ func isUseCase(m *project.Model, from project.Role, f *types.Func) bool {
 	}
 	_, iface := recv.Underlying().(*types.Interface)
 	return iface
+}
+
+func markReturned(call ssa.CallInstruction, returned map[ssa.Value]bool) {
+	v := call.Value()
+	if v == nil {
+		return
+	}
+	returned[v] = true
+	for _, ref := range *v.Referrers() {
+		if ex, ok := ref.(*ssa.Extract); ok {
+			returned[ex] = true
+		}
+	}
+}
+
+func onReturned(c *ssa.CallCommon, returned map[ssa.Value]bool) bool {
+	recv := c.Value
+	if !c.IsInvoke() {
+		if len(c.Args) == 0 || c.Signature().Recv() == nil && (c.StaticCallee() == nil || c.StaticCallee().Signature.Recv() == nil) {
+			return false
+		}
+		recv = c.Args[0]
+	}
+	for {
+		switch v := recv.(type) {
+		case *ssa.UnOp:
+			recv = v.X
+		case *ssa.ChangeType:
+			recv = v.X
+		case *ssa.MakeInterface:
+			recv = v.X
+		default:
+			return returned[recv]
+		}
+	}
 }
 
 func sortedByPos(calls []ssa.CallInstruction) []ssa.CallInstruction {

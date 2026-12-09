@@ -205,6 +205,10 @@ var symbolIndex = map[string]Symbol{
 	"xorm.Session.CreateTable":              {"xorm.io/xorm", "Session.CreateTable"},
 	"sql.DB":                                {"database/sql", "DB"},
 	"pgxpool.Pool":                          {"github.com/jackc/pgx/v5/pgxpool", "Pool"},
+	"event.Handler":                         {components + "/event", "Handler"},
+	"outbox.Handler":                        {components + "/event/outbox", "Handler"},
+	"message.Handler":                       {components + "/message", "Handler"},
+	"task.Handler":                          {components + "/task", "Handler"},
 	"loader.Load":                           {components + "/config/loader", "Load"},
 	"kafka.NewConsumer":                     {contrib + "/message/kafka", "NewConsumer"},
 }

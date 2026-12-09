@@ -1,5 +1,5 @@
-// Package eventhandler reacts to order events.
-package eventhandler
+// Package reaction reacts to order events.
+package reaction
 
 import (
 	"context"
@@ -25,5 +25,5 @@ type Shipping struct{}
 // NewShipping creates the handler.
 func NewShipping() *Shipping { return &Shipping{} }
 
-// Handle handles the event.
-func (h *Shipping) Handle(ctx context.Context, placed domain.OrderPlaced) error { return nil }
+// Name keys the handler's records.
+func (*Shipping) Name() string { return "order.shipping" }

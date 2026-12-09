@@ -81,13 +81,13 @@ func isErrorValue(obj types.Object) bool {
 var publisherPlacement = Rule{
 	ID:        "message/publisher-placement",
 	Kind:      KindDesign,
-	Checks:    "business code uses `message.Publisher` in infrastructure: `publication` and Port adapters",
+	Checks:    "business code uses `message.Publisher` in infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapMessaging},
 	Scope:     ScopePackage,
-	Analyzer: symbolPolicy("message/publisher-placement", "Integration events leave a context through its publication package.", []symbolRow{
+	Analyzer: symbolPolicy("message/publisher-placement", "Integration events leave a context through infrastructure.", []symbolRow{
 		{
 			match: known("message.Publisher"),
 			where: func(s Source) bool {
@@ -95,8 +95,8 @@ var publisherPlacement = Rule{
 			},
 			Guidance: Guidance{
 				Design:    "Business code publishes integration messages itself, so the translation from Domain Events into the published language is missing",
-				Principle: "a context publishes through its publication adapter, translated from Domain Events",
-				Change:    "Raise a Domain Event and translate it into the integration message with publish.Bind in infrastructure/publication",
+				Principle: "a context publishes through an infrastructure adapter, translated from Domain Events",
+				Change:    "Raise a Domain Event and translate it into the integration message with publish.Bind in infrastructure",
 			},
 		},
 	}),
@@ -105,7 +105,7 @@ var publisherPlacement = Rule{
 var noExecInfoInDomain = Rule{
 	ID:        "task/no-exec-info-in-domain",
 	Kind:      KindDesign,
-	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in `transport/taskhandler` and `internal/pkg`; business decisions take their inputs from the task payload",
+	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg`; business decisions take their inputs from the task payload",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -115,12 +115,12 @@ var noExecInfoInDomain = Rule{
 		{
 			match: known("task.ExecutionInfoFromContext"),
 			where: func(s Source) bool {
-				return inArea(project.AreaBusiness)(s) && !inSub(project.LayerTransport, "taskhandler")(s)
+				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerTransport)(s)
 			},
 			Guidance: Guidance{
 				Design:    "A business decision depends on how the task runs, so an input is missing from the task payload",
 				Principle: "business decisions take business inputs, and execution info is diagnostics",
-				Change:    "Carry the input in the task payload, and read execution info in transport/taskhandler for logs",
+				Change:    "Carry the input in the task payload, and read execution info in the transport handler for logs",
 			},
 		},
 	}),

@@ -44,10 +44,6 @@ func outside(allowed func(Source) bool) func(Source) bool {
 	}
 }
 
-func isModuleFile(s Source) bool {
-	return s.Role.Area == project.AreaBusiness && s.Role.Layer == project.LayerRoot && s.File == s.Role.Context+".go"
-}
-
 func inSub(layer project.Layer, sub string) func(Source) bool {
 	return func(s Source) bool {
 		return s.Role.Area == project.AreaBusiness && s.Role.Layer == layer && s.Role.Sub == sub

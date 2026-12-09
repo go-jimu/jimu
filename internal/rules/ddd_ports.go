@@ -73,7 +73,7 @@ func typeSpecs(files []*ast.File) []*ast.TypeSpec {
 var outcomeUnknownBeforeCancel = Rule{
 	ID:        "ddd/outcome-unknown-before-cancel",
 	Kind:      KindDesign,
-	Checks:    "connectrpc error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
+	Checks:    "transport error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -83,7 +83,7 @@ var outcomeUnknownBeforeCancel = Rule{
 }
 
 func checkOutcomeOrder(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if role.Layer != project.LayerTransport || role.Sub != "connectrpc" || pass.TypesInfo == nil {
+	if role.Layer != project.LayerTransport || pass.TypesInfo == nil {
 		return
 	}
 	for _, fd := range funcDecls(productionFiles(pass)) {
