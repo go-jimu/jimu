@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -40,7 +41,7 @@ func hasValidate(n *types.Named) bool {
 var changeThroughMethods = Rule{
 	ID:        "ddd/change-through-methods",
 	Kind:      KindDesign,
-	Checks:    "outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain",
+	Checks:    "outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -49,7 +50,7 @@ var changeThroughMethods = Rule{
 }
 
 func checkChangeThroughMethods(pass *analysis.Pass, m *project.Model, role project.Role) {
-	if role.Area != project.AreaBusiness || role.Layer == project.LayerDomain || role.Layer == project.LayerInfrastructure || pass.TypesInfo == nil {
+	if role.Area != project.AreaBusiness || isTestSupport(pass.Pkg) || role.Layer == project.LayerDomain || role.Layer == project.LayerInfrastructure || pass.TypesInfo == nil {
 		return
 	}
 	report := func(expr ast.Expr, verb string) {
@@ -105,7 +106,7 @@ func invariantField(info *types.Info, m *project.Model, expr ast.Expr) (types.Ty
 var createThroughFactory = Rule{
 	ID:        "ddd/create-through-factory",
 	Kind:      KindDesign,
-	Checks:    "application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes",
+	Checks:    "application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -114,7 +115,7 @@ var createThroughFactory = Rule{
 }
 
 func checkCreateThroughFactory(pass *analysis.Pass, m *project.Model, role project.Role) {
-	if role.Area != project.AreaBusiness || pass.TypesInfo == nil {
+	if role.Area != project.AreaBusiness || isTestSupport(pass.Pkg) || pass.TypesInfo == nil {
 		return
 	}
 	switch role.Layer {
@@ -196,4 +197,8 @@ func callsValidate(info *types.Info, m *project.Model, node ast.Node) bool {
 		return !found
 	})
 	return found
+}
+
+func isTestSupport(pkg *types.Package) bool {
+	return strings.HasSuffix(pkg.Name(), "test") && !strings.HasSuffix(pkg.Name(), "_test")
 }

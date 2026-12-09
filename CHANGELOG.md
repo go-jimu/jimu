@@ -219,7 +219,8 @@
   `ddd/change-through-methods` and `ddd/create-through-factory` apply to
   every domain type with invariants (a `NewXxx` factory or a `Validate()`
   method), conversions such as `domain.Email(s)` included; infrastructure
-  restores with literals and validates. `ddd/pure-mapping` and
+  restores with literals and validates, and test support packages
+  (`*test`) are exempt. `ddd/pure-mapping` and
   `ddd/convert-copy-mutable-fields` find mappings by signature: inputs,
   receiver included, only of one representation (a domain type, or a DTO
   or data object of the package), the result the other plus an optional

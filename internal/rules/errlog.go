@@ -50,7 +50,7 @@ func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
 }
 
 func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
-	if strings.HasSuffix(fn.Pkg.Pkg.Name(), "test") || fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
+	if isTestSupport(fn.Pkg.Pkg) || fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
 		return
 	}
 	for _, b := range fn.Blocks {
