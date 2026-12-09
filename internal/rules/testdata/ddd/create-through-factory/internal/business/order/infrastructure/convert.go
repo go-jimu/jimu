@@ -11,5 +11,5 @@ func orderFromDO(data *orderDO) (*domain.Order, error) {
 }
 
 func orderFromDOUnchecked(data *orderDO) *domain.Order {
-	return &domain.Order{ID: data.ID} // want `convert.go restores domain.Order without calling Validate\(\)`
+	return &domain.Order{ID: data.ID} // want `orderFromDOUnchecked restores domain.Order without calling Validate\(\)`
 }

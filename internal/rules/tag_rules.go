@@ -111,14 +111,14 @@ func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
 var noValidateTagsOutsideDomain = Rule{
 	ID:        "ddd/no-validate-tags-outside-domain",
 	Kind:      KindDesign,
-	Checks:    "`validate:\"...\"` tags state business invariants on domain types",
+	Checks:    "in `internal/business`, `validate:\"...\"` tags state business invariants on domain types; transport input states wire checks in its contract",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
 	Analyzer: tagPolicy("ddd/no-validate-tags-outside-domain", "Business invariants live on domain types.", []tagRow{
 		{
-			where: func(s Source) bool { return !inDomain(s) && s.Role.Area != project.AreaGen },
+			where: func(s Source) bool { return inArea(project.AreaBusiness)(s) && !inDomain(s) },
 			field: func(s Source, f tagField) []tagFinding {
 				if _, ok := f.Tag.Lookup("validate"); !ok {
 					return nil

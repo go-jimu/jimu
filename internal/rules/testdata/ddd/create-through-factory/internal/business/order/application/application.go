@@ -9,5 +9,5 @@ func Place(id string) (*domain.Order, *domain.Order, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return created, &domain.Order{ID: id}, nil // want `domain.Order is built as a literal outside domain`
+	return created, &domain.Order{ID: id}, nil // want `domain.Order is built outside domain without its factory`
 }

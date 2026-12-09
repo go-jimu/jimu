@@ -17,7 +17,7 @@ var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown":
 var portNoLifecycleMethods = Rule{
 	ID:        "ddd/port-no-lifecycle-methods",
 	Kind:      KindDesign,
-	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`",
+	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`; a handle a port method returns, such as a subscription, may have `Close`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -29,7 +29,9 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 	if (role.Layer != project.LayerDomain && role.Layer != project.LayerApplication) || pass.TypesInfo == nil {
 		return
 	}
-	for _, ts := range typeSpecs(productionFiles(pass)) {
+	specs := typeSpecs(productionFiles(pass))
+	handles := returnedHandles(pass, specs)
+	for _, ts := range specs {
 		obj := pass.TypesInfo.Defs[ts.Name]
 		if obj == nil {
 			continue
@@ -40,7 +42,7 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 		}
 		for i := range iface.NumMethods() {
 			method := iface.Method(i)
-			if !lifecycleMethods[method.Name()] {
+			if !lifecycleMethods[method.Name()] || method.Name() == "Close" && handles[obj] {
 				continue
 			}
 			pos := method.Pos()
@@ -54,6 +56,29 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 			})
 		}
 	}
+}
+
+func returnedHandles(pass *analysis.Pass, specs []*ast.TypeSpec) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	for _, ts := range specs {
+		obj := pass.TypesInfo.Defs[ts.Name]
+		if obj == nil {
+			continue
+		}
+		iface, ok := obj.Type().Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for i := range iface.NumMethods() {
+			results := iface.Method(i).Signature().Results()
+			for j := range results.Len() {
+				if n := namedTypeOf(results.At(j).Type()); n != nil && n.Obj() != obj {
+					out[n.Obj()] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 func typeSpecs(files []*ast.File) []*ast.TypeSpec {

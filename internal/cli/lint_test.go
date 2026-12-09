@@ -101,8 +101,8 @@ func TestLintJSON(t *testing.T) {
 	var res struct {
 		Run         string `json:"run"`
 		Diagnostics []struct {
-			Rule    string `json:"rule"`
-			See     string `json:"see"`
+			Rule string `json:"rule"`
+			See  string `json:"see"`
 		} `json:"diagnostics"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &res); err != nil {
