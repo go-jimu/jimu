@@ -38,7 +38,8 @@ verify: test vet lint
 tools: buf
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-# buf runs in the contract/breaking tests; CI installs it before make test.
+# buf runs in the contract/breaking tests and jimu add; CI sets it up with
+# bufbuild/buf-action at the same version (BUF_VERSION in ci.yml).
 .PHONY: buf
 buf:
 	go install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)

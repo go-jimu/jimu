@@ -17,33 +17,46 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Every job uses the lowest Go that go.mod requires and services may use;
+  # budget fails when a dependency needs a newer one.
+  GO_VERSION: 1.26.x
+  # Bump together with BUF_VERSION in the Makefile.
+  BUF_VERSION: 1.67.0
+
 jobs:
   unittest:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        # 1.26 is the minimum go.mod requires, and the lowest a service may use.
-        go-version: [1.26.x, 1.27.x]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: ${{ matrix.go-version }}
+          go-version: ${{ env.GO_VERSION }}
       # The contract/breaking tests run buf.
-      - name: Install buf
-        run: make buf
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          setup_only: true
       - name: Test
         run: make test
       - name: Vet
         run: make vet
+      - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-key }}
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # golangci-lint-action caches its own analysis.
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.x
+          go-version: ${{ env.GO_VERSION }}
           cache: false
       # Bump the version here and in the Makefile together.
       - name: golangci-lint
@@ -57,15 +70,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: 1.26.x
-      # jimu add runs buf, which make buf installs into GOPATH/bin (on PATH
-      # through setup-go, as in unittest).
-      - name: Install buf
-        run: make buf
+          go-version: ${{ env.GO_VERSION }}
+      # jimu add runs buf.
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          setup_only: true
       - name: End to end
         run: make e2e
+      - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-key }}
   # Counts the modules jimu adds to the template's go.mod and fails over
   # budget or when a dependency needs a newer Go than 1.26.
   budget:
@@ -76,15 +98,23 @@ jobs:
         with:
           repository: go-jimu/template
           path: template
-      - uses: actions/setup-go@v7
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: 1.26.x
+          go-version: ${{ env.GO_VERSION }}
       - name: Dependency budget
         run: make budget
         env:
           JIMU_BUDGET_SERVICE: ${{ github.workspace }}/template
-  # Branch protection requires this job alone, so changing the Go matrix or
-  # adding a job never leaves a pull request waiting on a renamed check.
+      - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-key }}
+  # Branch protection requires this job alone, so adding or renaming a job
+  # never leaves a pull request waiting on a check that no longer runs.
   ci-ok:
     if: ${{ always() }}
     needs: [unittest, lint, e2e, budget]
