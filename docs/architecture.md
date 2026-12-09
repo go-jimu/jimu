@@ -46,7 +46,8 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; only `internal/cli` exists so far.
+Planned layout; `cli`, `create`, `render`, `plan`, `skeleton` and
+`toolchain` exist so far, all under `internal/`.
 
 ```mermaid
 flowchart TD
@@ -100,10 +101,19 @@ chosen never appears, so nothing is pruned.
 | `tasks` | ● | ● | ● | ● | | ● |
 | context (`add`) | ● | ● | | | ● | ● |
 
+A layer is a directory of `internal/skeleton`: `files/` holds the files it
+creates, each a `text/template` named `<path>.tmpl` with `[[ ]]` delimiters;
+`slots/<slot>.tmpl` holds what it adds to a slot the base opens (`go.require`,
+`main.import`, `main.option`, `main.module`, `defaults`, `schema`). Rendering
+fails when a layer fills a slot no file opens or two layers create one path,
+and a golden txtar file per combination pins the output.
+
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
-`make integration` (selected by the `integration` build tag only).
+`make integration` (selected by the `integration` build tag only). `lint`
+joins `verify` with `jimu lint`; until then `verify` is generate, test and
+vet.
 
 ## Contract placement
 

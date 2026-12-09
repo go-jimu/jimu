@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches:
+    - main
+    - master
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+      # buf is needed once the service has local contracts.
+      - name: Install buf
+        if: ${{ hashFiles('buf.yaml') != '' }}
+        run: make tools
+      - name: Verify
+        run: make verify
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+      - name: Integration
+        run: make integration
