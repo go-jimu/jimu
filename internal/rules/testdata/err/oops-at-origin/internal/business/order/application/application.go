@@ -3,6 +3,9 @@ package application
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
 	"io"
 	"strconv"
 
@@ -74,4 +77,35 @@ func unwrapCause(err error) error {
 		return u.Unwrap() // allowed: unwrapping passes an error through
 	}
 	return err
+}
+
+// ErrInvalidID is the sentinel the domain returns.
+var ErrInvalidID = errors.New("invalid id")
+
+func classify(err error) error {
+	return fmt.Errorf("%w: %w", io.ErrUnexpectedEOF, err) // allowed: %w combines errors the operands carry
+}
+
+func joinAll(a, b error) error {
+	return errors.Join(a, b) // allowed: errors.Join combines errors the operands carry
+}
+
+func sentinel() error {
+	return ErrInvalidID // allowed: a package-level sentinel returned as it is
+}
+
+func inline(id string) error {
+	return fmt.Errorf("order %s is invalid", id) // want `inline returns the error fmt.Errorf returns without oops`
+}
+
+func created() error {
+	return errors.New("order missing") // want `created returns the error errors.New returns without oops`
+}
+
+func decode(token string) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(token) // want `decode returns the error base64.Encoding.DecodeString returns without oops`
+}
+
+func cancelled(ctx context.Context) error {
+	return ctx.Err() // want `cancelled returns the error context.Context.Err returns without oops`
 }

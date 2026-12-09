@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/types"
 	"strings"
 	"unicode"
@@ -15,7 +16,7 @@ import (
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
 	Kind:      KindStyle,
-	Checks:    "an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt",
+	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, and errors combined with `fmt.Errorf` `%w` or `errors.Join`, pass up unchanged; test support packages are exempt",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -83,10 +84,25 @@ func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[s
 		return out
 	}
 	origin := errorOrigin(v)
-	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || origin.Name() == fn.Name() || origin.Name() == "Unwrap" {
+	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || origin.Name() == fn.Name() || origin.Name() == "Unwrap" || combinesErrors(origin, v) {
 		return nil
 	}
 	return []*types.Func{origin}
+}
+
+func combinesErrors(origin *types.Func, v ssa.Value) bool {
+	switch origin.Pkg().Path() + "." + origin.Name() {
+	case "errors.Join":
+		return true
+	case "fmt.Errorf":
+		call, ok := v.(*ssa.Call)
+		if !ok || len(call.Call.Args) == 0 {
+			return false
+		}
+		format, ok := call.Call.Args[0].(*ssa.Const)
+		return ok && format.Value != nil && format.Value.Kind() == constant.String && strings.Contains(constant.StringVal(format.Value), "%w")
+	}
+	return false
 }
 
 func returnsWrapped(m *project.Model, pkg *ssa.Package, f *types.Func, depth int) bool {

@@ -224,10 +224,12 @@
   application maps entities to DTOs only. `xorm/do-has-table-name` checks
   the structs xorm inserts, updates or reads by key, so query result shapes
   need no `TableName`. `err/oops-at-origin` reports a wrap of an error the
-  module already wrapped, and an error from a library outside the module
-  and go-jimu returned without its first wrap (a delegating method of the
-  same name, such as `Read`, and `Unwrap` pass it through; test support
-  packages are exempt). The skeleton's connectrpc server wraps the ctx
+  module already wrapped, and an error a library outside the module and
+  go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a
+  decoder's error) returned without its first wrap. `fmt.Errorf` with `%w`
+  and `errors.Join` combine errors their operands carry, and a delegating
+  method of the same name, such as `Read`, and `Unwrap` pass an error
+  through; test support packages are exempt. The skeleton's connectrpc server wraps the ctx
   error it starts with.
 - Added: `ddd/one-port-per-authority` (warning) groups a context's Ports by
   owning layer (domain, application) and authority, the contract or client

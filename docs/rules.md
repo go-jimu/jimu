@@ -112,7 +112,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt | warning | custom | ssa | always | implemented |
+| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, and errors combined with `fmt.Errorf` `%w` or `errors.Join`, pass up unchanged; test support packages are exempt | warning | custom | ssa | always | implemented |
 | `log/no-pii-in-logs-or-oops` | style | `slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out | error | custom | syntax | always | implemented |
 | `log/use-ctx-and-logging-error` | style | services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case | error | symbol | types | always | implemented |
 | `log/no-log-and-return-or-silent-drop` | style | a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it | warning | custom | ssa | always | implemented |
