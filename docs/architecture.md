@@ -232,6 +232,27 @@ flowchart LR
   environment error (unknown command, missing or old `buf`).
 - No prompts; existing files are never overwritten.
 
+## Guiding wording
+
+Diagnostics, `explain` documents and generated `AGENTS.md` are read by agents,
+which act on the words they see. A prohibition names the unwanted behaviour
+and makes it more available, so every message states the target: what the
+code should be, and the change that gets it there.
+
+- A diagnostic reads: rule ID, position, what was found as a plain fact, the
+  target state, the change to make, then `go tool jimu explain <rule>`. For
+  example: `arch/domain-denylist: internal/business/order/domain/order.go:5:
+  domain imports net/http. Domain imports only its own packages and value
+  libraries; move the HTTP call behind a domain port implemented in
+  infrastructure. See go tool jimu explain arch/domain-denylist.`
+- An `explain` document opens with the target ("domain depends only on ...")
+  and its reason, then a compliant example to copy, then how to move code
+  that does not match yet.
+- A prohibition appears only as a hard guardrail with no positive form, and
+  then follows the target it protects.
+- Tests check every registered rule's message and document against this
+  shape.
+
 ## Dependencies
 
 jimu lands in every service's module graph, so its dependencies are limited
