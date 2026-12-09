@@ -1,11 +1,10 @@
 package toolchain
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -22,15 +21,15 @@ func DefaultBase() string {
 
 // ChangedFiles returns the files under dir, relative to it, that differ from the merge-base of base and HEAD, including uncommitted and untracked ones.
 func (Git) ChangedFiles(ctx context.Context, dir, base string) ([]string, error) {
-	mergeBase, err := output(ctx, dir, "git", "merge-base", base, "HEAD")
+	mergeBase, err := capture(ctx, dir, "git", "merge-base", base, "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	diff, err := output(ctx, dir, "git", "diff", "--name-only", "--relative", "--no-renames", strings.TrimSpace(mergeBase), "--", ".")
+	diff, err := capture(ctx, dir, "git", "diff", "--name-only", "--relative", "--no-renames", strings.TrimSpace(mergeBase), "--", ".")
 	if err != nil {
 		return nil, err
 	}
-	untracked, err := output(ctx, dir, "git", "ls-files", "--others", "--exclude-standard", "--", ".")
+	untracked, err := capture(ctx, dir, "git", "ls-files", "--others", "--exclude-standard", "--", ".")
 	if err != nil {
 		return nil, err
 	}
@@ -43,17 +42,23 @@ func (Git) ChangedFiles(ctx context.Context, dir, base string) ([]string, error)
 	return files, nil
 }
 
-func output(ctx context.Context, dir, name string, args ...string) (string, error) {
-	path, err := exec.LookPath(name)
+// Changed returns the porcelain status lines of the paths, relative to dir, that differ from HEAD or are untracked.
+func (Git) Changed(ctx context.Context, dir string, paths ...string) ([]string, error) {
+	if _, err := capture(ctx, dir, "git", "rev-parse", "--is-inside-work-tree"); err != nil {
+		if errors.Is(err, ErrMissing) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%s: %w", dir, ErrNotRepository)
+	}
+	out, err := capture(ctx, dir, "git", append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, paths...)...)
 	if err != nil {
-		return "", fmt.Errorf("%w: install %s and put it on PATH: %w", ErrMissing, name, err)
+		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The command and its arguments are built by this package; only revisions and dir vary.
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s %s in %s: %w\n%s", name, strings.Join(args, " "), dir, err, strings.TrimSpace(stderr.String()))
+	var changed []string
+	for line := range strings.Lines(out) {
+		if line = strings.TrimRight(line, "\n"); line != "" {
+			changed = append(changed, line)
+		}
 	}
-	return stdout.String(), nil
+	return changed, nil
 }

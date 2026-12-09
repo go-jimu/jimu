@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package billing.v1;
+
+import "common/v1/ref.proto";
+import "google/protobuf/empty.proto";
+import "money/v1/amount.proto";
+
+option go_package = "example.com/idl/gen/billing/v1;billingv1";
+
+// InvoiceService has one RPC of each stream type, with messages from other packages.
+service InvoiceService {
+  // Get returns one invoice.
+  rpc Get(common.v1.Ref) returns (Invoice) {}
+  // Watch streams the invoice's changes.
+  rpc Watch(common.v1.Ref) returns (stream Invoice) {}
+  // Upload totals the streamed lines.
+  rpc Upload(stream Line) returns (money.v1.Amount) {}
+  // Edit echoes each line.
+  rpc Edit(stream Line) returns (stream Line) {}
+}
+
+// RefundService is a second service in the package.
+service RefundService {
+  // Refund refunds one invoice.
+  rpc Refund(common.v1.Ref) returns (google.protobuf.Empty) {}
+}
+
+// Invoice is a bill.
+message Invoice {
+  // id is the invoice ID.
+  string id = 1;
+  // total is the invoice total.
+  money.v1.Amount total = 2;
+}
+
+// Line is one invoice line.
+message Line {
+  // text describes the line.
+  string text = 1;
+}

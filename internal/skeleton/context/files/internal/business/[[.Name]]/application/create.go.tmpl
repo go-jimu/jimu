@@ -1,0 +1,30 @@
+package application
+
+import (
+	"context"
+
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+)
+
+// Create[[.Aggregate]] is the command of Application.Create[[.Aggregate]].
+type Create[[.Aggregate]] struct {
+	Name string
+}
+
+// Create[[.Aggregate]] creates the [[.Aggregate]] Aggregate, saving it and dispatching [[.Aggregate]]Created in one transaction.
+func (a *Application) Create[[.Aggregate]](ctx context.Context, cmd Create[[.Aggregate]]) (*[[.Aggregate]], error) {
+	[[.Var]], err := domain.New[[.Aggregate]](cmd.Name)
+	if err != nil {
+		return nil, err
+	}
+	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+		if err := a.repository.Save(ctx, [[.Var]]); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, [[.Var]].Events.Drain())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return Assemble[[.Aggregate]]([[.Var]]), nil
+}

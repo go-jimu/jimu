@@ -1,0 +1,9 @@
+# legacy/v1 is generated with connect v1, so a service on connect v2 cannot bind it.
+version: v2
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: gen
+    opt: paths=source_relative
+  - local: ["go", "run", "connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.19.1"]
+    out: gen
+    opt: paths=source_relative

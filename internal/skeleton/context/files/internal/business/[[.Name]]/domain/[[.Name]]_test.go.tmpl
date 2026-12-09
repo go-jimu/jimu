@@ -1,0 +1,33 @@
+package domain_test
+
+import (
+	"errors"
+	"testing"
+
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+)
+
+func TestNew[[.Aggregate]]CreatesAValidAggregateAndRecordsTheFact(t *testing.T) {
+	[[.Var]], err := domain.New[[.Aggregate]]("  First  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if [[.Var]].Name != "First" || [[.Var]].Version != 0 {
+		t.Fatalf("new [[.Aggregate]] = %+v, want the trimmed name at Version 0", [[.Var]])
+	}
+	events := [[.Var]].Events.Drain()
+	if len(events) != 1 {
+		t.Fatalf("events = %#v, want one [[.Aggregate]]Created", events)
+	}
+	created, ok := events[0].(domain.[[.Aggregate]]Created)
+	if !ok || created.[[.Aggregate]]ID != [[.Var]].ID || created.OccurredAt.IsZero() {
+		t.Fatalf("event = %#v, want [[.Aggregate]]Created of %s", events[0], [[.Var]].ID)
+	}
+}
+
+func TestNew[[.Aggregate]]RejectsAnEmptyName(t *testing.T) {
+	_, err := domain.New[[.Aggregate]]("   ")
+	if !errors.Is(err, domain.ErrInvalid[[.Aggregate]]) {
+		t.Fatalf("New[[.Aggregate]]() error = %v, want %v", err, domain.ErrInvalid[[.Aggregate]])
+	}
+}

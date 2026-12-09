@@ -1,0 +1,39 @@
+package infrastructure
+
+import (
+	"context"
+
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"github.com/samber/oops"
+)
+
+type [[.Var]]QueryRepository struct {
+	db *jimuxorm.DB
+}
+
+var _ query.Repository = (*[[.Var]]QueryRepository)(nil)
+
+// New[[.Aggregate]]QueryRepository creates the MySQL query.Repository.
+func New[[.Aggregate]]QueryRepository(db *jimuxorm.DB) query.Repository {
+	return &[[.Var]]QueryRepository{db: db}
+}
+
+// Get returns one [[.Aggregate]] read model.
+func (r *[[.Var]]QueryRepository) Get(ctx context.Context, id string) (query.[[.Aggregate]], error) {
+	errs := oops.With("[[.Snake]]_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return query.[[.Aggregate]]{}, errs.Wrap(err)
+	}
+	data := new([[.Var]]DO)
+	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
+	if err != nil {
+		return query.[[.Aggregate]]{}, errs.Wrap(err)
+	}
+	if !found {
+		return query.[[.Aggregate]]{}, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
+	return [[.Var]]ReadModelFromDO(data), nil
+}

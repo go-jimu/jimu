@@ -1,0 +1,100 @@
+package application_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+	"github.com/go-jimu/components/transaction/transactiontest"
+	"[[.Module]]/internal/business/[[.Name]]/application"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+)
+
+type inTransactionProbe struct{}
+
+func inTransaction(ctx context.Context) bool {
+	_, err := transaction.Value(ctx, inTransactionProbe{}, func() bool { return true })
+	return err == nil
+}
+
+type repositoryFake struct {
+	saved         []*domain.[[.Aggregate]]
+	inTransaction []bool
+}
+
+func (r *repositoryFake) Get(context.Context, string) (*domain.[[.Aggregate]], error) {
+	return nil, domain.Err[[.Aggregate]]NotFound
+}
+
+func (r *repositoryFake) Save(ctx context.Context, [[.Var]] *domain.[[.Aggregate]]) error {
+	r.saved = append(r.saved, [[.Var]])
+	r.inTransaction = append(r.inTransaction, inTransaction(ctx))
+	return nil
+}
+
+type dispatcherFake struct {
+	err           error
+	events        []event.Event
+	inTransaction []bool
+}
+
+func (d *dispatcherFake) Dispatch(ctx context.Context, e event.Event) error {
+	return d.DispatchAll(ctx, []event.Event{e})
+}
+
+func (d *dispatcherFake) DispatchAll(ctx context.Context, events []event.Event) error {
+	d.events = append(d.events, events...)
+	d.inTransaction = append(d.inTransaction, inTransaction(ctx))
+	return d.err
+}
+
+func (*dispatcherFake) Close(context.Context) error { return nil }
+
+func newApplication(t *testing.T, repository domain.Repository, dispatcher event.Dispatcher) (*application.Application, *transactiontest.Driver) {
+	t.Helper()
+	driver := new(transactiontest.Driver)
+	manager, err := transaction.NewManager(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application.NewApplication(manager, repository, dispatcher), driver
+}
+
+// The [[.Aggregate]] and [[.Aggregate]]Created commit in one transaction.
+func TestCreate[[.Aggregate]]SavesAndDispatchesInOneTransaction(t *testing.T) {
+	repository := &repositoryFake{}
+	dispatcher := &dispatcherFake{}
+	app, driver := newApplication(t, repository, dispatcher)
+
+	result, err := app.Create[[.Aggregate]](context.Background(), application.Create[[.Aggregate]]{Name: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ID == "" || result.Name != "First" {
+		t.Fatalf("result = %#v", result)
+	}
+	if len(repository.saved) != 1 || len(dispatcher.events) != 1 || dispatcher.events[0].Kind() != domain.EventKind[[.Aggregate]]Created {
+		t.Fatalf("saves/events = %d/%v, want one [[.Aggregate]] and its [[.Aggregate]]Created", len(repository.saved), dispatcher.events)
+	}
+	if !repository.inTransaction[0] || !dispatcher.inTransaction[0] {
+		t.Fatalf("save/dispatch in transaction = %v/%v, want both", repository.inTransaction, dispatcher.inTransaction)
+	}
+	if len(driver.Transactions()) != 1 || driver.Last().State() != transactiontest.Committed {
+		t.Fatalf("transactions = %d, want one committed", len(driver.Transactions()))
+	}
+}
+
+// Events that cannot be recorded roll the [[.Aggregate]] back with them.
+func TestCreate[[.Aggregate]]RollsBackWhenDispatchFails(t *testing.T) {
+	app, driver := newApplication(t, &repositoryFake{}, &dispatcherFake{err: event.ErrDispatcherClosed})
+
+	_, err := app.Create[[.Aggregate]](context.Background(), application.Create[[.Aggregate]]{Name: "First"})
+	if !errors.Is(err, event.ErrDispatcherClosed) {
+		t.Fatalf("Create[[.Aggregate]]() error = %v, want %v", err, event.ErrDispatcherClosed)
+	}
+	if driver.Last().State() != transactiontest.RolledBack {
+		t.Fatalf("transaction %s, want rolled back", driver.Last().State())
+	}
+}
