@@ -12,10 +12,10 @@ eventbus:
   user: ${MYSQL_USER:root}
   password: ${MYSQL_PASSWORD:jimu}
   database: ${MYSQL_DATABASE:jimu}
-  max_open_conns: 12
-  max_idle_conns: 12
-  max_idle_time: ${MYSQL_MAX_IDLE_TIME:5m}
-  max_lifetime: ${MYSQL_MAX_LIFETIME:30m}
+  max-open-conns: 12
+  max-idle-conns: 12
+  max-idle-time: ${MYSQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${MYSQL_MAX_LIFETIME:30m}
 connect:
   # Serves every contract; the gateway's routes decide which leave the
   # deployment.

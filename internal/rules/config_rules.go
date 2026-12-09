@@ -25,7 +25,7 @@ var timeoutBudgets = Rule{
 	ID:        "config/timeout-budgets",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/message/kafka", Symbol: "NewConsumer"},
-	Checks:    "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
+	Checks:    "`max-poll-records × handler-timeout < rebalance-timeout` (60s when unset), `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -160,7 +160,9 @@ func hasSection(d project.Defaults, name string) bool {
 	return false
 }
 
-const rebalanceTimeout = 60 * time.Second
+// defaultRebalanceTimeout is franz-go's rebalance timeout, which a service
+// without kafka.rebalance-timeout runs with.
+const defaultRebalanceTimeout = 60 * time.Second
 
 func checkTimeoutBudgets(m *project.Model) []Finding {
 	var out []Finding
@@ -168,24 +170,40 @@ func checkTimeoutBudgets(m *project.Model) []Finding {
 		if d.Err != nil {
 			continue
 		}
-		records, okR := d.Lookup("kafka", "max-poll-records")
-		timeout, okT := d.Lookup("kafka", "handler-timeout")
-		n, errN := strconv.Atoi(records.Default())
-		per, errP := time.ParseDuration(timeout.Default())
-		if okR && okT && errN == nil && errP == nil && n > 0 && per > 0 && time.Duration(n)*per >= rebalanceTimeout {
-			out = append(out, fileFinding(m, d.Path, timeout.Line,
-				fmt.Sprintf("kafka.max-poll-records %d × kafka.handler-timeout %s is %s in %s", n, per, time.Duration(n)*per, d.Path),
-				Guidance{
-					Design: "A batch that outlasts the 60s rebalance timeout loses its partitions mid-batch, so its messages are delivered again",
-					Change: fmt.Sprintf("Lower max-poll-records to %d or handler-timeout below %s", int((rebalanceTimeout-1)/per), rebalanceTimeout/time.Duration(n)),
-				}))
-		}
+		out = append(out, batchWithinRebalance(m, d)...)
 		out = append(out, atLeast(m, d, "idempotency", "retention", "lease",
 			"A record purged before its lease ends lets a retry run the operation a second time")...)
 		out = append(out, atLeast(m, d, "outbox", "max-backoff", "min-backoff",
 			"The Relay's backoff grows from min-backoff up to max-backoff, so a lower ceiling caps it below its own floor")...)
 	}
 	return out
+}
+
+func batchWithinRebalance(m *project.Model, d project.Defaults) []Finding {
+	records, okR := d.Lookup("kafka", "max-poll-records")
+	timeout, okT := d.Lookup("kafka", "handler-timeout")
+	n, errN := strconv.Atoi(records.Default())
+	per, errP := time.ParseDuration(timeout.Default())
+	if !okR || !okT || errN != nil || errP != nil || n <= 0 || per <= 0 {
+		return nil
+	}
+	rebalance := defaultRebalanceTimeout
+	if v, ok := d.Lookup("kafka", "rebalance-timeout"); ok {
+		parsed, err := time.ParseDuration(v.Default())
+		if err != nil || parsed <= 0 {
+			return nil
+		}
+		rebalance = parsed
+	}
+	if time.Duration(n)*per < rebalance {
+		return nil
+	}
+	return []Finding{fileFinding(m, d.Path, timeout.Line,
+		fmt.Sprintf("kafka.max-poll-records %d × kafka.handler-timeout %s is %s, not below kafka.rebalance-timeout %s in %s", n, per, time.Duration(n)*per, rebalance, d.Path),
+		Guidance{
+			Design: "A batch that outlasts the rebalance timeout loses its partitions mid-batch, so its messages are delivered again",
+			Change: fmt.Sprintf("Lower max-poll-records to %d or handler-timeout below %s, or raise rebalance-timeout above %s", int((rebalance-1)/per), rebalance/time.Duration(n), time.Duration(n)*per),
+		})}
 }
 
 func atLeast(m *project.Model, d project.Defaults, section, high, low, target string) []Finding {

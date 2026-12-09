@@ -1,5 +1,28 @@
 # Change log
 
+## v0.1.3
+
+Skeleton fixes from the template review (go-jimu/template#55).
+
+- Fixed: `messagebus` wraps every Message Handler in `message.Observing`,
+  so each run has its span inside the consumer's, as tasks already did.
+  Messaging keeps no `Recover` middleware: the Kafka consumer recovers a
+  panic as `ErrHandlerPanic`, which the failure policy drops at once.
+- Added: `kafka.rebalance-timeout` (default `60s`) configures the consumer's
+  rebalance timeout; `Option.Validate` and `config/timeout-budgets` check
+  `max-poll-records × handler-timeout` against it, and against 60s when it
+  is unset.
+- Changed: the `mysql` keys are kebab-case like every other section:
+  `max-open-conns`, `max-idle-conns`, `max-idle-time`, `max-lifetime`. A
+  service made by an earlier `jimu new` keeps its own keys; one that adopts
+  the new `database` package renames them in its configuration.
+- Fixed: errors no longer vanish. `database.Option.DSN` returns the
+  driver's charset error, and an outbox or idempotency owner without
+  `owner` logs a warning when the hostname is unavailable (the component
+  falls back to a random name) through the new `pkg.Hostname`.
+- Fixed: the ConnectRPC server logs mounted procedures with the start
+  context.
+
 ## v0.1.2
 
 Review of the principles and rules (go-jimu/jimu#14).

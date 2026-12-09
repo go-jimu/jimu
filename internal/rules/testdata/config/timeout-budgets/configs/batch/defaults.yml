@@ -1,0 +1,4 @@
+kafka:
+  rebalance-timeout: 30s
+  max-poll-records: 10
+  handler-timeout: 3s # want "kafka.max-poll-records 10 × kafka.handler-timeout 3s is 30s, not below kafka.rebalance-timeout 30s.*Lower max-poll-records to 9 or handler-timeout below 3s, or raise rebalance-timeout above 30s"

@@ -147,7 +147,12 @@ triggers, views, routines or events. Fixtures that break each check keep
 the checks themselves honest.
 
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
-overridden by environment variables or an external file. Its Makefile and CI
+overridden by environment variables or an external file, its keys in
+kebab-case (`max-open-conns`, `rebalance-timeout`) like the go-jimu component
+options they feed. A Message Handler runs inside `message.Observing` and
+`message.Logging`; the Kafka consumer recovers its panic as
+`ErrHandlerPanic` for the failure policy, so messaging has no `Recover`
+middleware, unlike tasks. Its Makefile and CI
 work for every combination: `make verify` (generate, test, vet, lint) and
 `make integration` (only the `Test` functions declared in files behind
 `//go:build integration`, found with grep and passed to `-run`, so unit

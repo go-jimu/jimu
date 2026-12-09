@@ -132,7 +132,7 @@ the same change as the rule.
 | `xorm/do-has-table-name` | design | structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg` and implement `TableName() string`; query result shapes are free of it | error | tag | types | xorm | implemented |
 | `sql/no-orm-autosync` | contract | the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages | error | symbol | types | xorm | implemented |
 | `config/capability-and-topics-sync` | contract | `Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics` | error | artifact | artifacts | always | implemented |
-| `config/timeout-budgets` | contract | `max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | implemented |
+| `config/timeout-budgets` | contract | `max-poll-records × handler-timeout < rebalance-timeout` (60s when unset), `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | implemented |
 
 ## Contracts
 
