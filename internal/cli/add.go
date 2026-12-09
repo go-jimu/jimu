@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -29,7 +30,7 @@ type addResult struct {
 func runAdd(env Env, args []string) int {
 	flags := flag.NewFlagSet("add", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	req := add.Request{Dir: "."}
+	req := add.Request{Dir: cmp.Or(env.Dir, ".")}
 	flags.StringVar(&req.Aggregate, "aggregate", "", "the Aggregate's name; defaults to the context name with an upper-case first letter")
 	flags.StringVar(&req.Contract, "contract", "", "import path of a generated contract in a required IDL module; omitted, add writes a local proto")
 	flags.StringVar(&req.Service, "service", "", "the service of --contract when its package has several")

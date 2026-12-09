@@ -13,14 +13,24 @@ vet:
 lint:
 	golangci-lint run ./...
 
-# e2e generates a service with jimu new for every capability combination and
-# runs its make verify and make integration (and make vulncheck with every
-# capability), and adds contexts with jimu add to one service before its make
-# verify and make integration; it needs the network, buf and Docker, so
-# verify leaves it out. The combinations run four at a time.
+E2E_TESTS = 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates'
+
+# e2e generates a service with jimu new without capabilities and one with
+# every capability and builds, vets and lints them with go tool jimu lint, and
+# adds a local-contract and a --contract context to a service with every
+# capability before the same checks; it needs the network and buf, so verify
+# leaves it out. CI runs it within a minute.
 .PHONY: e2e
 e2e:
-	JIMU_E2E=1 go test -count=1 -timeout 30m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates' ./internal/cli/
+	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run $(E2E_TESTS) ./internal/cli/
+
+# e2e-full is e2e over every capability combination plus each service's make
+# verify (golangci-lint built once) and make integration (Docker), and make
+# vulncheck with every capability; it runs locally only, since the template's CI runs these gates
+# on the service jimu new generates with every capability.
+.PHONY: e2e-full
+e2e-full:
+	JIMU_E2E=full go test -count=1 -timeout 40m -parallel 4 -run $(E2E_TESTS) ./internal/cli/
 
 # budget counts the modules jimu adds to a service's go.mod (the template
 # checkout named by JIMU_BUDGET_SERVICE, else a service jimu new generates

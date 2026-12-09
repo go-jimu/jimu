@@ -13,7 +13,13 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("JIMU_CACHE", "off"); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	cleanup, err := withGolangciLint()
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 func TestRun(t *testing.T) {

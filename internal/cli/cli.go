@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"runtime/debug"
 
 	"github.com/go-jimu/jimu/internal/add"
@@ -18,13 +19,21 @@ const (
 	ExitUsage   = 2
 )
 
-// Env is everything a command reads besides its arguments.
+// Env is everything a command reads besides its arguments; Dir is the directory add and lint work in, the process's working directory when empty.
 type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Go     create.Go
 	Jimu   create.Jimu
 	Tools  add.Tools
+	Dir    string
+}
+
+func (env Env) workDir() (string, error) {
+	if env.Dir != "" {
+		return env.Dir, nil
+	}
+	return os.Getwd()
 }
 
 type command struct {

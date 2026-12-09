@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -15,39 +14,83 @@ import (
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-// A new service with every capability combination passes its own make verify and make integration; set JIMU_E2E=1 to run it (network and Docker).
+// A new service without capabilities and one with every capability build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network), JIMU_E2E=full to run every capability combination and also its make verify and make integration (Docker).
 func TestNewServicePassesItsOwnGates(t *testing.T) {
-	if os.Getenv("JIMU_E2E") != "1" {
+	requireE2E(t)
+	combinations := [][]string{nil, skeleton.Names()}
+	if os.Getenv("JIMU_E2E") == "full" {
+		combinations = skeleton.Combinations()
+	}
+	for _, capabilities := range combinations {
+		t.Run(strings.Join(skeleton.Layers(capabilities), "+"), func(t *testing.T) {
+			t.Parallel()
+			dir := newService(t, "example.com/acme/order", capabilities)
+			checkService(t, dir)
+			if len(capabilities) == len(skeleton.Capabilities) {
+				fullGates(t, dir, "verify", "integration", "vulncheck")
+				return
+			}
+			fullGates(t, dir, "verify", "integration")
+		})
+	}
+}
+
+func requireE2E(t *testing.T) {
+	t.Helper()
+	if os.Getenv("JIMU_E2E") == "" {
 		t.Skip("set JIMU_E2E=1 to run the end-to-end test; make e2e does")
 	}
+}
+
+func jimuRepo(t *testing.T) string {
+	t.Helper()
 	repo, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, capabilities := range skeleton.Combinations() {
-		t.Run(strings.Join(skeleton.Layers(capabilities), "+"), func(t *testing.T) {
-			t.Parallel()
-			dir := filepath.Join(t.TempDir(), "order")
-			var stdout, stderr bytes.Buffer
-			env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Replace: repo}}
+	return repo
+}
 
-			args := []string{"new", "--dir", dir, "--with", strings.Join(capabilities, ","), "example.com/acme/order"}
-			if code := env.Run(args); code != cli.ExitOK {
-				t.Fatalf("jimu new exit = %d\nstderr:\n%s", code, stderr.String())
-			}
-			run(t, dir, "git", "init", "--quiet")
-			run(t, dir, "git", "add", ".")
-			run(t, dir, "git", "-c", "user.name=jimu", "-c", "user.email=jimu@example.com", "commit", "--quiet", "-m", "jimu new")
-			run(t, dir, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
+func newService(t *testing.T, module string, capabilities []string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), filepath.Base(module))
+	var stdout, stderr bytes.Buffer
+	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Replace: jimuRepo(t)}}
+	args := []string{"new", "--dir", dir}
+	if len(capabilities) > 0 {
+		args = append(args, "--with", strings.Join(capabilities, ","))
+	}
+	if code := env.Run(append(args, module)); code != cli.ExitOK {
+		t.Fatalf("jimu new exit = %d\nstderr:\n%s", code, stderr.String())
+	}
+	run(t, dir, "git", "init", "--quiet")
+	commitAll(t, dir, "jimu new")
+	run(t, dir, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
+	return dir
+}
 
-			targets := []string{"verify", "integration"}
-			if len(capabilities) == len(skeleton.Capabilities) {
-				targets = slices.Concat(targets, []string{"vulncheck"})
-			}
-			for _, target := range targets {
-				t.Logf("make %s:\n%s", target, run(t, dir, "make", target))
-			}
-		})
+func commitAll(t *testing.T, dir, message string) {
+	t.Helper()
+	run(t, dir, "git", "add", "-A")
+	run(t, dir, "git", "-c", "user.name=jimu", "-c", "user.email=jimu@example.com", "commit", "--quiet", "-m", message)
+}
+
+func checkService(t *testing.T, dir string) {
+	t.Helper()
+	run(t, dir, "go", "build", "./...")
+	run(t, dir, "go", "vet", "-tags", "integration", "./...")
+	if output := run(t, dir, "go", "tool", "jimu", "lint", "./..."); !strings.Contains(string(output), " 0 errors, 0 warnings") {
+		t.Fatalf("jimu lint reports findings on the service:\n%s", output)
+	}
+}
+
+func fullGates(t *testing.T, dir string, targets ...string) {
+	t.Helper()
+	if os.Getenv("JIMU_E2E") != "full" {
+		return
+	}
+	for _, target := range targets {
+		t.Logf("make %s:\n%s", target, run(t, dir, "make", target))
 	}
 }
 

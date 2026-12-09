@@ -15,8 +15,12 @@
   `go tool jimu explain workflow` among its next steps.
 - Added: the skeleton is layered for the capabilities and contexts to come:
   a layer creates its own files and fills slots the base opens. A golden
-  txtar file pins the base output, and `make e2e` (in CI) runs `new`, then
-  the service's `make verify` and `make integration`.
+  txtar file pins the base output. `make e2e` (in CI, within a minute) runs
+  `new` without capabilities and with every capability, then `go build`,
+  `go vet` and `go tool jimu lint` on each; the template's CI runs the
+  service gates (`make verify`, `make integration`, `make vulncheck`) on
+  its infrastructure, which is `new` with every capability, and the local
+  `make e2e-full` runs them for every combination.
 - Added: `jimu new --with outbox,idempotency,messaging,tasks` adds
   capabilities as layers: each brings its `internal/pkg` package
   (`outbox`, `idempotency`, `messagebus`, `task`) with its tests, its
@@ -24,7 +28,7 @@
   `schema.sql` tables; a capability not chosen leaves no trace.
   `messaging` implies `outbox`; an unknown capability exits 2. `--json`
   reports the resolved capabilities. A golden txtar file pins each of the
-  12 combinations, and `make e2e` runs every one.
+  12 combinations, and `make e2e-full` runs every one.
 - Added: the skeleton's `make integration` checks the schema: the
   merge-base `schema.sql` (`SCHEMA_BASE`, set by CI to the pull request's
   base branch) plus the text the patches gained since must build what
@@ -35,8 +39,9 @@
 - Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
   with `go run`, so it stays out of the service's `go.mod`.
 - Added: the skeleton's `make lint` runs golangci-lint after
-  `go tool jimu lint`, through `go run` at `GOLANGCI_LINT_VERSION`
-  (v2.15.0), with a `.golangci.yml` carrying the general Go checks jimu
+  `go tool jimu lint`, through `GOLANGCI_LINT` (by default `go run` at
+  `GOLANGCI_LINT_VERSION`, v2.15.0; set it to an installed binary to skip
+  the build) with `--allow-parallel-runners`, with a `.golangci.yml` carrying the general Go checks jimu
   leaves to it: `forbidigo` asks for `uuid.NewV7` over `uuid.New` and
   `uuid.NewString`, `depguard` names the successor of each retired module
   (`github.com/pkg/errors` and others) and keeps test support packages
@@ -54,8 +59,8 @@
   highest existing patch and headed by `Intent`, `Compatibility` and
   `Reversal`, so the merge-base schema plus the patches still builds
   `schema.sql` and existing databases gain the table. A failed `add`
-  removes the patch with the rest; the `add` end-to-end test runs the
-  schema replay check again.
+  removes the patch with the rest; `make e2e-full` runs the schema replay
+  check again after `add`.
 - Added: `jimu lint` runs the rules on a service. It loads packages with
   the `integration` build tag and test files, builds the project model
   (package roles, capabilities, known components symbols, contracts
@@ -141,8 +146,10 @@
   entry and the new context; on failure it removes what it created and
   restores every modified file byte for byte. `--dry-run` lists every
   change and command; `--json` structures the output. `make e2e` runs
-  `new`, `add order`, `add --contract` against a test IDL module, and the
-  service's `make verify` and `make integration`.
+  `new` with every capability, `add order`, `add --contract` against a
+  test IDL module, then `go build`, `go vet` and `go tool jimu lint`
+  (`make e2e-full` adds the service's `make verify` and `make
+  integration`).
 - Added: the lint project model reads artifact facts: `schema.sql` and
   patches (lexical; generated columns, partitions, prefix or descending
   indexes and escaped quotes read cleanly, unknown clauses are skipped),
@@ -261,7 +268,8 @@
   type-check, and packages are parsed only on a cache miss.
 - Added: the skeleton's `make verify` runs `make lint`
   (`go tool jimu lint ./...`), so a new service checks itself with the jimu
-  version it pins; `make e2e` runs it for every capability combination.
+  version it pins; `make e2e` runs `go tool jimu lint` on the services it
+  generates.
   The skeleton CI's verify job checks out the full history, so lint's
   merge-base comparisons (`contract/breaking`, expired exemptions,
   `go.mod` retractions) run in CI.

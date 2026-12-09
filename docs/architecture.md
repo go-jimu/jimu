@@ -152,16 +152,20 @@ work for every combination: `make verify` (generate, test, vet, lint) and
 `//go:build integration`, found with grep and passed to `-run`, so unit
 tests run once, in `make test`). `make
 lint` runs `go tool jimu lint ./...`, so the jimu version `go.mod` pins checks
-the service, then `go run
-github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run`
-with the skeleton's `.golangci.yml`, which carries the general Go checks jimu
+the service, then `$(GOLANGCI_LINT) run --allow-parallel-runners` (parallel
+runs share golangci-lint's lock) with the skeleton's `.golangci.yml`, which carries the general Go checks jimu
 leaves to golangci-lint: `forbidigo` (`uuid.New` and `uuid.NewString` give way
 to `uuid.NewV7`), `depguard` (retired modules such as `github.com/pkg/errors`;
 `*test` support packages only in `_test.go` files and other `*test`
 packages, each named, since depguard matches path prefixes) and `gosec`
 (`http.Server` timeouts). CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
-never enters `go.mod`.
+never enters `go.mod`. `GOLANGCI_LINT` defaults to `go run
+github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)`,
+which keeps golangci-lint out of `go.mod` but builds it on every run;
+setting it to an installed binary skips the build. jimu's local `make
+e2e-full` builds the pinned version once and passes it to every service it
+generates.
 
 ## Contract recognition
 
@@ -329,9 +333,18 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 |---|---|
 | Rule tests | `analysistest` cases for and against every rule |
 | Golden | `new` output for every capability combination, stored as txtar |
-| End to end | every combination: `new` → `make verify` → `make integration` |
-| add | `new` → `add` → verify; `add --contract` against a test IDL module |
-| Cross-repository | template CI regenerates its infrastructure and runs `go tool jimu lint` |
+| End to end | `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
+| add | `new` with every capability → `add` (local proto) and `add --contract` against a test IDL module → the same checks; `add` exit codes on a service that does not build and on an unsupported contract |
+| Cross-repository | template CI regenerates its infrastructure with `jimu new` and every capability, runs `go tool jimu lint`, and runs the service gates: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
+
+jimu's CI end-to-end job (`make e2e`) has a budget of one minute with a
+warm module and build cache: it runs no tests of the generated services, no
+containers, no golangci-lint and no govulncheck. The service gates belong
+to the template's CI, whose infrastructure is the output of `jimu new` with
+every capability; a check that does not fit the minute moves there, not
+into a slower jimu job. `make e2e-full` runs locally only: every capability
+combination through `make verify` and `make integration`, and `make
+vulncheck` with every capability.
 
 ## Out of scope
 
