@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"reflect"
 	"regexp"
@@ -142,55 +143,84 @@ const doPrinciple = "infrastructure owns the persistence model and translates it
 var doHasTableName = Rule{
 	ID:        "xorm/do-has-table-name",
 	Kind:      KindDesign,
-	Checks:    "structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string`",
+	Checks:    "structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg` and implement `TableName() string`; query result shapes are free of it",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapXorm},
 	Scope:     ScopePackage,
-	Analyzer: tagPolicy("xorm/do-has-table-name", "Data objects sit in infrastructure and name their table.", []tagRow{
-		{
-			where:     anywhere,
-			wholeType: doTableNameFindings,
-		},
-	}),
+	Analyzer:  customRule("xorm/do-has-table-name", "Table rows sit in infrastructure and name their table.", checkTableRows),
 }
 
-func doTableNameFindings(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
-	tagged := false
-	for _, f := range fields {
-		if _, ok := f.Tag.Lookup("xorm"); ok {
-			tagged = true
+var rowWrites = map[string]bool{"Insert": true, "Update": true, "Delete": true}
+
+func checkTableRows(pass *analysis.Pass, m *project.Model, _ project.Role) {
+	if pass.TypesInfo == nil {
+		return
+	}
+	reported := map[*types.TypeName]bool{}
+	for _, f := range productionFiles(pass) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			fn, ok := calleeOf(pass.TypesInfo, call).(*types.Func)
+			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "xorm.io/xorm" || !(rowWrites[fn.Name()] || fn.Name() == "Get" && byKey(pass.TypesInfo, call)) {
+				return true
+			}
+			for _, arg := range call.Args {
+				n := namedTypeOf(elemType(pass.TypesInfo.TypeOf(arg)))
+				if n == nil || reported[n.Obj()] {
+					continue
+				}
+				if _, isStruct := n.Underlying().(*types.Struct); !isStruct {
+					continue
+				}
+				reported[n.Obj()] = true
+				pos := arg.Pos()
+				if n.Obj().Pkg() == pass.Pkg {
+					pos = n.Obj().Pos()
+				}
+				tableRowFindings(pass, m, pos, n, fn.Name())
+			}
+			return true
+		})
+	}
+}
+
+func byKey(info *types.Info, call *ast.CallExpr) bool {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	for ok {
+		inner, isCall := ast.Unparen(sel.X).(*ast.CallExpr)
+		if !isCall {
+			return false
 		}
+		if fn, isFunc := calleeOf(info, inner).(*types.Func); isFunc && fn.Name() == "ID" {
+			return true
+		}
+		sel, ok = ast.Unparen(inner.Fun).(*ast.SelectorExpr)
 	}
-	if !tagged {
-		return nil
-	}
-	var out []tagFinding
-	if !inLayer(project.LayerInfrastructure)(s) && s.Role.Area != project.AreaPkg {
-		out = append(out, tagFinding{
-			Pos:   spec.Name.Pos(),
-			Found: s.Rel + " declares xorm data object " + spec.Name.Name,
-			Guidance: Guidance{
-				Design:    "A persistence model sits outside the adapter that maps it, so storage leaks into the layer that holds it",
-				Principle: doPrinciple,
-				Change:    "Declare " + spec.Name.Name + " in infrastructure/do.go and translate it to domain types in convert.go",
-			},
+	return false
+}
+
+func tableRowFindings(pass *analysis.Pass, m *project.Model, pos token.Pos, n *types.Named, verb string) {
+	name := typeName(n)
+	r := m.Role(n.Obj().Pkg().Path())
+	if r.Layer != project.LayerInfrastructure && r.Area != project.AreaPkg {
+		reportAt(pass, pos, "xorm "+verb+" takes "+name+", a table row declared outside infrastructure", Guidance{
+			Design:    "A persistence model sits outside the adapter that maps it, so storage leaks into the layer that holds it",
+			Principle: doPrinciple,
+			Change:    "Declare the row type in the infrastructure package of the repository that maps it and translate it to domain types there",
 		})
 	}
-	obj, ok := pass.TypesInfo.Defs[spec.Name].(*types.TypeName)
-	if ok && !hasStringMethod(obj.Type(), "TableName") {
-		out = append(out, tagFinding{
-			Pos:   spec.Name.Pos(),
-			Found: s.Rel + " data object " + spec.Name.Name + " lacks a TableName method",
-			Guidance: Guidance{
-				Design:    "The data object leaves its table to xorm's naming, so the mapping to the owning context's schema is implicit",
-				Principle: doPrinciple,
-				Change:    "Add func (" + spec.Name.Name + ") TableName() string returning its table from schema.sql",
-			},
+	if !hasStringMethod(n, "TableName") {
+		reportAt(pass, pos, "table row "+name+" lacks a TableName method", Guidance{
+			Design:    "The table row leaves its table to xorm's naming, so the mapping to the owning context's schema is implicit",
+			Principle: doPrinciple,
+			Change:    "Add func (" + n.Obj().Name() + ") TableName() string returning its table from schema.sql",
 		})
 	}
-	return out
 }
 
 func jsonName(tag reflect.StructTag) (string, bool) {

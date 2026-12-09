@@ -1,8 +1,9 @@
 package application
 
-type orderRow struct { // want `internal/business/order/application declares xorm data object orderRow\. A persistence model sits outside the adapter`
+// OrderRow is a table row declared outside infrastructure.
+type OrderRow struct { // allowed: reported where xorm takes it
 	ID string `xorm:"'id' pk"`
 }
 
 // TableName names the table.
-func (*orderRow) TableName() string { return "order" }
+func (*OrderRow) TableName() string { return "order" }

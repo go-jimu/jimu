@@ -192,7 +192,11 @@ func isStandard(path string) bool {
 
 // Role returns the role of the package at importPath.
 func (m *Model) Role(importPath string) Role {
-	return Classify(m.Module, importPath)
+	role := Classify(m.Module, importPath)
+	if rel, ok := relative(m.Module, strings.TrimSuffix(importPath, "_test")); ok && role.Area == AreaOther && m.Artifacts.inGenRoot(rel) {
+		return Role{Area: AreaGen, Sub: strings.TrimPrefix(strings.TrimPrefix(rel, m.Artifacts.GenRoot), "/")}
+	}
+	return role
 }
 
 // Contract returns the contract the package at importPath carries, if it is one.
