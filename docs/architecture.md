@@ -174,6 +174,11 @@ flowchart LR
     g --> o["3 Output<br/>exemptions, severity<br/>--fix, --json"]
 ```
 
+Every rule enforces a Domain-Driven Design principle: layer
+responsibility, aggregate and transaction boundaries, bounded-context
+isolation, ports and anti-corruption layers. A rule's scope follows from what
+each layer is for, and its explain doc names the principle.
+
 Most candidate rules share a handful of shapes, so each shape is one
 mechanism and a new rule is usually a table row plus test data.
 

@@ -14,6 +14,12 @@ in go-jimu/jimu#1.
   services support; a newer one would raise every service that upgrades jimu.
 - **Output contract**: results on stdout, diagnostics on stderr, exit codes
   0, 1 and 2 as documented in `internal/cli`; no prompts; never overwrite.
+- **Rules come from DDD**: every rule and `explain` document enforces a
+  Domain-Driven Design principle (layer responsibility, aggregate and
+  transaction boundaries, context isolation, ports and anti-corruption
+  layers). Name that principle in the rule's explain doc, and scope the rule
+  by what each layer is for: infrastructure implements ports and ACLs, so it
+  may use any client (HTTP, gRPC, connect).
 - **Rules**: implementing, changing or deprecating a rule updates its row in
   `docs/rules.md` and the `CHANGELOG.md` in the same change. Rule IDs are
   never renamed or removed. A new rule ships as experimental (warning) and
