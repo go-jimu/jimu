@@ -4,8 +4,10 @@
 Its users are mostly coding agents: every input is a flag, nothing is
 overwritten, and every rule explains itself.
 
-> Status: in design. The commands exist but report "not implemented yet";
-> [docs/rules.md](docs/rules.md) shows which rules are implemented.
+> Status: `lint` and `explain` work, with the dependency-boundary rules
+> (`arch/*`, `test/no-prod-import-test-pkgs`) as experimental; `new` and
+> `add` report "not implemented yet". [docs/rules.md](docs/rules.md) shows
+> which rules are implemented.
 
 ## Usage
 
@@ -16,7 +18,7 @@ go run github.com/go-jimu/jimu@latest new github.com/acme/order --with outbox,me
 # Inside a service, jimu is a Go tool pinned in go.mod.
 go tool jimu add payment
 go tool jimu lint ./...
-go tool jimu explain tx/single-aggregate-per-within
+go tool jimu explain arch/layer-direction
 
 # Upgrade it as its own pull request.
 go get -tool github.com/go-jimu/jimu@latest

@@ -46,7 +46,9 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; only `internal/cli` exists so far.
+`internal/cli`, `internal/lint` (the engine), `internal/rules`,
+`internal/project`, `internal/explain` (with the embedded documents) and
+`internal/toolchain` exist; `create`, `add`, `render` and `plan` are planned.
 
 ```mermaid
 flowchart TD
@@ -226,8 +228,10 @@ flowchart LR
 
 ## Output contract
 
-- stdout: the result (files written, places to fill in, the next command).
-- stderr: diagnostics. `--json` makes both structured.
+- stdout: the result (files written, places to fill in, the next command;
+  for `lint`, its findings and summary).
+- stderr: diagnostics about the run, such as load errors and unknown build
+  tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`).
 - No prompts; existing files are never overwritten.

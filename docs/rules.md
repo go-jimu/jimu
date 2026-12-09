@@ -17,24 +17,25 @@ Columns:
 - **Status**: `planned`, `experimental` (warns), `stable` (fails),
   `deprecated`, or `superseded` (replaced by a mechanism; never shipped).
 
-When a rule is implemented, update its row in the same change. Once the rule
-registry exists in code, it becomes the source and a test keeps this table in
-step with it.
+The registry in `internal/rules` is the source for implemented rules: a test
+fails when a registered rule's row here differs from its metadata (Checks,
+Severity, Mechanism, Cost, When, Status), or when a row that is not `planned`
+has no registered rule. Update the row in the same change as the rule.
 
 ## arch: architecture and dependency boundaries
 
 | ID | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|
-| `arch/context-isolation` | `internal/business/<A>` does not import `internal/business/<B>` or `<B>`'s task contract | error | import | syntax | always | planned |
-| `arch/layer-direction` | domain imports only its own domain; application not infrastructure, transport or `internal/pkg`; transport not infrastructure or `internal/pkg`; infrastructure not transport | error | import | syntax | always | planned |
-| `arch/domain-denylist` | domain does not import other layers, contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog`, or RPC, ORM, broker, DI or OTel SDKs; value and algorithm libraries are allowed | error | import | syntax | always | planned |
-| `arch/core-no-contrib-or-sdk` | application and transport import no `go-jimu/contrib` or storage, messaging or task drivers; application imports no `components/message` (except `message/inbox`) or `event/outbox/publish` | error | import | syntax | always | planned |
-| `arch/provider-placement` | kafka/franz-go only in `internal/pkg/messagebus`; asynq/redis only in `internal/pkg/task`; xorm/pgx/mysql only in infrastructure and `internal/pkg/database`; connect servers only in `transport/connectrpc` and `internal/pkg/connectrpc`; fx only in `<context>.go`, `internal/pkg`, `cmd` | error | import | syntax | always | planned |
-| `arch/contract-visibility` | private/public contracts only in the owning context's transport and other contexts' ACL; integration only in the owner's `publication` and others' messagehandler; task only in the owner's `application/task` and taskhandler; unconventionally named external contracts only in transport and infrastructure | error | import | types | always | planned |
-| `arch/entrypoint-and-pkg-isolation` | `cmd/*` imports only context root packages; `internal/pkg/*` imports no business package or contract | error | import | syntax | always | planned |
-| `arch/no-generic-package-names` | contexts contain only the conventional layer packages; no `common`, `shared`, `utils`, `models` | error | import | syntax | always | planned |
-| `arch/forbidden-deps` | retired or conflicting modules are not imported, such as `github.com/pkg/errors` | error | import | syntax | always | planned |
-| `test/no-prod-import-test-pkgs` | non-test files import no `*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) | error | import | syntax | always | planned |
+| `arch/context-isolation` | `internal/business/<A>` reaches `<B>` through `<B>`'s published contracts; `<B>`'s packages and task contract stay inside `<B>` | error | import | syntax | always | experimental |
+| `arch/layer-direction` | dependencies point inward: domain imports its own domain; application imports domain and its ports; transport imports application and domain; infrastructure imports domain and application | error | import | syntax | always | experimental |
+| `arch/domain-denylist` | domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers | error | import | syntax | always | experimental |
+| `arch/core-no-contrib-or-sdk` | application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http` to infrastructure ACLs, and `components/message` (except `message/inbox`) and `event/outbox/publish` to `infrastructure/publication` | error | import | syntax | always | experimental |
+| `arch/provider-placement` | kafka/franz-go live in `internal/pkg/messagebus`; asynq/redis in `internal/pkg/task`; xorm/pgx/mysql in infrastructure and `internal/pkg/database`; connect servers in `transport/connectrpc` and `internal/pkg/connectrpc`, clients in infrastructure ACLs; fx in `<context>.go`, `internal/pkg`, `cmd` | error | import | syntax | always | experimental |
+| `arch/contract-visibility` | private/public contracts live in the owning context's transport and module and in other contexts' ACL; integration in the owner's `publication` and others' messagehandler; task in the owner's `application/task` and taskhandler; unconventionally named external contracts in transport and infrastructure; `cmd` uses any contract | error | import | syntax | always | experimental |
+| `arch/entrypoint-and-pkg-isolation` | `cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts | error | import | syntax | always | experimental |
+| `arch/no-generic-package-names` | contexts hold the conventional layer packages; packages carry the name of what they own rather than `common`, `shared`, `utils`, `models` | error | import | syntax | always | experimental |
+| `arch/forbidden-deps` | imports use the maintained successor of a retired module, such as `github.com/samber/oops` for `github.com/pkg/errors` | error | import | syntax | always | experimental |
+| `test/no-prod-import-test-pkgs` | `*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) are imported from `_test.go` files | error | import | syntax | always | experimental |
 
 ## Reliability contracts and runtime
 

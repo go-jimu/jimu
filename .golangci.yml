@@ -31,6 +31,16 @@ linters:
       - path: _test\.go
         linters:
           - gosec
+      # lint reads the source files of the module it checks.
+      - path: internal/(lint|project)/
+        linters:
+          - gosec
+        text: G304
+      # toolchain runs go, git and buf with the arguments jimu builds.
+      - path: internal/toolchain/
+        linters:
+          - gosec
+        text: G204
 
 formatters:
   enable:

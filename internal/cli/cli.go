@@ -23,8 +23,8 @@ type command struct {
 var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: notImplemented("new")},
 	{name: "add", summary: "Add a bounded context to the service.", run: notImplemented("add")},
-	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: notImplemented("lint")},
-	{name: "explain", summary: "Explain a rule, a rule group or a design topic.", run: notImplemented("explain")},
+	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: runLint},
+	{name: "explain", summary: "Explain a rule, a rule group or a design topic.", run: runExplain},
 }
 
 // Run executes the subcommand named by args[0] and returns the process exit code.

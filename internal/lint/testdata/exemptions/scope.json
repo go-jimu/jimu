@@ -1,0 +1,7 @@
+{
+  "exemptions": [
+    {"rule": "arch/context-isolation", "scope": "internal/business/order/application", "count": 2, "reason": "Billing split tracked in acme/order#1."},
+    {"rule": "arch/domain-denylist", "scope": "internal/business/order/domain/order.go", "count": 1, "reason": "HTTP client moves behind a port in acme/order#2."},
+    {"rule": "fake/legacy-func", "scope": "internal/business/order/domain/order.go:Order.LegacyTotal", "count": 1, "reason": "Removed with the v1 API.", "until": "2099-12-31"}
+  ]
+}
