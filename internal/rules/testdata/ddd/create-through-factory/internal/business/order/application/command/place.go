@@ -1,7 +1,13 @@
 // Package command holds the order commands.
 package command
 
-import "example.com/svc/internal/business/order/domain"
+import (
+	"errors"
+
+	"example.com/svc/internal/business/order/domain"
+)
+
+var errEmpty = errors.New("empty address")
 
 // Draft builds the factory's parameter type, which is plain data.
 func Draft(id, email string) domain.OrderDraft {
@@ -59,4 +65,18 @@ func Unset() domain.Address {
 func Total(a, b domain.Money) domain.Money {
 	extra := domain.Money{Cents: 50} // allowed: Sum takes Money, so it is an operation and Money has no factory
 	return domain.Sum(domain.Sum(a, b), extra)
+}
+
+func parsed(raw string) (domain.Address, error) {
+	if raw == "" {
+		return domain.Address{}, errEmpty // allowed: the zero value beside an error is no value the caller uses
+	}
+	address, err := domain.ParseAddress(raw)
+	if err != nil {
+		return domain.Address{}, err // allowed
+	}
+	if address == (domain.Address{}) { // allowed: a zero value to compare with creates nothing
+		return domain.Address{}, nil // want `domain.Address is built outside domain without its factory`
+	}
+	return address, nil
 }

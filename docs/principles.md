@@ -81,7 +81,9 @@ What lint expects of a service, independent of the directories `new` and
   operation) or a `Validate()` method. Application and transport create
   such a type, its zero value (`new(T)`, `T{}`) included, through a factory
   and change it through its methods; a variable a factory assigns later is
-  declared with `var x T`. Application maps aggregates to DTOs and takes an
+  declared with `var x T`. A `T{}` returned beside an error that is not nil,
+  or one a value is compared with, is no value a caller uses and is written
+  freely. Application maps aggregates to DTOs and takes an
   aggregate from its repository or a factory. A type with neither is plain
   data, such as a factory's parameter type (`domain.UserDraft`), which any
   layer builds freely. `validate` tags state business invariants on domain

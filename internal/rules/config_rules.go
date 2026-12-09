@@ -13,7 +13,7 @@ var capabilityAndTopicsSync = Rule{
 	ID:        "config/capability-and-topics-sync",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/config/loader", Symbol: "Load"},
-	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
+	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`, declared, promoted or reached through a type alias; `message.Bind` kinds match `kafka.topics` in each `defaults.yml` that lists topics; a service whose message bus derives its topics from the bound handlers leaves `kafka.topics` out",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostTypes,
@@ -122,7 +122,7 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 	}
 	var out []Finding
 	for _, d := range m.Artifacts.Defaults {
-		if !hasSection(d, "kafka") {
+		if !d.Has("kafka", "topics") {
 			continue
 		}
 		topics := map[string]bool{}
@@ -157,15 +157,6 @@ func consumedKind(m *project.Model, c consumer) (string, bool) {
 		return "", false
 	}
 	return contract.ProtoPackage + "." + c.PayloadName, true
-}
-
-func hasSection(d project.Defaults, name string) bool {
-	for _, s := range d.Sections() {
-		if s.Value == name {
-			return true
-		}
-	}
-	return false
 }
 
 // defaultRebalanceTimeout is what a service without kafka.rebalance-timeout holds a rebalance for: the constant of the skeletons before that key.

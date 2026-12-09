@@ -28,6 +28,21 @@ False positives found by running `jimu lint` on four services.
   identifier, such as `secret_ref` and `token_id`.
 - Fixed: `arch/provider-placement` and `tx/app-transactor-only` reported
   test support packages (`*test`).
+- Fixed: `contract/breaking` stopped the run with exit code 2 when
+  `buf.yaml` names a module outside git's tracking, such as a link to a
+  dependency's contracts: the merge-base had none of its files, so the
+  contracts there failed to compile. The module is now read from the work
+  tree on both sides.
+- Fixed: `ddd/no-stale-aggregate-reuse` reported a loop that loads or takes
+  another aggregate on each turn, and a retry that reads the aggregate
+  again, as a change after `Save`.
+- Fixed: `config/capability-and-topics-sync` missed a `Validate` reached
+  through a type alias or promoted from an embedded type, and compared
+  `message.Bind` kinds with `kafka.topics` in a `defaults.yml` without that
+  key.
+- Changed: `ddd/create-through-factory` lets `T{}` pass where it creates no
+  value a caller uses: returned beside an error other than `nil`, or as
+  what a value is compared with (`docs/principles.md`, Domain objects).
 
 ## v0.2.1
 

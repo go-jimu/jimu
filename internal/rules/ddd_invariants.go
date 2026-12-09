@@ -137,7 +137,7 @@ func invariantField(info *types.Info, m *project.Model, expr ast.Expr) (types.Ty
 var createThroughFactory = Rule{
 	ID:        "ddd/create-through-factory",
 	Kind:      KindDesign,
-	Checks:    "application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals (`T{}` included), conversions such as `domain.Email(s)` and `new(T)` belong to domain and infrastructure, which restores persisted state with literals; `var x T` declares a variable a factory assigns later; test support packages (`*test`) are exempt",
+	Checks:    "application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals (`T{}` included), conversions such as `domain.Email(s)` and `new(T)` belong to domain and infrastructure, which restores persisted state with literals; `T{}` returned beside an error other than `nil` and `T{}` that a value is compared with are placeholders any layer writes; `var x T` declares a variable a factory assigns later; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -163,7 +163,11 @@ func checkCreateThroughFactory(pass *analysis.Pass, m *project.Model, role proje
 		return
 	}
 	for _, f := range productionFiles(pass) {
+		unused := unusedZeros(pass.TypesInfo, f)
 		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.CompositeLit); ok && unused[lit] {
+				return true
+			}
 			for _, c := range createdValues(pass.TypesInfo, n) {
 				named, invariants := invariantType(m, c.typ)
 				if !invariants {
@@ -183,6 +187,38 @@ func checkCreateThroughFactory(pass *analysis.Pass, m *project.Model, role proje
 			return true
 		})
 	}
+}
+
+// unusedZeros returns the empty literals of f that create no value a caller uses: one returned beside an error that is not nil, and one a value is compared with.
+func unusedZeros(info *types.Info, f *ast.File) map[*ast.CompositeLit]bool {
+	out := map[*ast.CompositeLit]bool{}
+	mark := func(e ast.Expr) {
+		if lit, ok := ast.Unparen(e).(*ast.CompositeLit); ok && len(lit.Elts) == 0 {
+			out[lit] = true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.ReturnStmt:
+			if len(n.Results) < 2 {
+				return true
+			}
+			last := n.Results[len(n.Results)-1]
+			if t := info.TypeOf(last); t == nil || !isErrorType(t) || info.Types[last].IsNil() {
+				return true
+			}
+			for _, r := range n.Results[:len(n.Results)-1] {
+				mark(r)
+			}
+		case *ast.BinaryExpr:
+			if n.Op == token.EQL || n.Op == token.NEQ {
+				mark(n.X)
+				mark(n.Y)
+			}
+		}
+		return true
+	})
+	return out
 }
 
 func createdValues(info *types.Info, n ast.Node) []created {

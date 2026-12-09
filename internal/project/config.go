@@ -56,6 +56,11 @@ func (c Defaults) Sections() []Setting {
 	return out
 }
 
+// Has reports whether the path of keys names a value of any kind.
+func (c Defaults) Has(keys ...string) bool {
+	return c.node(keys) != nil
+}
+
 // Lookup returns the scalar at the path of keys.
 func (c Defaults) Lookup(keys ...string) (Setting, bool) {
 	n := c.node(keys)

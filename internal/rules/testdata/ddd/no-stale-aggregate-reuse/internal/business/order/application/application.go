@@ -79,3 +79,70 @@ func (a *Application) PayAfterCommit(ctx context.Context, id string) error {
 		return a.orders.Save(ctx, order) // want `domain.Order is saved a second time after Save`
 	})
 }
+
+// PayEach loads, changes and saves one order per turn of the loop.
+func (a *Application) PayEach(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := order.Pay(); err != nil { // allowed: each turn loads its own aggregate
+			return err
+		}
+		if err := a.orders.Save(ctx, order); err != nil { // allowed
+			return err
+		}
+	}
+	return nil
+}
+
+// PayAll changes and saves each order it is given.
+func (a *Application) PayAll(ctx context.Context, orders []*domain.Order) error {
+	for _, order := range orders {
+		if err := order.Pay(); err != nil { // allowed: each turn takes the next aggregate
+			return err
+		}
+		if err := a.orders.Save(ctx, order); err != nil { // allowed
+			return err
+		}
+	}
+	return nil
+}
+
+// PayAgain loads the order again before it retries a lost race.
+func (a *Application) PayAgain(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	for range 3 {
+		if err := order.Pay(); err != nil { // allowed: a retry changes the aggregate it loaded again
+			return err
+		}
+		if err = a.orders.Save(ctx, order); err == nil { // allowed
+			return nil
+		}
+		if order, err = a.orders.Get(ctx, id); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// PayTwice changes and saves one loaded order on every turn.
+func (a *Application) PayTwice(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	for range 2 {
+		if err := order.Pay(); err != nil { // want `domain.Order.Pay changes the aggregate after Save`
+			return err
+		}
+		if err := a.orders.Save(ctx, order); err != nil {
+			return err
+		}
+	}
+	return nil
+}

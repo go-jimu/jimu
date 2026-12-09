@@ -1,11 +1,14 @@
 // Package cache is a capability.
 package cache
 
-// Config is the cache section.
-type Config struct{}
+// Settings is the cache section.
+type Settings struct{}
 
 // Validate checks the section.
-func (c Config) Validate() error { return nil }
+func (c Settings) Validate() error { return nil }
+
+// Config names the section's type as entries read it; the alias has the Validate of Settings.
+type Config = Settings
 
 // Module provides the capability.
 var Module = 1
