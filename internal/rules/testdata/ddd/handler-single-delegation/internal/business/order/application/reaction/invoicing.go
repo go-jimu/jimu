@@ -20,7 +20,7 @@ func (h *Invoicing) Listening() []event.Kind { return nil }
 // Handle pays and ships in one handler.
 func (h *Invoicing) Handle(ctx context.Context, e event.Event) {
 	_ = h.app.Pay(ctx, "id")  // allowed
-	_ = h.app.Ship(ctx, "id") // want `Handle calls a second use case, application.Application.Ship`
+	_ = h.app.Ship(ctx, "id") // want `Handle calls a second use case on one path, application.Application.Ship`
 }
 
 // Helper is a plain type in the same package, outside the rule.

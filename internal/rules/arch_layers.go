@@ -166,7 +166,7 @@ var layerDirection = Rule{
 var domainPort = Guidance{
 	Design:    "The domain model describes how a capability is reached instead of what the business needs, so a port is missing",
 	Principle: domainPrinciple,
-	Change:    "Name the capability as a Domain-owned Port in business terms (such as PaymentStatus), implement it with a Port adapter or repository in infrastructure, and inject it",
+	Change:    "Declare a Domain-owned Port named after the collaborator, with a method for each capability the domain needs (such as a Billing Port with Authorize), implement it with a Port adapter or repository in infrastructure, and inject it",
 }
 
 var domainUseCase = Guidance{
@@ -187,7 +187,7 @@ var domainDenylist = Rule{
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaPkg), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Name the capability as a Domain-owned Port in business terms and implement it with the runtime in infrastructure",
+			Change:    "Declare a Domain-owned Port named after the collaborator, with a method for each capability the domain needs, and implement it with the runtime in infrastructure",
 		}},
 		{from: inLayer(project.LayerDomain), to: toContract, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",

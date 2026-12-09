@@ -1,11 +1,8 @@
 # Rules
 
-The catalog of `jimu lint` rules. IDs are `group/name` and are a public
-contract once released: never removed; a renamed rule keeps its old ID as
-an alias (`Rule.Aliases`), which `--rules`, `explain` and `jimu.lint.json`
-still accept with a notice naming the current ID. Until v0.1.0, the first
-release with lint, IDs change freely; the rules removed before it are listed
-at the end.
+The catalog of `jimu lint` rules. IDs are `group/name`; a renamed rule's
+old ID is recorded in the `CHANGELOG.md` (see
+[principles.md](principles.md#rule-lifecycle)).
 
 Columns:
 
@@ -45,10 +42,10 @@ the same change as the rule.
 | `arch/context-isolation` | design | `internal/business/<A>` reaches `<B>` through `<B>`'s published contracts; `<B>`'s packages and task contract stay inside `<B>` | error | import | syntax | always | implemented |
 | `arch/layer-direction` | design | dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg` | error | import | syntax | always | implemented |
 | `arch/domain-denylist` | design | domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers | error | import | syntax | always | implemented |
-| `arch/core-no-contrib-or-sdk` | design | application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure | error | import | syntax | always | implemented |
-| `arch/provider-placement` | design | each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; connect servers in transport, clients in infrastructure, interceptors and server composition in `internal/pkg`, handler registration in the context root package; fx in the context root package, `internal/pkg` and `cmd`; kafka/franz-go and asynq, which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database` | error | import | syntax | always | implemented |
+| `arch/core-no-contrib-or-sdk` | design | application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg` alone (`arch/provider-placement`); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure | error | import | syntax | always | implemented |
+| `arch/provider-placement` | design | each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database` | error | import | syntax | always | implemented |
 | `arch/contract-visibility` | design | private and public contracts in the owner's transport and root package and in other contexts' infrastructure; integration contracts in the owner's infrastructure and in other contexts' transport and infrastructure; task contracts in the owner's application and transport; external contracts named outside `<ctx>.<audience>.v<N>` in transport, infrastructure and the root package; `cmd` uses any contract | error | import | syntax | always | implemented |
-| `arch/entrypoint-and-pkg-isolation` | design | `cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts | error | import | syntax | always | implemented |
+| `arch/entrypoint-and-pkg-isolation` | design | `cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use contracts from other modules, such as an identity contract its issuer publishes | error | import | syntax | always | implemented |
 | `arch/pkg-runtime-modules` | design | each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes | error | custom | types | always | implemented |
 | `arch/no-generic-package-names` | design | a context holds its root package and the layer packages `domain`, `application`, `infrastructure`, `transport`; packages below a layer carry the name of what they own rather than `common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`, `models` | error | import | syntax | always | implemented |
 
@@ -56,57 +53,59 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `tx/no-raw-db-in-business` | design | business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database` | error | symbol | types | transaction | implemented |
-| `tx/app-transactor-only` | design | application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport and domain use only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown` | error | symbol | types | transaction | implemented |
+| `tx/no-raw-db-in-business` | contract | business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database` | error | symbol | types | transaction | implemented |
+| `tx/app-transactor-only` | design | application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport uses only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`, and leaves a `Transactor` it holds to `ddd/transport-thin-adapter`; domain leaves `transaction` to application (`arch/domain-denylist`) | error | symbol | types | transaction | implemented |
 | `tx/no-nested-within` | design | a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)` | error | tx | ssa | transaction | implemented |
-| `tx/single-aggregate-per-within` | design | each `Within` saves one aggregate: one Repository `Save` per transaction | error | tx | ssa | transaction | implemented |
-| `tx/no-background-ctx-in-within` | design | inside a transaction callback, repositories and dispatchers get the callback's ctx | error | tx | ssa | transaction | implemented |
-| `tx/no-external-io-in-within` | design | `Within`/`DoWithin` callbacks hold database writes; `Publish`, `Enqueue`, generated RPC clients and `http.Client` run before the transaction or after commit | error | tx | ssa | transaction | implemented |
+| `tx/single-aggregate-per-within` | design | each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one Repository `Save`, and a `Save` in a loop counts as many | error | tx | ssa | transaction | implemented |
+| `tx/no-background-ctx-in-within` | contract | inside a transaction callback, repositories and dispatchers get the callback's ctx | error | tx | ssa | transaction | implemented |
+| `tx/no-external-io-in-within` | design | `Within`/`DoWithin` callbacks call Repositories, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` and idempotency, and domain code, Ports the context's `domain` package implements included; other Domain and Application Ports and `task.Enqueuer.Enqueue` run before the transaction or after commit | error | tx | ssa | transaction | implemented |
+| `tx/outcome-unknown-before-cancel` | design | transport error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded` | error | custom | types | transaction | implemented |
 | `outbox/dispatch-inside-tx` | design | `Save` and `DispatchAll` share one `Within`/`DoWithin` | error | tx | ssa | outbox | implemented |
 | `outbox/publish-pure-translation` | design | `publish.Bind` translators read the event alone, leaving `time.Now()` out, and set `OccurredAt` and `Payload` | error | custom | types | outbox | implemented |
-| `outbox/markdone-tail` | design | `outbox.MarkDone(ctx)` is the last step inside the transaction callback | warning | tx | ssa | outbox | implemented |
-| `outbox/event-json-tags` | contract | exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags | error | tag | types | always | implemented |
+| `outbox/markdone-tail` | contract | `outbox.MarkDone(ctx)` runs inside a transaction callback, and the `Within`/`DoWithin` that holds it is the last call with effects in its function, such as the Event Handler's `Handle` | error | tx | ssa | outbox | implemented |
+| `outbox/event-json-tags` | contract | exported fields of domain types implementing `event.Event`, and of their payload types (the struct types of the same domain package that their fields reach through pointers, slices, arrays, maps and nested structs), carry explicit snake_case `json` tags | error | tag | types | always | implemented |
 | `outbox/event-validate-receiver` | contract | value-type events implementing `Validate() error` use a value receiver | error | custom | types | event | implemented |
-| `outbox/handler-name-unique` | contract | `outbox.Bind`, `outbox.NewHandler` and `publish.Bind` handler names are constants, unique in the repository | error | registry | types | outbox | implemented |
+| `outbox/handler-name-unique` | contract | `outbox.Bind`, `outbox.NewHandler` and `publish.Bind` handler names are constants or zero-argument calls to a function whose body returns one, unique in the repository | error | registry | types | outbox | implemented |
 | `idempotency/snapshot-json-tags` | contract | exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags | error | tag | types | idempotency | implemented |
 | `idempotency/fingerprint-no-secret` | contract | `idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`) | error | custom | types | idempotency | implemented |
-| `idempotency/scope-unique` | contract | `idempotency.Request.Scope` is a constant, unique in the repository | error | registry | types | idempotency | implemented |
-| `inbox/consumer-unique` | contract | `inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository | error | registry | types | inbox | implemented |
+| `idempotency/scope-unique` | contract | `idempotency.Request.Scope` is a constant or a zero-argument call to a function whose body returns one, unique in the repository | error | registry | types | idempotency | implemented |
+| `inbox/consumer-unique` | contract | `inbox.Within`/`JoinTx`/`Middleware` consumer names are constants or zero-argument calls to a function whose body returns one, unique in the repository | error | registry | types | inbox | implemented |
 | `message/publisher-placement` | design | business code uses `message.Publisher` in infrastructure | error | symbol | types | messaging | implemented |
 | `task/kind-unique-and-periodic` | contract | `task.Definition.Kind` is unique and reads `<ctx>.<segments>.v<N>`, starting with the owning context and ending with the payload version; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID` | error | registry | types | tasks | implemented |
 | `task/no-exec-info-in-domain` | design | `task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg`; business decisions take their inputs from the task payload | error | symbol | types | tasks | implemented |
 | `async/middleware-order` | contract | in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover` | error | custom | types | messaging or tasks | implemented |
 | `retry/predicate-safety` | contract | `retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out | error | custom | types | retry | implemented |
-| `fsm/contract-rules` | design | state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; transitions are defined outside infrastructure | error | custom | types | fsm | implemented |
+| `fsm/must-freeze` | contract | state machines are frozen with `fsm.MustFreeze` in package-level variables | error | custom | types | fsm | implemented |
+| `fsm/state-label-format` | style | `fsm.StateLabel` literals read `<aggregate>.<state>` in lowercase snake_case, such as `order.paid` | error | custom | types | fsm | implemented |
+| `fsm/transitions-outside-infra` | design | state machine transitions (`AddTransition`, `RegisterStateBuilder`) are defined outside infrastructure, next to the aggregate | error | custom | types | fsm | implemented |
 
 ## Runtime and wiring
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `lifecycle/last-in-fx-options` | contract | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | implemented |
-| `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | implemented |
-| `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | implemented |
-| `wiring/context-module-shape` | design | each context's root package exposes one `fx.Module("business.<ctx>", ...)` | error | custom | syntax | always | implemented |
+| `wiring/context-module-shape` | design | each context's root package exposes one `fx.Module("business.<ctx>", ...)` as its `Module`, which an entry under `cmd` composes directly or through a module it composes | error | custom | types | always | implemented |
 | `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
+| `wiring/lifecycle-last` | contract | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | implemented |
+| `wiring/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants or zero-argument calls to a function whose body returns one, unique in the repository | error | registry | types | always | implemented |
+| `wiring/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | implemented |
 
 ## DDD model and placement
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `ddd/handler-single-delegation` | design | each transport method and event handler calls at most one Application or Query method; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call | error | custom | ssa | always | implemented |
-| `ddd/no-infra-tags-in-domain` | design | domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events | error | tag | types | always | implemented |
-| `ddd/no-validate-tags-outside-domain` | design | in `internal/business`, `validate:"..."` tags state business invariants on domain types; transport input states wire checks in its contract | error | tag | syntax | always | implemented |
-| `ddd/change-through-methods` | design | outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
-| `ddd/create-through-factory` | design | application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
-| `ddd/pure-mapping` | design | a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/handler-single-delegation` | design | every execution path through a transport method or event handler, same-package helpers included, calls at most one Application or Query method, and a call in a loop counts as many; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call | error | custom | ssa | always | implemented |
+| `ddd/no-infra-tags-in-domain` | design | domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events and their payload types (as `outbox/event-json-tags` defines them) | error | tag | types | always | implemented |
+| `ddd/validate-tags-in-domain-or-transport` | design | in `internal/business`, `validate:"..."` tags state business invariants on domain types and wire checks on transport request types; application and infrastructure types carry plain fields | error | tag | syntax | always | implemented |
+| `ddd/change-through-methods` | design | outside domain and infrastructure, domain types with invariants (a type with a factory, an exported function of its domain package returning it or a pointer to it, optionally with an error, such as `NewOrder` or `ParseEmail`, or with a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/create-through-factory` | design | application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals, conversions such as `domain.Email(s)`, `new(T)` and `var x T` belong to domain and infrastructure, which restores persisted state with literals; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
+| `ddd/pure-mapping` | design | a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs, and a mapping that returns an aggregate from an application type obtains it from a factory; test support packages (`*test`) are exempt | error | custom | types | always | implemented |
 | `ddd/convert-copy-mutable-fields` | design | a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies `[]byte`, slices and maps | warning | custom | types | always | implemented |
 | `ddd/no-stale-aggregate-reuse` | design | a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, `agg` is only read, assembled or drained | error | custom | ssa | always | implemented |
-| `ddd/cqrs-query-read-only` | design | `application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases | error | symbol | types | always | implemented |
+| `ddd/cqrs-query-read-only` | design | `application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard, task Enqueuer, the `message/inbox` types and domain Repositories belong to use cases | error | symbol | types | always | implemented |
 | `ddd/transport-thin-adapter` | design | transport calls application use cases and queries, which own domain Repositories and the Transactor | error | symbol | types | always | implemented |
 | `ddd/port-no-lifecycle-methods` | design | domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`; a handle a port method returns, such as a subscription, may have `Close` | error | custom | types | always | implemented |
-| `ddd/outcome-unknown-before-cancel` | design | transport error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded` | error | custom | types | transaction | implemented |
 | `ddd/no-wrapper-for-adopted-contracts` | design | code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them | warning | custom | types | always | implemented |
-| `ddd/one-port-per-authority` | design | a context reaches each authority, the contract or client module its Port adapters depend on, through one Port per layer (domain, application) named after the channel; adapters reaching only `net/http` stay out of scope | warning | custom | types | always | implemented |
+| `ddd/one-port-per-collaborator` | design | a context reaches each collaborator, the other context or system known by the contract or client module its Port adapters depend on, through one Port per layer (domain, application) named after the collaborator; adapters reaching only `net/http` stay out of scope | warning | custom | types | always | implemented |
 
 ## Errors and logging
 
@@ -122,8 +121,9 @@ the same change as the rule.
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
 | `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | implemented |
-| `schema/table-owner-exclusive` | design | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | implemented |
-| `schema/columns-by-table-role` | design | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | implemented |
+| `schema/table-owner-exclusive` | design | `TableName()` maps only tables the context owns | error | artifact | artifacts | schema | implemented |
+| `schema/sql-cross-owner` | design | constant SQL in a context names only tables the context owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal) | warning | artifact | artifacts | schema | implemented |
+| `schema/columns-by-table-role` | design | each table carries the columns of its role, named by `-- Role:`: an aggregate (the default) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns | error | artifact | artifacts | schema | implemented |
 | `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | implemented |
 | `schema/prohibited-types-and-ddl` | style | MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | implemented |
 | `schema/do-ddl-and-capability-sync` | contract | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | implemented |
@@ -147,7 +147,8 @@ the same change as the rule.
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
 | `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, every rule and rule clause keyed on component package paths (capabilities, dependency categories, known symbols) stays inactive | error | artifact | artifacts | always | implemented |
-| `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
+| `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: every full run fails on a retraction whose rationale starts with `[critical]`, and a change to `go.mod` fails on any retraction | error | network | network | always | implemented |
+| `health/stale-deps` | contract | go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules | warning | network | network | always | implemented |
 | `hygiene/readme-pointers` | style | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | implemented |
 
 ## Planned
@@ -156,23 +157,3 @@ the same change as the rule.
 |---|---|---|---|---|---|---|---|
 | `obs/no-manual-span-in-business` | design | domain, application and transport leave tracing to the runtime: `go.opentelemetry.io/otel/*` is imported in infrastructure and `internal/pkg` | error | import | syntax | always | planned |
 
-## Removed before release
-
-| ID | Where it went |
-|---|---|
-| `lifecycle/no-go-or-init-in-business` | Split: `lifecycle/no-init` and `lifecycle/runtime-name-unique`; how code uses goroutines is out of scope. |
-| `schema/layout-and-owner` | Split: `schema/table-owner` and `schema/patch-header`. |
-| `ddd/aggregate-mutate-via-methods` | `ddd/change-through-methods`, covering every domain type with invariants. |
-| `ddd/no-literal-aggregate-new` | `ddd/create-through-factory`, covering every domain type with invariants. |
-| `err/oops-no-double-wrap` | `err/oops-at-origin`, which also checks where an external error is first wrapped. |
-| `ddd/interface-compile-assertion` | Dropped: returning interfaces from constructors runs against Go practice, and fx injection already checks that an adapter implements its Port. |
-| `ddd/uuid-v7-only` | The skeleton's `.golangci.yml` (`forbidigo`). |
-| `arch/forbidden-deps` | The skeleton's `.golangci.yml` (`depguard`). |
-| `test/no-prod-import-test-pkgs` | The skeleton's `.golangci.yml` (`depguard`). |
-| `runtime/connect-server-hardening` | The skeleton's `.golangci.yml` (`gosec`) for `http.Server` timeouts; the interceptor order is the generated code. |
-| `runtime/no-log-full-option` | Dropped: a service decides how its entry logs its options. |
-| `xorm/quoted-column-tag` | Dropped: general style, not a go-jimu convention. |
-| `sql/query-shape` | Dropped: general SQL style. |
-| `schema/naming-and-comments` | Dropped: general schema style. |
-| `hygiene/ignore-requires-reason` | The exemption file `jimu.lint.json` requires a reason on every entry; inline `//jimu:ignore` is not supported. |
-| `proto/breaking-compat` | `contract/breaking`, so the group that cannot be exempted is one prefix. |

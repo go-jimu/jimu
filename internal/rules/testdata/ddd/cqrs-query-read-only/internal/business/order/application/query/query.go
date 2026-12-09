@@ -3,6 +3,8 @@ package query
 import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/idempotency"
+	"github.com/go-jimu/components/message/inbox"
+	"github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 
 	"example.com/svc/internal/business/order/domain"
@@ -20,4 +22,6 @@ type Orders struct {
 	dispatcher event.Dispatcher       // want `uses event\.Dispatcher`
 	guard      *idempotency.Guard     // want `uses idempotency\.Guard`
 	orders     domain.Repository      // want `uses domain\.Repository`
+	tasks      task.Enqueuer          // want `uses task\.Enqueuer`
+	messages   *inbox.Inbox           // want `uses inbox\.Inbox`
 }

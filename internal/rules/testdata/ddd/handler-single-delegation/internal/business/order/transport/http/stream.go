@@ -35,5 +35,5 @@ func (s *Stream) WatchAndPay(ctx context.Context, id string) error {
 		return err
 	}
 	defer sub.Close()
-	return s.app.Pay(ctx, id) // want `WatchAndPay calls a second use case, application.Application.Pay`
+	return s.app.Pay(ctx, id) // want `WatchAndPay calls a second use case on one path, application.Application.Pay`
 }

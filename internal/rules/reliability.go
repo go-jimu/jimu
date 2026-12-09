@@ -2,10 +2,8 @@ package rules
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
 	"regexp"
-	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -340,85 +338,4 @@ func alwaysTrue(e ast.Expr) bool {
 	}
 	id, ok := ast.Unparen(ret.Results[0]).(*ast.Ident)
 	return ok && id.Name == "true"
-}
-
-var fsmLabel = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
-
-const fsmPrinciple = "an aggregate's lifecycle is a domain rule, defined once next to the aggregate"
-
-var fsmContractRules = Rule{
-	ID:        "fsm/contract-rules",
-	Kind:      KindDesign,
-	Checks:    "state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; transitions are defined outside infrastructure",
-	Severity:  SeverityError,
-	Mechanism: MechCustom,
-	Cost:      CostTypes,
-	When:      []project.Capability{project.CapFSM},
-	Scope:     ScopePackage,
-	Analyzer:  customRule("fsm/contract-rules", "State machines are frozen package values with qualified labels.", checkFSM),
-}
-
-func checkFSM(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if pass.TypesInfo == nil {
-		return
-	}
-	rep := newReporter(pass)
-	for _, f := range productionFiles(pass) {
-		packageLevel := packageVarRanges(f)
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				checkFSMCall(pass, rep, role, n, packageLevel)
-			case *ast.BasicLit:
-				if n.Kind != token.STRING || !isNamedSymbol(pass.TypesInfo.TypeOf(n), "fsm.StateLabel") {
-					return true
-				}
-				if label := strings.Trim(n.Value, "\"`"); !fsmLabel.MatchString(label) {
-					rep.report(n.Pos(), "state label "+n.Value+" lacks its aggregate prefix", Guidance{
-						Design:    "The state name is detached from its aggregate, so stored states and logs lose their owner",
-						Principle: fsmPrinciple,
-						Change:    "Rename the label to <aggregate>." + strings.ToLower(label),
-					})
-				}
-			}
-			return true
-		})
-	}
-}
-
-func checkFSMCall(pass *analysis.Pass, rep *reporter, role project.Role, call *ast.CallExpr, packageLevel [][2]token.Pos) {
-	callee := calleeOf(pass.TypesInfo, call)
-	switch {
-	case isSymbol(callee, "fsm.MustFreeze") && !inRanges(packageLevel, call.Pos()):
-		rep.report(call.Pos(), "fsm.MustFreeze runs inside a function", Guidance{
-			Design:    "The state machine is rebuilt per call, so the lifecycle rule exists in many copies",
-			Principle: fsmPrinciple,
-			Change:    "Declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level in domain",
-		})
-	case isSymbol(callee, "fsm.StateMachine.AddTransition", "fsm.StateMachine.RegisterStateBuilder") && role.Layer == project.LayerInfrastructure:
-		rep.report(call.Pos(), "infrastructure defines state machine transitions", Guidance{
-			Design:    "An adapter decides the aggregate's lifecycle, so the domain rule sits in infrastructure",
-			Principle: fsmPrinciple,
-			Change:    "Define the states and transitions in the aggregate's domain package and let infrastructure persist the state",
-		})
-	}
-}
-
-func packageVarRanges(f *ast.File) [][2]token.Pos {
-	var out [][2]token.Pos
-	for _, d := range f.Decls {
-		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
-			out = append(out, [2]token.Pos{gd.Pos(), gd.End()})
-		}
-	}
-	return out
-}
-
-func inRanges(ranges [][2]token.Pos, pos token.Pos) bool {
-	for _, r := range ranges {
-		if pos >= r[0] && pos < r[1] {
-			return true
-		}
-	}
-	return false
 }

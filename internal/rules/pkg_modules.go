@@ -69,6 +69,35 @@ var moduleAnalyzer = &analysis.Analyzer{
 const runtimeModulePrinciple = "internal/pkg is runtime that every context shares, made of modules an entry composes"
 
 func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
+	pkgs, composed, hasEntry := composedModules(m, facts)
+	var out []Finding
+	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
+		mf := pkgs[path]
+		role := m.Role(path)
+		if role.Area != project.AreaPkg || strings.Contains(role.Sub, "/") {
+			continue
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(path, m.Module), "/")
+		switch {
+		case !mf.Module.IsValid():
+			out = append(out, Finding{Position: mf.Package, Message: Message(rel+" exports no Module", Guidance{
+				Design:    "The package sits in the shared runtime without a module, so its runtime role is unclear and every entry leaves it out",
+				Principle: runtimeModulePrinciple,
+				Change:    "Export a Module that provides the package's runtime and compose it from pkg.Module or the entry, or move a value without a runtime role to the context or library that owns it",
+			})})
+		case hasEntry && !composed[path]:
+			out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{
+				Design:    "The runtime module is declared and left out of every entry, so the process runs without it",
+				Principle: runtimeModulePrinciple,
+				Change:    "Compose " + rel + ".Module in the entry's fx options or in a module the entry composes, or delete the package",
+			})})
+		}
+	}
+	return out
+}
+
+// composedModules returns each package's module facts, the packages whose Module an entry under cmd composes directly or through composed modules, and whether the service has an entry.
+func composedModules(m *project.Model, facts []any) (map[string]*moduleFacts, map[string]bool, bool) {
 	pkgs := map[string]*moduleFacts{}
 	var entries []string
 	for _, f := range facts {
@@ -99,30 +128,7 @@ func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 			}
 		}
 	}
-	var out []Finding
-	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
-		mf := pkgs[path]
-		role := m.Role(path)
-		if role.Area != project.AreaPkg || strings.Contains(role.Sub, "/") {
-			continue
-		}
-		rel := strings.TrimPrefix(strings.TrimPrefix(path, m.Module), "/")
-		switch {
-		case !mf.Module.IsValid():
-			out = append(out, Finding{Position: mf.Package, Message: Message(rel+" exports no Module", Guidance{
-				Design:    "The package sits in the shared runtime without a module, so its runtime role is unclear and every entry leaves it out",
-				Principle: runtimeModulePrinciple,
-				Change:    "Export a Module that provides the package's runtime and compose it from pkg.Module or the entry, or move a value without a runtime role to the context or library that owns it",
-			})})
-		case len(entries) > 0 && !composed[path]:
-			out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{
-				Design:    "The runtime module is declared and left out of every entry, so the process runs without it",
-				Principle: runtimeModulePrinciple,
-				Change:    "Compose " + rel + ".Module in the entry's fx options or in a module the entry composes, or delete the package",
-			})})
-		}
-	}
-	return out
+	return pkgs, composed, len(entries) > 0
 }
 
 func mergeModuleFacts(a, b *moduleFacts) *moduleFacts {

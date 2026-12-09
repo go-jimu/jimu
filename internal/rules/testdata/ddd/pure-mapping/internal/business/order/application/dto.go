@@ -13,9 +13,12 @@ func toDTO(o *domain.Order) OrderDTO {
 	return OrderDTO{ID: o.ID, Status: o.Status} // allowed
 }
 
-func fromDTO(d OrderDTO) *domain.Order { // want `fromDTO assembles domain.Order from an application type`
-	o, _ := domain.NewOrder(d.ID)
-	return o
+func fromDTO(d OrderDTO) (*domain.Order, error) { // allowed: creating through the factory is creation
+	return domain.NewOrder(d.ID)
+}
+
+func restoredFromDTO(d OrderDTO) *domain.Order { // want `restoredFromDTO assembles domain.Order from an application type.*create it through its factory \(NewOrder\)`
+	return &domain.Order{ID: d.ID, Status: d.Status}
 }
 
 // Application runs the order use cases.

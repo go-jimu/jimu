@@ -202,12 +202,12 @@ mechanism and a new rule is usually a table row plus test data.
 | Import policy | source role → target role or dependency category, own or other context | `arch/*` |
 | Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `tx/app-transactor-only` |
 | Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `ddd/no-infra-tags-in-domain` |
-| Registered value | argument N of a call: constant, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
-| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA | `tx/*` |
+| Registered value | argument N of a call: a constant or a zero-argument call returning one, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
+| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
-Every rule carries metadata: ID (`group/name`) and deprecated aliases,
+Every rule carries metadata: ID (`group/name`),
 kind (see [principles.md](principles.md#rule-kinds)), severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
 capabilities or known symbols it needs, scope (`package` or `global`), its
 doc (an `explain` section for design and style rules, a go doc target,
@@ -282,14 +282,18 @@ too easily and a reviewer sees too rarely.
 flowchart LR
     c["components / contrib<br/>release a fix and<br/>retract the bad versions"] --> proxy[module proxy]
     r["go list -m -u -json"] -- query --> proxy
-    r --> crit["[critical] retraction<br/>every PR fails"]
-    r --> other["other retraction<br/>PRs changing go.mod fail,<br/>others warn"]
-    r --> dep["Deprecated<br/>warning"]
+    r --> crit["[critical] retraction<br/>health/retracted-deps:<br/>every full run fails"]
+    r --> other["other retraction<br/>health/retracted-deps when the change touches go.mod,<br/>health/stale-deps warns otherwise"]
+    r --> dep["Deprecated<br/>health/stale-deps warns"]
 ```
 
-- The rationale and a `go get` command come with the failure.
-- `GOPROXY=off` skips the check; an unreachable proxy warns locally and fails
-  when `CI=true`; partial runs never touch the network.
+- The rationale and a `go get` command come with the finding.
+- Both rules share one proxy query per run; partial runs never touch the
+  network.
+- A proxy jimu cannot ask is an environment problem, like the missing
+  merge-base of `contract/breaking`: `GOPROXY=off` skips both rules with a
+  notice; an unreachable proxy does the same locally and is an environment
+  error (exit 2) when `CI=true`.
 - Vulnerabilities go to the Go vulnerability database; the skeleton's CI runs
   `go run golang.org/x/vuln/cmd/govulncheck@<version>`.
 

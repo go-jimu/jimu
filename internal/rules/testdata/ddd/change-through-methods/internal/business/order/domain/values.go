@@ -26,3 +26,16 @@ type Customer struct {
 
 // NewCustomer creates a customer.
 func NewCustomer(name string) *Customer { return &Customer{Name: name} }
+
+// Address is a value type whose factory parses it.
+type Address struct {
+	City string
+}
+
+// ParseAddress parses an address line.
+func ParseAddress(line string) (Address, error) {
+	if line == "" {
+		return Address{}, errors.New("empty address")
+	}
+	return Address{City: line}, nil
+}

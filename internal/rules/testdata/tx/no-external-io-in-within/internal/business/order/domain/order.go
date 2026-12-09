@@ -7,49 +7,42 @@ import (
 	"github.com/go-jimu/components/event"
 )
 
-// OrderPlaced records a placed order.
-type OrderPlaced struct {
+// OrderCancelled records a cancelled order.
+type OrderCancelled struct {
 	OrderID string `json:"order_id"`
 }
 
 // Kind names the event.
-func (OrderPlaced) Kind() event.Kind { return "order.placed" }
+func (OrderCancelled) Kind() event.Kind { return "order.cancelled" }
 
 // Order is an aggregate.
 type Order struct {
 	ID     string
 	Status string
-	Lines  []string
+	Total  int64
 	Events event.Events
 }
 
 // NewOrder places an order.
-func NewOrder(id string) (*Order, error) {
-	o := &Order{ID: id}
-	o.Events.Add(OrderPlaced{OrderID: id})
-	return o, nil
+func NewOrder(id string, total int64) (*Order, error) {
+	return &Order{ID: id, Total: total}, nil
 }
 
-// Pay pays the order.
-func (o *Order) Pay() error {
+// Pay records the charge that paid the order.
+func (o *Order) Pay(chargeID string) error {
 	o.Status = "paid"
 	return nil
 }
 
-// Paid reports whether the order is paid.
-func (o *Order) Paid() bool { return o.Status == "paid" }
+// Cancel cancels the order.
+func (o *Order) Cancel() error {
+	o.Status = "cancelled"
+	o.Events.Add(OrderCancelled{OrderID: o.ID})
+	return nil
+}
 
 // Validate checks a restored order.
 func (o *Order) Validate() error { return nil }
-
-// Invoice is another aggregate.
-type Invoice struct {
-	ID     string
-	Events event.Events
-}
-
-// NewInvoice creates an invoice.
-func NewInvoice(id string) *Invoice { return &Invoice{ID: id} }
 
 // Repository stores orders.
 type Repository interface {
@@ -57,7 +50,20 @@ type Repository interface {
 	Save(ctx context.Context, order *Order) error
 }
 
-// InvoiceRepository stores invoices.
-type InvoiceRepository interface {
-	Save(ctx context.Context, invoice *Invoice) error
+// Payment is the Domain-owned Port to the payment provider.
+type Payment interface {
+	Charge(ctx context.Context, orderID string, amount int64) (string, error)
 }
+
+// DiscountPolicy decides the discount of an order.
+type DiscountPolicy interface {
+	Discount(order *Order) int64
+}
+
+// LoyaltyDiscount is the domain's DiscountPolicy for returning customers.
+type LoyaltyDiscount struct {
+	Percent int64
+}
+
+// Discount returns Percent of the order's total.
+func (d LoyaltyDiscount) Discount(order *Order) int64 { return order.Total * d.Percent / 100 }

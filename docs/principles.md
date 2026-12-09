@@ -24,9 +24,11 @@ go to the skeleton's `.golangci.yml`.
 A design rule's scope follows from what each layer is for. The vocabulary
 follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
 Port (named with the `Port` suffix) in `application`, and each is
-implemented by a Port adapter in `infrastructure`. A context reaches each
-authority (a contract package or client module) through one Port per layer,
-named after the channel, whose methods are that authority's capabilities.
+implemented by a Port adapter in `infrastructure`. A Port's collaborator is
+the other context or system it reaches, known by the contract package or
+client module its adapter depends on. A context reaches each collaborator
+through one Port per layer, named after the collaborator, whose methods are
+that collaborator's capabilities.
 
 Contracts and clients are judged by layer, never by file name or
 sub-package:
@@ -55,8 +57,9 @@ What lint expects of a service, independent of the directories `new` and
 `add` happen to generate:
 
 - **Contexts.** `internal/business/<ctx>` holds the context's root package
-  (its module, wiring and nothing else) and four layer packages: `domain`,
-  `application`, `infrastructure`, `transport`. A package below a layer
+  (its module, which an entry under `cmd` composes, its wiring and nothing
+  else) and four layer packages: `domain`, `application`, `infrastructure`,
+  `transport`. A package below a layer
   takes any name that states its responsibility (`application/command`,
   `transport/http`, `infrastructure/github`); names that state none
   (`common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`,
@@ -71,26 +74,48 @@ What lint expects of a service, independent of the directories `new` and
   missed renamed directory is preferred to false positives. `add` keeps
   generating the conventional directories (`application/query`,
   `transport/connectrpc`, ...); lint does not require them.
-- **Domain objects.** A domain type with invariants has a `NewXxx` factory
-  or a `Validate()` method. Application and transport create such a type
-  through its factory and change it through its methods; infrastructure
-  restores persisted state with literals and returns the object only after
-  `Validate()` passes. A type with neither is plain data, such as a
-  factory's parameter type (`domain.UserDraft`), which any layer builds
-  freely. Application maps entities to DTOs; DTOs are never assembled back
-  into entities.
-- **Transactions.** Application opens transactions; transport and domain
-  call no `Transactor` or `Within`, and transport uses only the
-  `transaction` package's error values to choose protocol codes. A
-  transaction callback holds `Save` and `DispatchAll`; loading and the
-  domain command run before it.
+- **Domain objects.** A domain type with invariants has a factory (an
+  exported function of its domain package returning the type or a pointer
+  to it, optionally with an error, such as `NewOrder` or `ParseEmail`) or a
+  `Validate()` method. Application and transport create such a type, its
+  zero value (`new(T)`, `var x T`) included, through a factory and change it
+  through its methods; application maps entities to DTOs and takes an
+  entity from its repository or a factory. A type with neither is plain
+  data, such as a factory's parameter type (`domain.UserDraft`), which any
+  layer builds freely. `validate` tags state business invariants on domain
+  fields and wire-format checks on transport request types, such as a
+  `transport/http` request body in a service without a contract for it.
+- **Restoring.** Infrastructure restores persisted state with literals and
+  checks its structural integrity, such as a non-empty ID and
+  `version >= 1`. Business invariants hold where state is created and
+  changed, so stored state already satisfied them; tightening an invariant
+  for data already stored is a data migration (`expand-contract`).
+- **Transactions.** Application opens transactions. Transport matches only
+  the `transaction` package's error values, to choose protocol codes, and
+  domain leaves `transaction` to application. A use case runs its domain
+  command after every gate, a check inside the transaction that can end the
+  use case first: the replay of `idempotency.DoWithin`, the deduplication
+  of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`. Without a
+  gate, loading and the command run before `Within`, and the callback holds
+  `Save` and `DispatchAll`, keeping the transaction short; optimistic
+  locking checks `version` at `Save`, so its load stays before `Within`.
+  With a gate, the callback loads after it. A command that reads only its
+  input, such as creating a User, may run before the gate. The callback
+  calls Repositories (recognised by the `Repository` suffix), transaction
+  participants such as `DispatchAll`, and domain code, Ports the context's
+  `domain` package implements included; every other Port runs before
+  `Within` or after commit, in a must-run Event Handler.
 - **Runtime: `internal/pkg`.** It holds what lets business code run and
   makes no business decision: initialisation and composition of
   infrastructure (database, Kafka, Redis, telemetry, the connect server, an
   authentication interceptor) and capability components built on those
   (event bus, outbox, task, idempotency). Each top-level package exports a
-  `Module` that an entry composes. Domain and application import none of it;
-  transport, infrastructure and other runtime modules may. A reusable value
+  `Module` that an entry composes. It reaches a context only through what
+  that context's module registers, and uses a contract from another
+  module, such as the identity contract its issuer publishes, directly.
+  Domain and
+  application import none of it; transport, infrastructure and other
+  runtime modules may. A reusable value
   with no runtime role goes elsewhere: a business concept to the context
   that owns it (other contexts reach it through that context's contract), a
   format shared across services to a contract in the IDL repository, a small
@@ -108,11 +133,8 @@ What lint expects of a service, independent of the directories `new` and
   `warning` informs. A rule ships once its false positives are fixed; a
   service adopting a new or tightened rule (at least a minor version)
   records its existing findings as exemptions with a reason and `until`.
-- IDs are a public contract once released and are never removed. A renamed
-  rule keeps its old ID as an alias: `--rules`, `explain` and
-  `jimu.lint.json` accept it and print a notice naming the current ID.
-  Before the first release that ships lint (v0.1.0), IDs change freely.
-- Implementing, changing or deprecating a rule updates its row in
+- An ID names its rule and changes whenever a clearer name helps.
+- Implementing, renaming, changing or deprecating a rule updates its row in
   `docs/rules.md` and the `CHANGELOG.md` in the same change.
 
 ## Wording
@@ -137,8 +159,9 @@ behaviour and makes it more available.
   imports net/http (net/http). The domain model describes how a capability
   is reached instead of what the business needs, so a port is missing:
   domain expresses business capabilities and rules in its own language.
-  Name the capability as a Domain-owned Port in business terms (such as
-  PaymentStatus), implement it with a Port adapter or repository in
+  Declare a Domain-owned Port named after the collaborator, with a method
+  for each capability the domain needs (such as a Billing Port with
+  Authorize), implement it with a Port adapter or repository in
   infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`
 - A contract diagnostic reads found → the runtime consequence → the change
   → `See go doc <package> <Symbol>`, pointing at the component's own go doc

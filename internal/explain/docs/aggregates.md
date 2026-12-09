@@ -2,10 +2,11 @@
 
 An aggregate is a domain struct holding `event.Events`: its factory
 creates it, its methods check the invariants and record Domain Events, and
-infrastructure restores it from stored rows and calls `Validate()`. Any
-domain type with a `NewXxx` factory or a `Validate()` method guards
-invariants the same way. Other models (data object, DTO, contract, read
-model) sit at boundaries and translate by value. The context `jimu add`
+infrastructure restores it from stored rows. Any domain type with a factory
+(an exported function of its package returning it, such as `NewOrder` or
+`ParseEmail`) or a `Validate()` method guards invariants the same way.
+Other models (data object, DTO, contract, read model) sit at boundaries and
+translate by value. The context `jimu add`
 generated is the reference shape.
 
 ## Aggregate boundaries
@@ -37,11 +38,15 @@ raise an event that a handler applies in its own transaction.
 
 ## ddd/create-through-factory
 
-Application or transport building such a type as a literal, or converting
-into it as in `domain.Email(s)`, skips the checks its factory makes. Which
-inputs does creating it take? Pass them to the factory, grouped in a plain
-parameter type when there are many. Infrastructure restores stored state
-with a literal and returns it once `Validate()` passes.
+Application or transport building such a type as a literal, converting
+into it as in `domain.Email(s)`, or declaring its zero value with `new(T)`
+or `var x T`, skips the checks its factory makes. Which inputs does creating
+it take? Pass them to the factory, grouped in a plain parameter type when
+there are many; a value filled in later starts as a pointer (`var x *T`).
+Infrastructure restores stored state with a literal and checks only its
+structure, such as a non-empty ID and `version >= 1`: the invariants held
+when the state was created and changed, and tightening one for stored data
+is a data migration (`expand-contract`).
 
 ## ddd/pure-mapping
 
@@ -49,7 +54,8 @@ A function mapping between a domain type and a DTO or data object that
 holds a Repository or Transactor, or does I/O, mixes loading with
 translation. Which caller needs the data? The repository, use case or
 handler loads it and passes the result to the mapping. Application maps
-entities to DTOs only; an entity comes from its repository or factory.
+entities to DTOs; a mapping from an application type to an entity calls the
+entity's factory, and a stored entity comes from its repository.
 
 ## ddd/convert-copy-mutable-fields
 
@@ -64,21 +70,22 @@ An `xorm`, `db`, `yaml` or `protobuf` tag on a domain type means a storage,
 configuration or wire format has entered the model. Which boundary owns
 that format? Give it its own model there (a data object in infrastructure,
 a DTO, the contract) and translate between the models there. Domain
-Events are the one domain type with `json` tags, because the outbox stores
-them as JSON.
+Events and the struct types their fields reach are the domain types with
+`json` tags, because the outbox stores them as JSON.
 
-## ddd/no-validate-tags-outside-domain
+## ddd/validate-tags-in-domain-or-transport
 
-In `internal/business`, a `validate` tag on a command, DTO or data object
-states an invariant where the domain is blind to it. Which domain value
-does the rule belong to? Put the tag on that domain field, checked once by
-the factory or `Validate()`, and let commands carry plain fields; transport
-input states wire checks in its contract.
+In `internal/business`, a `validate` tag on an application command or DTO,
+or on an infrastructure data object, states an invariant where the domain
+is blind to it. Is it a business rule or a check on the wire format? A
+business rule goes on the domain field, checked once by the factory or
+`Validate()`, and the command carries plain fields; a wire-format check
+goes on the transport request type, or into the contract when one
+describes the request.
 
-## fsm/contract-rules
+## fsm/transitions-outside-infra
 
-A state machine built inside a function or in infrastructure spreads the
-aggregate's lifecycle across copies and layers. Which aggregate owns these
-states? Define its machine in that aggregate's domain package as a
-package-level `var <agg>Machine = fsm.MustFreeze(...)`, checked when the
-package loads, with labels `<aggregate>.<state>` such as `order.paid`.
+Transitions defined in infrastructure put the aggregate's lifecycle in an
+adapter. Which aggregate owns these states? Define its states and
+transitions in that aggregate's domain package, and let infrastructure
+persist the current state.

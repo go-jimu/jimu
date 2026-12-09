@@ -50,7 +50,7 @@ var coreGuidance = Guidance{
 var coreNoContribOrSDK = Rule{
 	ID:        "arch/core-no-contrib-or-sdk",
 	Kind:      KindDesign,
-	Checks:    "application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
+	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg` alone (`arch/provider-placement`); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -67,7 +67,7 @@ var coreNoContribOrSDK = Rule{
 			Guidance: Guidance{
 				Design:    "The use case calls another system over HTTP itself, so the Application Port for that system is missing",
 				Principle: "application reaches other systems through Application Ports, and infrastructure adapters translate",
-				Change:    "Name what the use case needs from the system as an Application Port (such as PaymentPort) and implement it with a Port adapter in infrastructure that makes the HTTP call",
+				Change:    "Declare an Application Port named after the system, with a method for each capability the use case needs (such as BillingPort with Authorize), and implement it with a Port adapter in infrastructure that makes the HTTP call",
 			},
 		},
 		{
@@ -92,7 +92,7 @@ var runtimeOnly = func(s Source) bool {
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; connect servers in transport, clients in infrastructure, interceptors and server composition in `internal/pkg`, handler registration in the context root package; fx in the context root package, `internal/pkg` and `cmd`; kafka/franz-go and asynq, which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,

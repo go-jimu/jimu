@@ -1,5 +1,84 @@
 # Change log
 
+## v0.1.2
+
+Review of the principles and rules (go-jimu/jimu#14).
+
+- Fixed: the transaction principle (`docs/principles.md`, `explain
+  transactions`) required the domain command before every transaction
+  callback, which breaks a retried state-dependent command under
+  `idempotency.DoWithin` or a redelivered one under `inbox.JoinTx`. A use
+  case now runs its command after every gate (idempotency replay, inbox
+  deduplication, `FOR UPDATE` lock); without one, the short callback with
+  `Save` and `DispatchAll` stays the default.
+- Changed: rule IDs name their rules and change whenever a clearer name
+  helps; aliases and the deprecated-ID notices of `--rules`, `explain` and
+  `jimu.lint.json` are removed. Renamed: `lifecycle/last-in-fx-options` →
+  `wiring/lifecycle-last`, `lifecycle/runtime-name-unique` →
+  `wiring/runtime-name-unique`, `lifecycle/no-init` → `wiring/no-init`,
+  `ddd/outcome-unknown-before-cancel` → `tx/outcome-unknown-before-cancel`,
+  `ddd/no-validate-tags-outside-domain` →
+  `ddd/validate-tags-in-domain-or-transport`, `ddd/one-port-per-authority`
+  → `ddd/one-port-per-collaborator`. Exemptions under an old ID need the
+  new one.
+- Changed: severity is fixed per rule; a finding no longer carries its own.
+  The constant-SQL heuristic of `schema/table-owner-exclusive` moves to the
+  new `schema/sql-cross-owner` (warning); retractions that only warned and
+  deprecated modules move from `health/retracted-deps` to the new
+  `health/stale-deps` (warning). An unreachable module proxy is a skip
+  notice locally and an environment error (exit 2) under `CI=true`, not a
+  finding.
+- Changed: `fsm/contract-rules` is split into `fsm/must-freeze` (contract),
+  `fsm/state-label-format` (style) and `fsm/transitions-outside-infra`
+  (design).
+- Changed: `tx/no-external-io-in-within` reports calls to Domain and
+  Application Ports (interfaces without the `Repository` suffix, unless the
+  context's domain implements them) and `task.Enqueuer.Enqueue` inside
+  transaction callbacks; its Publish, `net/http` and RPC-client checks,
+  which layer rules already cover, are removed.
+- Changed: `ddd/handler-single-delegation` and
+  `tx/single-aggregate-per-within` count per execution path: one use case
+  or one `Save` per branch passes; a call or `Save` in a loop is reported.
+- Changed: `outbox/markdone-tail` is a contract rule (error): MarkDone may
+  sit anywhere in its transaction callback, and a call with effects after
+  the transaction holding it is reported, as its go doc requires.
+- Changed: `tx/no-raw-db-in-business` and `tx/no-background-ctx-in-within`
+  are contract rules pointing at their go doc.
+- Changed: `ddd/create-through-factory` leaves infrastructure to restore
+  with literals and check structure only; business invariants hold at
+  creation and change. Any exported domain function returning the type
+  (such as `ParseEmail`) is a factory, also for
+  `ddd/change-through-methods`; `new(T)` and `var x T` of such types are
+  reported in application and transport.
+- Changed: `ddd/pure-mapping` leaves alone a mapping that creates an
+  aggregate through its factory.
+- Changed: `ddd/validate-tags-in-domain-or-transport` allows `validate` tags
+  on transport request types.
+- Changed: `ddd/no-infra-tags-in-domain` and `outbox/event-json-tags` cover
+  every struct an event's fields reach in its domain package; tag rules
+  also check fields of anonymous nested structs.
+- Changed: `ddd/cqrs-query-read-only` also reports `task.Enqueuer` and
+  `message/inbox` types in `application/query`.
+- Changed: `wiring/context-module-shape` also requires each context's
+  `Module` to be composed by a `cmd` entry.
+- Changed: `schema/columns-by-table-role` accepts `-- Role: child` (no
+  required columns) and `-- Role: append-only` (`id`, `created_at`), and
+  reports an unknown role.
+- Changed: `arch/entrypoint-and-pkg-isolation` lets `internal/pkg` use
+  contracts from other modules, such as the identity contract
+  `internal/pkg/actor` verifies.
+- Changed: `tx/app-transactor-only` checks `*transaction.Manager` in
+  application and transaction machinery in transport; a domain import of
+  `transaction` is reported by `arch/domain-denylist`, a Transactor held in
+  transport by `ddd/transport-thin-adapter`.
+- Changed: Ports are named after their collaborator, with a method per
+  capability (`Billing.Authorize`, `BillingPort`), in every diagnostic and
+  document; Checks of `arch/provider-placement`,
+  `arch/core-no-contrib-or-sdk` and the registered-value rules state what
+  they check.
+- Fixed: `jimu new --with messaging` observes Kafka message handling
+  (`kafka.WithObserver`), as the other async runtimes are.
+
 ## v0.1.1
 
 - Removed: the CI dependency budget (`make budget`). The modules jimu adds

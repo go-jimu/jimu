@@ -33,12 +33,9 @@ func runLint(env Env, args []string) int {
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
 	}
-	selected, unknown, renamed := rules.Select(*selector)
+	selected, unknown := rules.Select(*selector)
 	if len(unknown) > 0 {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--rules %q matches no rule; go tool jimu explain lists the rule IDs and groups", strings.Join(unknown, ",")))
-	}
-	for _, notice := range renamed {
-		writeNote(env.Stderr, *asJSON, "warning", notice)
 	}
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}

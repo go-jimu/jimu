@@ -11,13 +11,25 @@ import (
 var tableOwnerExclusive = Rule{
 	ID:        "schema/table-owner-exclusive",
 	Kind:      KindDesign,
-	Checks:    "`TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic)",
+	Checks:    "`TableName()` maps only tables the context owns",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},
 	Scope:     ScopeGlobal,
 	Global:    joinGlobal(persistenceAnalyzer, checkTableOwnerExclusive),
+}
+
+var sqlCrossOwner = Rule{
+	ID:        "schema/sql-cross-owner",
+	Kind:      KindDesign,
+	Checks:    "constant SQL in a context names only tables the context owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal)",
+	Severity:  SeverityWarning,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapSchema},
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(persistenceAnalyzer, checkSQLCrossOwner),
 }
 
 var doDDLAndCapabilitySync = Rule{
@@ -89,15 +101,24 @@ func checkTableOwnerExclusive(m *project.Model, facts []any) []Finding {
 				fmt.Sprintf("%s.TableName in %s maps table %s, whose -- Owner: is %s", mp.Type, owner, mp.Table, st.table.Owner),
 				ownedGuide(owner, mp.Table, st.table.Owner))})
 		}
+	}
+	return out
+}
+
+func checkSQLCrossOwner(m *project.Model, facts []any) []Finding {
+	tables := tablesByName(m)
+	var out []Finding
+	for _, p := range persistence(facts) {
 		if m.Role(p.Pkg).Area != project.AreaBusiness {
 			continue
 		}
+		owner := mapper(m, p.Pkg)
 		for _, ref := range p.SQL {
 			st, ok := tables[ref.Table]
 			if !ok || st.table.Owner == "" || st.table.Owner == owner {
 				continue
 			}
-			out = append(out, Finding{Position: ref.Pos, Table: ref.Table, Severity: SeverityWarning, Message: Message(
+			out = append(out, Finding{Position: ref.Pos, Table: ref.Table, Message: Message(
 				fmt.Sprintf("constant SQL in %s names table %s, whose -- Owner: is %s", owner, ref.Table, st.table.Owner),
 				ownedGuide(owner, ref.Table, st.table.Owner))})
 		}
@@ -107,7 +128,7 @@ func checkTableOwnerExclusive(m *project.Model, facts []any) []Finding {
 
 func ownedGuide(ctx, table, owner string) Guidance {
 	return Guidance{
-		Design:    "This context maps another context's table, so the two share a persistence model across their boundary",
+		Design:    "This context reads or writes another context's table, so the two share a persistence model across their boundary",
 		Principle: "a context reads and writes the tables it owns and reaches other data through the owner's published contract",
 		Change:    fmt.Sprintf("Read %s through %s's contract or a Port adapter in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
 	}

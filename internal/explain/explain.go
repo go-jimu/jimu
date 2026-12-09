@@ -23,9 +23,6 @@ func Write(w io.Writer, name string) error {
 		return nil
 	}
 	if r, ok := rules.Lookup(name); ok {
-		if r.ID != name {
-			fmt.Fprintf(w, "%s\n\n", rules.Renamed(name, r))
-		}
 		return writeRule(w, r)
 	}
 	d, s, ok := Lookup(name)

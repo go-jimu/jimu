@@ -3,8 +3,11 @@ package rules
 import (
 	"go/ast"
 	"go/types"
+	"maps"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -19,12 +22,52 @@ const modulePrinciple = "a bounded context composes itself in its module, declar
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
 	Kind:      KindDesign,
-	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)`",
+	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)` as its `Module`, which an entry under `cmd` composes directly or through a module it composes",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("wiring/context-module-shape", "Every context has one module in its root package.", checkContextModuleShape),
+	Cost:      CostTypes,
+	Scope:     ScopeGlobal,
+	Analyzer:  withModuleFacts(customRule("wiring/context-module-shape", "Every context has one module in its root package, composed by an entry.", checkContextModuleShape)),
+	Global:    &Global{Run: checkContextModulesComposed},
+}
+
+func withModuleFacts(rule func(*project.Model) *analysis.Analyzer) func(*project.Model) *analysis.Analyzer {
+	return func(m *project.Model) *analysis.Analyzer {
+		a := rule(m)
+		return &analysis.Analyzer{
+			Name:       a.Name,
+			Doc:        a.Doc,
+			Requires:   append(append([]*analysis.Analyzer(nil), a.Requires...), moduleAnalyzer),
+			ResultType: reflect.TypeFor[*moduleFacts](),
+			Run: func(pass *analysis.Pass) (any, error) {
+				if _, err := a.Run(pass); err != nil {
+					return nil, err
+				}
+				return pass.ResultOf[moduleAnalyzer], nil
+			},
+		}
+	}
+}
+
+func checkContextModulesComposed(m *project.Model, facts []any) []Finding {
+	pkgs, composed, hasEntry := composedModules(m, facts)
+	if !hasEntry {
+		return nil
+	}
+	var out []Finding
+	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
+		mf, role := pkgs[path], m.Role(path)
+		if role.Area != project.AreaBusiness || role.Layer != project.LayerRoot || !mf.Module.IsValid() || composed[path] {
+			continue
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(path, m.Module), "/")
+		out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{
+			Design:    "The context is declared and left out of every entry, so the process runs without its handlers and use cases",
+			Principle: "a bounded context composes itself in its module, and the process runs the contexts its entries compose",
+			Change:    "Compose " + rel + ".Module in the entry's fx options before pkg.Lifecycle, as jimu add does, or delete the context",
+		})})
+	}
+	return out
 }
 
 func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -232,7 +275,7 @@ func containsType(ts []types.Type, t types.Type) bool {
 }
 
 var lastInFxOptions = Rule{
-	ID:        "lifecycle/last-in-fx-options",
+	ID:        "wiring/lifecycle-last",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Lifecycle"},
 	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
@@ -240,7 +283,7 @@ var lastInFxOptions = Rule{
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
+	Analyzer:  customRule("wiring/lifecycle-last", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
 }
 
 func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role) {

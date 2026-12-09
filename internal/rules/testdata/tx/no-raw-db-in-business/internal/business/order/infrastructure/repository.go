@@ -9,7 +9,7 @@ import (
 )
 
 type orderRepository struct {
-	engine *xorm.Engine // want `internal/business/order/infrastructure uses xorm\.Engine\. Business code holds a database handle outside the caller`
+	engine *xorm.Engine // want `internal/business/order/infrastructure uses xorm\.Engine\. Statements on this handle run on the connection pool`
 	db     *jimuxorm.DB // allowed
 }
 

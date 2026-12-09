@@ -9,14 +9,14 @@ import (
 )
 
 var noInit = Rule{
-	ID:        "lifecycle/no-init",
+	ID:        "wiring/no-init",
 	Kind:      KindStyle,
 	Checks:    "hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("lifecycle/no-init", "Hand-written packages set up state in constructors.", checkNoInit),
+	Analyzer:  customRule("wiring/no-init", "Hand-written packages set up state in constructors.", checkNoInit),
 }
 
 func checkNoInit(pass *analysis.Pass, m *project.Model, _ project.Role) {

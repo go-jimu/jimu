@@ -71,36 +71,35 @@ func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruc
 	return saves, dispatches
 }
 
-const markDonePrinciple = "an Event Handler's writes and its outbox record commit together"
-
 var markDoneTail = Rule{
 	ID:        "outbox/markdone-tail",
-	Kind:      KindDesign,
-	Checks:    "`outbox.MarkDone(ctx)` is the last step inside the transaction callback",
-	Severity:  SeverityWarning,
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox", Symbol: "MarkDone"},
+	Checks:    "`outbox.MarkDone(ctx)` runs inside a transaction callback, and the `Within`/`DoWithin` that holds it is the last call with effects in its function, such as the Event Handler's `Handle`",
+	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapOutbox},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("outbox/markdone-tail", "MarkDone closes the handler's transaction.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
+	Analyzer: regionRule("outbox/markdone-tail", "The transaction that calls MarkDone completes the event.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
 		rep := newReporter(pass)
 		for _, fn := range r.SSA.SrcFuncs {
 			eachCall(fn, func(call ssa.CallInstruction) {
 				if !isSymbol(calleeFunc(call.Common()), "outbox.MarkDone") {
 					return
 				}
-				switch {
-				case r.RegionOf(call) == nil:
+				region := r.RegionOf(call)
+				if region == nil {
 					rep.report(call.Pos(), "outbox.MarkDone runs outside a transaction callback", Guidance{
-						Design:    "The handler marks its outbox record done apart from its writes, so a crash between them loses or repeats the work",
-						Principle: markDonePrinciple,
-						Change:    "Open Within around the handler's writes and return outbox.MarkDone(ctx) from its callback",
+						Design: "MarkDone stores the event's progress in the transaction ctx is in, so without one it fails and the handler's writes commit apart from that progress",
+						Change: "Open Within around the handler's writes and call outbox.MarkDone(ctx) inside its callback",
 					})
-				case callsAfter(call):
-					rep.report(call.Pos(), "more calls follow outbox.MarkDone in the transaction callback", Guidance{
-						Design:    "Writes follow the done mark, so the record reads done before the handler's work",
-						Principle: markDonePrinciple,
-						Change:    "Put the writes before outbox.MarkDone and return its error",
+					return
+				}
+				if after := effectAfter(region.Open); after != nil {
+					rep.report(after.Pos(), callName(calleeFunc(after.Common()))+" runs after the transaction that calls outbox.MarkDone", Guidance{
+						Design: "That transaction completes the event, so the outbox records it done and a failure of this call is lost",
+						Change: "Run this effect before the transaction that calls outbox.MarkDone, and make that transaction the last thing Handle does",
 					})
 				}
 			})
@@ -110,35 +109,14 @@ var markDoneTail = Rule{
 
 var errorPackages = map[string]bool{"errors": true, "fmt": true, "github.com/samber/oops": true}
 
-func callsAfter(call ssa.CallInstruction) bool {
-	start := call.Block()
-	after := false
-	for _, instr := range start.Instrs {
-		if instr == call {
-			after = true
-			continue
+func effectAfter(call ssa.CallInstruction) ssa.CallInstruction {
+	var found ssa.CallInstruction
+	eachAfter(call, func(instr ssa.Instruction) {
+		if c, ok := instr.(ssa.CallInstruction); ok && found == nil && significantCall(c) {
+			found = c
 		}
-		if after && significantCall(instr) {
-			return true
-		}
-	}
-	seen := map[*ssa.BasicBlock]bool{start: true}
-	queue := append([]*ssa.BasicBlock(nil), start.Succs...)
-	for len(queue) > 0 {
-		blk := queue[0]
-		queue = queue[1:]
-		if seen[blk] {
-			continue
-		}
-		seen[blk] = true
-		for _, instr := range blk.Instrs {
-			if significantCall(instr) {
-				return true
-			}
-		}
-		queue = append(queue, blk.Succs...)
-	}
-	return false
+	})
+	return found
 }
 
 func significantCall(instr ssa.Instruction) bool {

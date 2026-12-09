@@ -17,6 +17,42 @@ CREATE TABLE `shipment` ( -- want "aggregate table shipment lacks version and up
 ) ENGINE=InnoDB COMMENT='Shipments';
 
 -- Owner: order
+-- Role: child
+-- Order lines, saved with their Order.
+CREATE TABLE `order_items` ( -- allowed
+  `order_id` varchar(36) NOT NULL COMMENT 'Order',
+  `sku` varchar(64) NOT NULL COMMENT 'SKU',
+  `quantity` int unsigned NOT NULL COMMENT 'Quantity',
+  PRIMARY KEY (`order_id`, `sku`)
+) ENGINE=InnoDB COMMENT='Order lines';
+
+-- Owner: order
+-- Role: append-only
+-- Every status an Order passed through.
+CREATE TABLE `order_audit` ( -- allowed
+  `id` varchar(36) NOT NULL COMMENT 'ID',
+  `order_id` varchar(36) NOT NULL COMMENT 'Order',
+  `status` tinyint NOT NULL COMMENT 'Status',
+  `created_at` bigint NOT NULL COMMENT 'Recorded',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB COMMENT='Order audit log';
+
+-- Owner: order
+-- Role: append-only
+CREATE TABLE `order_events` ( -- want "append-only table order_events lacks created_at.*-- Role: child"
+  `id` varchar(36) NOT NULL COMMENT 'ID',
+  `payload` json NOT NULL COMMENT 'Payload',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB COMMENT='Order events';
+
+-- Owner: order
+-- Role: lookup
+CREATE TABLE `order_codes` ( -- want "table order_codes declares -- Role: lookup"
+  `code` varchar(16) NOT NULL COMMENT 'Code',
+  PRIMARY KEY (`code`)
+) ENGINE=InnoDB COMMENT='Order codes';
+
+-- Owner: order
 -- Role: projection
 -- Daily orders, projected from OrderPlaced.
 CREATE TABLE `order_daily` ( -- allowed

@@ -154,7 +154,7 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 			return
 		}
 		callee, bindings := funcValue(common.Value)
-		if common.IsInvoke() || callee == nil || !w.follows(callee) {
+		if common.IsInvoke() || callee == nil || !followsIn(w.pkg, callee) {
 			return
 		}
 		inner := map[ssa.Value]bool{}
@@ -172,7 +172,7 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 	})
 }
 
-func (w *regionWalker) follows(fn *ssa.Function) bool {
+func followsIn(pkg *ssa.Package, fn *ssa.Function) bool {
 	if fn.Blocks == nil {
 		return false
 	}
@@ -182,7 +182,7 @@ func (w *regionWalker) follows(fn *ssa.Function) bool {
 	if fn.Origin() != nil {
 		fn = fn.Origin()
 	}
-	return fn.Pkg == w.pkg
+	return fn.Pkg == pkg
 }
 
 func txMask(fn *ssa.Function, tx map[ssa.Value]bool) string {

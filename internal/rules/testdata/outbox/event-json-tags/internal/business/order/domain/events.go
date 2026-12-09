@@ -25,5 +25,41 @@ func (*OrderCancelled) Kind() event.Kind { return "order.cancelled" }
 
 // Money is a value object, not an event.
 type Money struct {
-	Amount int64 // allowed: only events need json tags
+	Amount int64 // allowed: only events and the structs their fields reach need json tags
+}
+
+// OrderShipped is a Domain Event whose payload nests other structs.
+type OrderShipped struct {
+	OrderID string            `json:"order_id"` // allowed
+	Items   []ShippedItem     `json:"items"`    // allowed
+	Carrier *Carrier          `json:"carrier"`  // allowed
+	Parcels map[string]Parcel `json:"parcels"`  // allowed
+	Address struct {
+		City string // want `event OrderShipped\.Address\.City has an implicit json name.*json:"city"`
+	} `json:"address"`
+}
+
+// Kind names the event.
+func (OrderShipped) Kind() event.Kind { return "order.shipped" }
+
+// ShippedItem is a line of OrderShipped, reached through a slice.
+type ShippedItem struct {
+	SKU      string // want `event payload ShippedItem\.SKU has an implicit json name.*json:"sku"`
+	Quantity int    `json:"quantity"` // allowed
+}
+
+// Carrier is reached through a pointer.
+type Carrier struct {
+	Name     string   `json:"Name"`     // want `event payload Carrier\.Name has json tag "Name"`
+	Tracking Tracking `json:"tracking"` // allowed
+}
+
+// Tracking is reached through a nested struct field.
+type Tracking struct {
+	Code string // want `event payload Tracking\.Code has an implicit json name`
+}
+
+// Parcel is reached through a map value.
+type Parcel struct {
+	Weight int // want `event payload Parcel\.Weight has an implicit json name`
 }

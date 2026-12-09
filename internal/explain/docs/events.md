@@ -16,8 +16,8 @@ message or an enqueued task runs must-run through `event/outbox`: the event
 commits with the aggregate and its handlers retry until they succeed, so
 they are idempotent, and a failure that will always fail wraps
 `retry.ErrPermanent`. When a message must follow
-a handler's own success, the handler dispatches a new event in its
-transaction and calls `outbox.MarkDone(ctx)` as its last step.
+a handler's own success, the handler dispatches a new event in the
+transaction that calls `outbox.MarkDone(ctx)`, the last thing it does.
 
 ## Polling deadlines
 

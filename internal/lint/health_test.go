@@ -1,11 +1,13 @@
 package lint_test
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,19 +70,10 @@ func healthModule(t *testing.T, p *proxy) string {
 	return dir
 }
 
-func retractedDeps(t *testing.T) rules.Rule {
-	t.Helper()
-	r, ok := rules.Lookup("health/retracted-deps")
-	if !ok {
-		t.Fatal("health/retracted-deps is not registered")
-	}
-	return r
-}
-
 func runHealth(t *testing.T, dir string, patterns []string, changes *lint.Changes) *lint.Result {
 	t.Helper()
-	r := retractedDeps(t)
-	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Rules: []rules.Rule{r}, Registry: []rules.Rule{r}, Changes: changes})
+	health := rules.InGroup("health")
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Rules: health, Registry: health, Changes: changes})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -91,8 +84,8 @@ func findings(res *lint.Result) map[string]lint.Diagnostic {
 	out := map[string]lint.Diagnostic{}
 	for _, d := range res.Diagnostics {
 		subject, _, _ := strings.Cut(d.Message, ":")
-		for _, m := range []string{"critical", "deprecated", "fine", "plain", "proxy"} {
-			if strings.Contains(subject, "go-jimu/"+m+" ") || (m == "proxy" && strings.Contains(subject, "module proxy")) {
+		for _, m := range []string{"critical", "deprecated", "fine", "plain"} {
+			if strings.Contains(subject, "go-jimu/"+m+" ") {
 				out[m] = d
 			}
 		}
@@ -100,26 +93,33 @@ func findings(res *lint.Result) map[string]lint.Diagnostic {
 	return out
 }
 
+const (
+	retracted = "health/retracted-deps"
+	stale     = "health/stale-deps"
+)
+
 func TestRetractedAndDeprecatedModules(t *testing.T) {
 	dir := healthModule(t, startProxy(t))
 	tests := []struct {
 		name    string
 		changes *lint.Changes
-		want    map[string]rules.Severity
+		want    map[string]string
 	}{
-		{"go.mod unchanged", &lint.Changes{Files: []string{"internal/business/a/domain/a.go"}}, map[string]rules.Severity{"critical": rules.SeverityError, "plain": rules.SeverityWarning, "deprecated": rules.SeverityWarning}},
-		{"changes unknown", nil, map[string]rules.Severity{"critical": rules.SeverityError, "plain": rules.SeverityWarning, "deprecated": rules.SeverityWarning}},
-		{"go.mod changed", &lint.Changes{Files: []string{"go.mod"}}, map[string]rules.Severity{"critical": rules.SeverityError, "plain": rules.SeverityError, "deprecated": rules.SeverityWarning}},
+		{"go.mod unchanged", &lint.Changes{Files: []string{"internal/business/a/domain/a.go"}}, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale}},
+		{"changes unknown", nil, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale}},
+		{"go.mod changed", &lint.Changes{Files: []string{"go.mod"}}, map[string]string{"critical": retracted, "plain": retracted, "deprecated": stale}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := findings(runHealth(t, dir, []string{"./..."}, tt.changes))
-			if len(got) != len(tt.want) {
-				t.Errorf("findings %+v, want one for each of %v", got, tt.want)
+			res := runHealth(t, dir, []string{"./..."}, tt.changes)
+			got := findings(res)
+			if len(got) != len(tt.want) || len(res.Diagnostics) != len(tt.want) {
+				t.Errorf("findings %+v, want one for each of %v", res.Diagnostics, tt.want)
 			}
-			for m, sev := range tt.want {
-				if got[m].Severity != sev {
-					t.Errorf("%s: severity %q, want %q (%+v)", m, got[m].Severity, sev, got[m])
+			for m, id := range tt.want {
+				r, _ := rules.Lookup(id)
+				if got[m].Rule != id || got[m].Severity != r.Severity {
+					t.Errorf("%s: reported by %s as %s, want %s as %s (%+v)", m, got[m].Rule, got[m].Severity, id, r.Severity, got[m])
 				}
 			}
 		})
@@ -154,8 +154,14 @@ func TestProxyOffSkipsTheCheck(t *testing.T) {
 	dir := healthModule(t, p)
 	t.Setenv("GOPROXY", "off")
 	before := p.requests.Load()
-	if res := runHealth(t, dir, []string{"./..."}, nil); len(res.Diagnostics) != 0 {
+	res := runHealth(t, dir, []string{"./..."}, nil)
+	if len(res.Diagnostics) != 0 {
 		t.Errorf("GOPROXY=off reported %+v, want the check skipped", res.Diagnostics)
+	}
+	for _, id := range []string{retracted, stale} {
+		if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.HasPrefix(w, id+" skipped: GOPROXY=off") }) {
+			t.Errorf("warnings %q lack the notice that %s skipped", res.Warnings, id)
+		}
 	}
 	if p.requests.Load() != before {
 		t.Error("GOPROXY=off still reached the proxy")
@@ -174,24 +180,53 @@ func TestPartialRunsNeverTouchTheNetwork(t *testing.T) {
 	}
 }
 
-func TestAnUnreachableProxyWarnsLocallyAndFailsInCI(t *testing.T) {
+func TestAnUnreachableProxySkipsLocallyAndIsAnEnvironmentErrorInCI(t *testing.T) {
 	dir := healthModule(t, startProxy(t))
 	unreachable := httptest.NewServer(http.NotFoundHandler())
 	unreachable.Close()
 	t.Setenv("GOPROXY", strings.Replace(unreachable.URL, "http://", "https://jimu:s3cret@", 1))
-	for _, tt := range []struct {
-		ci   string
-		want rules.Severity
-	}{{"", rules.SeverityWarning}, {"true", rules.SeverityError}} {
-		t.Setenv("CI", tt.ci)
-		got := findings(runHealth(t, dir, []string{"./..."}, nil))
-		d, ok := got["proxy"]
-		if !ok || d.Severity != tt.want {
-			t.Errorf("CI=%q: findings %+v, want one %s about the module proxy", tt.ci, got, tt.want)
+
+	res := runHealth(t, dir, []string{"./..."}, nil)
+	if len(res.Diagnostics) != 0 || len(res.Environment) != 0 {
+		t.Errorf("CI unset: diagnostics %+v, environment %v; want only a notice", res.Diagnostics, res.Environment)
+	}
+	for _, id := range []string{retracted, stale} {
+		if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.HasPrefix(w, id+" skipped: the module proxy") }) {
+			t.Errorf("CI unset: warnings %q lack the notice that %s skipped", res.Warnings, id)
 		}
-		if strings.Contains(d.Message, "s3cret") {
-			t.Errorf("finding leaks the proxy credentials: %q", d.Message)
+	}
+
+	t.Setenv("CI", "true")
+	res = runHealth(t, dir, []string{"./..."}, nil)
+	if len(res.Diagnostics) != 0 || len(res.Environment) != 2 {
+		t.Fatalf("CI=true: diagnostics %+v, environment %v; want one environment error per health rule", res.Diagnostics, res.Environment)
+	}
+	for _, err := range res.Environment {
+		if !strings.Contains(err.Error(), "module proxy") {
+			t.Errorf("environment error %q does not name the module proxy", err)
 		}
+	}
+	for _, text := range append(res.Warnings, errors.Join(res.Environment...).Error()) {
+		if strings.Contains(text, "s3cret") {
+			t.Errorf("output leaks the proxy credentials: %q", text)
+		}
+	}
+}
+
+func TestOneRunAsksTheProxyOnceForBothHealthRules(t *testing.T) {
+	p := startProxy(t)
+	dir := healthModule(t, p)
+	health := rules.InGroup("health")
+	var counts []int64
+	for _, selected := range [][]rules.Rule{health, health[2:], health[1:]} {
+		before := p.requests.Load()
+		if _, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: health}); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		counts = append(counts, p.requests.Load()-before)
+	}
+	if counts[1] == 0 || counts[2] != counts[1] {
+		t.Errorf("proxy requests after a warm-up run: %d for one health rule, %d for both; want the same nonzero count", counts[1], counts[2])
 	}
 }
 

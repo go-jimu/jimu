@@ -308,13 +308,9 @@ func (pl *plan) factsOf(r rules.Rule, units []*unit) []any {
 }
 
 func (pl *plan) globalDiagnostic(r rules.Rule, f rules.Finding) Diagnostic {
-	severity := r.Severity
-	if f.Severity == rules.SeverityWarning {
-		severity = rules.SeverityWarning
-	}
 	return Diagnostic{
 		Rule:     r.ID,
-		Severity: severity,
+		Severity: r.Severity,
 		File:     pl.relative(f.Position.Filename),
 		Line:     f.Position.Line,
 		Column:   f.Position.Column,

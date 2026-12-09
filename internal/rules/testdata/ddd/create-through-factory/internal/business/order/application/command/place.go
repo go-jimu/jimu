@@ -17,3 +17,23 @@ func Email(s string) domain.Email {
 func Customer(name string) *domain.Customer {
 	return &domain.Customer{Name: name} // want `domain.Customer is built outside domain without its factory.*NewCustomer`
 }
+
+// Ship builds a value whose factory parses it.
+func Ship(city string) domain.Address {
+	return domain.Address{City: city} // want `domain.Address is built outside domain without its factory.*\(ParseAddress\)`
+}
+
+// ShipTo parses the address through its factory.
+func ShipTo(line string) (domain.Address, error) {
+	return domain.ParseAddress(line) // allowed
+}
+
+// Blank starts orders and emails from their zero values.
+func Blank(id string) (*domain.Order, domain.Email, *domain.Order, domain.OrderDraft) {
+	order := new(domain.Order)  // want `new\(domain.Order\) creates a zero domain.Order outside domain without its factory.*declare a value assigned later as \*domain.Order`
+	var email domain.Email      // want `var email declares a zero domain.Email outside domain without its factory`
+	var later *domain.Order     // allowed: a pointer filled in later
+	var draft domain.OrderDraft // allowed: plain data
+	draft.ID = id
+	return order, email, later, draft
+}

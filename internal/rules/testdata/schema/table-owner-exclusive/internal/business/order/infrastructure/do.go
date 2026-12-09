@@ -15,6 +15,4 @@ func (invoiceDO) TableName() string { return "invoice" } // want "invoiceDO.Tabl
 
 const countOrders = "SELECT COUNT(*) FROM `order` WHERE id = ?" // allowed
 
-const sumInvoices = `SELECT SUM(amount) FROM invoice WHERE order_id = ?` // want "constant SQL in order names table invoice, whose -- Owner: is billing"
-
-const message = "the invoice from billing" // allowed
+const sumInvoices = `SELECT SUM(amount) FROM invoice WHERE order_id = ?` // allowed

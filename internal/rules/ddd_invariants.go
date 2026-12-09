@@ -1,7 +1,9 @@
 package rules
 
 import (
+	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -24,12 +26,33 @@ func invariantType(m *project.Model, t types.Type) (*types.Named, bool) {
 }
 
 func hasFactory(n *types.Named) bool {
-	fn, ok := n.Obj().Pkg().Scope().Lookup("New" + n.Obj().Name()).(*types.Func)
-	if !ok {
+	return len(factories(n)) > 0
+}
+
+func factories(n *types.Named) []string {
+	scope := n.Obj().Pkg().Scope()
+	var out []string
+	for _, name := range scope.Names() {
+		if fn, ok := scope.Lookup(name).(*types.Func); ok && isFactoryOf(fn, n) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// isFactoryOf reports whether fn is an exported function of n's package returning n or a pointer to it, optionally with an error.
+func isFactoryOf(fn *types.Func, n *types.Named) bool {
+	sig := fn.Signature()
+	if !fn.Exported() || fn.Pkg() != n.Obj().Pkg() || sig.Recv() != nil {
 		return false
 	}
-	results := fn.Signature().Results()
-	return results.Len() > 0 && namedTypeOf(results.At(0).Type()) == n
+	results := sig.Results()
+	switch {
+	case results.Len() == 2 && isErrorType(results.At(1).Type()):
+	case results.Len() != 1:
+		return false
+	}
+	return namedTypeOf(results.At(0).Type()) == n
 }
 
 func hasValidate(n *types.Named) bool {
@@ -41,7 +64,7 @@ func hasValidate(n *types.Named) bool {
 var changeThroughMethods = Rule{
 	ID:        "ddd/change-through-methods",
 	Kind:      KindDesign,
-	Checks:    "outside domain and infrastructure, domain types with invariants (a `NewXxx` factory or a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt",
+	Checks:    "outside domain and infrastructure, domain types with invariants (a type with a factory, an exported function of its domain package returning it or a pointer to it, optionally with an error, such as `NewOrder` or `ParseEmail`, or with a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -106,97 +129,102 @@ func invariantField(info *types.Info, m *project.Model, expr ast.Expr) (types.Ty
 var createThroughFactory = Rule{
 	ID:        "ddd/create-through-factory",
 	Kind:      KindDesign,
-	Checks:    "application and transport create domain types with invariants through their factory, leaving struct literals and conversions such as `domain.Email(s)` to domain; infrastructure restores persisted state with literals and returns the value after `Validate()` passes; test support packages (`*test`) are exempt",
+	Checks:    "application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals, conversions such as `domain.Email(s)`, `new(T)` and `var x T` belong to domain and infrastructure, which restores persisted state with literals; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/create-through-factory", "Domain types with invariants come from factories or validated restores.", checkCreateThroughFactory),
+	Analyzer:  customRule("ddd/create-through-factory", "Domain types with invariants come from their factories.", checkCreateThroughFactory),
+}
+
+const built = "%s is built outside domain without its factory"
+
+// created is a domain value an expression or declaration brings into being without a factory.
+type created struct {
+	pos   token.Pos
+	typ   types.Type
+	found string
+	zero  bool
 }
 
 func checkCreateThroughFactory(pass *analysis.Pass, m *project.Model, role project.Role) {
 	if role.Area != project.AreaBusiness || isTestSupport(pass.Pkg) || pass.TypesInfo == nil {
 		return
 	}
-	switch role.Layer {
-	case project.LayerApplication, project.LayerTransport, project.LayerInfrastructure:
-	default:
+	if role.Layer != project.LayerApplication && role.Layer != project.LayerTransport {
 		return
 	}
 	for _, f := range productionFiles(pass) {
-		for _, d := range f.Decls {
-			validates := callsValidate(pass.TypesInfo, m, d)
-			ast.Inspect(d, func(n ast.Node) bool {
-				pos, t, ok := createdValue(pass.TypesInfo, n)
-				if !ok {
-					return true
-				}
-				named, invariants := invariantType(m, t)
+		ast.Inspect(f, func(n ast.Node) bool {
+			for _, c := range createdValues(pass.TypesInfo, n) {
+				named, invariants := invariantType(m, c.typ)
 				if !invariants {
-					return true
+					continue
 				}
 				name := typeName(named)
-				switch {
-				case role.Layer != project.LayerInfrastructure:
-					reportAt(pass, pos.Pos(), name+" is built outside domain without its factory", Guidance{
-						Design:    "The caller assembles the domain value itself, so the factory that enforces its invariants is bypassed",
-						Principle: invariantPrinciple,
-						Change:    "Create " + name + " through its domain factory" + factoryHint(named) + ", and pass the factory a plain parameter type when it needs many inputs",
-					})
-				case !validates:
-					reportAt(pass, pos.Pos(), enclosingName(d)+" restores "+name+" without calling Validate()", Guidance{
-						Design:    "The restored value enters the model unchecked, so stored state that breaks an invariant goes unnoticed",
-						Principle: invariantPrinciple + " on every path into the model",
-						Change:    "Call Validate() on the restored " + name + " before returning it, and return its error",
-					})
+				change := "Create " + name + " through its domain factory" + factoryHint(named) + ", and pass the factory a plain parameter type when it needs many inputs"
+				if c.zero {
+					change = "Create " + name + " through its domain factory" + factoryHint(named) + " where its inputs are known, and declare a value assigned later as *" + name
 				}
-				return true
-			})
-		}
+				reportAt(pass, c.pos, fmt.Sprintf(c.found, name), Guidance{
+					Design:    "The caller assembles the domain value itself, so the factory that enforces its invariants is bypassed",
+					Principle: invariantPrinciple,
+					Change:    change,
+				})
+			}
+			return true
+		})
 	}
 }
 
-func createdValue(info *types.Info, n ast.Node) (ast.Node, types.Type, bool) {
+func createdValues(info *types.Info, n ast.Node) []created {
 	switch n := n.(type) {
 	case *ast.CompositeLit:
-		return n, info.TypeOf(n), true
+		return []created{{pos: n.Pos(), typ: info.TypeOf(n), found: built}}
 	case *ast.CallExpr:
 		if tv, ok := info.Types[n.Fun]; ok && tv.IsType() && len(n.Args) == 1 {
-			return n, tv.Type, true
+			return []created{{pos: n.Pos(), typ: tv.Type, found: built}}
 		}
+		if isBuiltin(info, n.Fun, "new") && len(n.Args) == 1 {
+			if tv, ok := info.Types[n.Args[0]]; ok && tv.IsType() {
+				return []created{{pos: n.Pos(), typ: tv.Type, found: "new(%[1]s) creates a zero %[1]s outside domain without its factory", zero: true}}
+			}
+		}
+	case *ast.ValueSpec:
+		if n.Type == nil || len(n.Values) > 0 {
+			return nil
+		}
+		t := info.TypeOf(n.Type)
+		if _, isPointer := types.Unalias(t).(*types.Pointer); isPointer || t == nil {
+			return nil
+		}
+		var out []created
+		for _, name := range n.Names {
+			out = append(out, created{pos: name.Pos(), typ: t, found: "var " + name.Name + " declares a zero %s outside domain without its factory", zero: true})
+		}
+		return out
 	}
-	return nil, nil, false
+	return nil
+}
+
+func isBuiltin(info *types.Info, fun ast.Expr, name string) bool {
+	id, ok := ast.Unparen(fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	b, ok := info.Uses[id].(*types.Builtin)
+	return ok && b.Name() == name
 }
 
 func factoryHint(n *types.Named) string {
-	if hasFactory(n) {
-		return " (New" + n.Obj().Name() + ")"
+	names := factories(n)
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return " (" + names[0] + ")"
 	}
-	return ""
-}
-
-func enclosingName(d ast.Decl) string {
-	if fd, ok := d.(*ast.FuncDecl); ok {
-		return fd.Name.Name
-	}
-	return "the declaration"
-}
-
-func callsValidate(info *types.Info, m *project.Model, node ast.Node) bool {
-	found := false
-	ast.Inspect(node, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return !found
-		}
-		if fn, ok := calleeOf(info, call).(*types.Func); ok && fn.Name() == "Validate" {
-			if _, ok := invariantType(m, recvType(fn)); ok {
-				found = true
-			}
-		}
-		return !found
-	})
-	return found
+	return " (" + strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1] + ")"
 }
 
 func isTestSupport(pkg *types.Package) bool {

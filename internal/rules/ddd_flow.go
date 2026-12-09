@@ -142,7 +142,7 @@ func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
 var handlerSingleDelegation = Rule{
 	ID:        "ddd/handler-single-delegation",
 	Kind:      KindDesign,
-	Checks:    "each transport method and event handler calls at most one Application or Query method; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call",
+	Checks:    "every execution path through a transport method or event handler, same-package helpers included, calls at most one Application or Query method, and a call in a loop counts as many; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -156,6 +156,11 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		return
 	}
 	rep := newReporter(pass)
+	g := Guidance{
+		Design:    "The handler orchestrates use cases, so the application method that owns the flow is missing",
+		Principle: "transport translates a request into one use case or query and translates the result back",
+		Change:    "Name the whole flow as one Application method, orchestrate there, and call that method from the handler",
+	}
 	for _, fn := range s.SrcFuncs {
 		if fn.Parent() != nil || fn.Signature.Recv() == nil {
 			continue
@@ -163,42 +168,79 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		if role.Layer != project.LayerTransport && !isHandlerType(fn.Signature.Recv().Type(), pass.Pkg) {
 			continue
 		}
-		var calls []ssa.CallInstruction
-		returned := map[ssa.Value]bool{}
-		seen := map[*ssa.Function]bool{}
-		var visit func(*ssa.Function)
-		visit = func(f *ssa.Function) {
-			if seen[f] {
-				return
+		useCases := useCaseCalls(m, role, s.Pkg, fn)
+		paths := newPathCounter(func(call ssa.CallInstruction) bool { return useCases[call] }, delegationInline(s.Pkg))
+		for _, extra := range paths.Repeats(fn) {
+			found := fn.Name() + " calls a second use case on one path, " + callName(calleeFunc(extra.Common()))
+			if inLoop(extra.Block()) {
+				found = fn.Name() + " calls the use case " + callName(calleeFunc(extra.Common())) + " in a loop"
 			}
-			seen[f] = true
-			eachCall(f, func(call ssa.CallInstruction) {
-				if onReturned(call.Common(), returned) {
-					markReturned(call, returned)
-					return
-				}
-				if isUseCase(m, role, calleeFunc(call.Common())) {
-					calls = append(calls, call)
-					markReturned(call, returned)
-					return
-				}
-				if callee := call.Common().StaticCallee(); callee != nil && callee.Pkg == s.Pkg && callee.Blocks != nil && callee.Signature.Recv() == nil {
-					visit(callee)
-				}
-			})
-			for _, anon := range f.AnonFuncs {
-				visit(anon)
-			}
-		}
-		visit(fn)
-		for _, extra := range sortedByPos(calls)[min(1, len(calls)):] {
-			rep.report(extra.Pos(), fn.Name()+" calls a second use case, "+callName(calleeFunc(extra.Common())), Guidance{
-				Design:    "The handler orchestrates use cases, so the application method that owns the flow is missing",
-				Principle: "transport translates a request into one use case or query and translates the result back",
-				Change:    "Name the whole flow as one Application method, orchestrate there, and call that method from the handler",
-			})
+			rep.report(extra.Pos(), found, g)
 		}
 	}
+}
+
+func useCaseCalls(m *project.Model, role project.Role, pkg *ssa.Package, fn *ssa.Function) map[ssa.CallInstruction]bool {
+	calls := map[ssa.CallInstruction]bool{}
+	returned := map[ssa.Value]bool{}
+	seen := map[*ssa.Function]bool{}
+	var visit func(*ssa.Function)
+	visit = func(f *ssa.Function) {
+		if seen[f] {
+			return
+		}
+		seen[f] = true
+		eachCall(f, func(call ssa.CallInstruction) {
+			if onReturned(call.Common(), returned) {
+				markReturned(call, returned)
+				return
+			}
+			if isUseCase(m, role, calleeFunc(call.Common())) {
+				calls[call] = true
+				markReturned(call, returned)
+				return
+			}
+			if callee := packageHelper(pkg, call); callee != nil {
+				visit(callee)
+			}
+		})
+		for _, anon := range f.AnonFuncs {
+			visit(anon)
+		}
+	}
+	visit(fn)
+	return calls
+}
+
+func packageHelper(pkg *ssa.Package, call ssa.CallInstruction) *ssa.Function {
+	callee := call.Common().StaticCallee()
+	if callee == nil || callee.Pkg != pkg || callee.Blocks == nil || callee.Signature.Recv() != nil {
+		return nil
+	}
+	return callee
+}
+
+func delegationInline(pkg *ssa.Package) func(ssa.Instruction) *ssa.Function {
+	return func(instr ssa.Instruction) *ssa.Function {
+		switch instr := instr.(type) {
+		case ssa.CallInstruction:
+			return packageHelper(pkg, instr)
+		case *ssa.MakeClosure:
+			if fn, ok := instr.Fn.(*ssa.Function); ok && !calledDirectly(instr) {
+				return fn
+			}
+		}
+		return nil
+	}
+}
+
+func calledDirectly(closure *ssa.MakeClosure) bool {
+	for _, ref := range *closure.Referrers() {
+		if call, ok := ref.(ssa.CallInstruction); ok && call.Common().Value == closure {
+			return true
+		}
+	}
+	return false
 }
 
 func isUseCase(m *project.Model, from project.Role, f *types.Func) bool {

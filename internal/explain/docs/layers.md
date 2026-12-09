@@ -39,7 +39,9 @@ adapter forming. Which existing adapter should this code go through?
 
 `cmd` reaching into a layer package, or `internal/pkg` importing a context,
 puts context-specific code into shared wiring. Which context owns it? Export
-it from that context's module, which registers it with the runtime.
+it from that context's module, which registers it with the runtime. A
+contract from another module, such as the identity contract its issuer
+publishes, is the runtime's to use.
 
 ## arch/no-generic-package-names
 
@@ -56,8 +58,10 @@ application method or an `application/query` read.
 
 ## ddd/handler-single-delegation
 
-A transport method or an event, message or task handler calling a second
-Application or Query method is orchestrating. What single operation does
+A transport method or an event, message or task handler that calls a
+second Application or Query method on one execution path, or one in a
+loop, is orchestrating; a router that picks one use case per branch
+delegates once. What single operation does
 the request stand for? Name it as one Application method that also returns
 what the response needs; calls on what that method returned, such as a
 subscription's `Next` and `Close`, belong to it.
@@ -79,9 +83,11 @@ rules recognise its symbol.
 ## wiring/context-module-shape
 
 A context root package without one `fx.Module("business.<ctx>", ...)` has
-lost the single place that composes the context. Which module should own
-these providers? Declare one module in the root package and compose every
-layer's constructors there, as `jimu add` generates it.
+lost the single place that composes the context; a `Module` that no entry
+under `cmd` composes leaves the context out of the process. Which module
+should own these providers, and which entry runs them? Declare one module
+in the root package, compose every layer's constructors there, and list it
+in the entry's fx options, as `jimu add` generates both.
 
 ## wiring/handlers-bound-in-module
 

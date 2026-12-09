@@ -13,7 +13,7 @@ var genericNames = map[string]bool{
 var entrypointAndPkgIsolation = Rule{
 	ID:        "arch/entrypoint-and-pkg-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts",
+	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use contracts from other modules, such as an identity contract its issuer publishes",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -32,7 +32,9 @@ var entrypointAndPkgIsolation = Rule{
 		},
 		{
 			from: inArea(project.AreaPkg),
-			to:   func(_ Source, t Target) bool { return t.Role.Area == project.AreaBusiness || t.Contract != nil },
+			to: func(_ Source, t Target) bool {
+				return t.Role.Area == project.AreaBusiness || t.Contract != nil && t.Role.Area != project.AreaExternal
+			},
 			Guidance: Guidance{
 				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
 				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",

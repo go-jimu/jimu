@@ -22,7 +22,7 @@ var prohibitedTypesAndDDL = Rule{
 var columnsByTableRole = Rule{
 	ID:        "schema/columns-by-table-role",
 	Kind:      KindDesign,
-	Checks:    "standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection`",
+	Checks:    "each table carries the columns of its role, named by `-- Role:`: an aggregate (the default) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -76,17 +76,36 @@ func checkProhibitedTypesAndDDL(m *project.Model) []Finding {
 	return out
 }
 
-var standardColumns = []string{"id", "version", "created_at", "updated_at"}
+var roleColumns = map[string][]string{
+	"":            {"id", "version", "created_at", "updated_at"},
+	"aggregate":   {"id", "version", "created_at", "updated_at"},
+	"append-only": {"id", "created_at"},
+	"child":       nil,
+	"projection":  nil,
+}
+
+const tableRolePrinciple = "each table stores an aggregate, an aggregate's child entities, an append-only log or a projection, and its columns follow that role"
+
+const markRole = "mark its role above CREATE TABLE: -- Role: child for an aggregate's child entities saved with the root, -- Role: append-only for rows only inserted, -- Role: projection for a read model"
 
 func checkColumnsByTableRole(m *project.Model) []Finding {
 	var out []Finding
 	for _, s := range m.Artifacts.Schemas {
 		for _, t := range businessTables(s) {
-			if t.Role == "projection" || len(t.Columns) == 0 {
+			required, known := roleColumns[t.Role]
+			if !known {
+				out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("table %s declares -- Role: %s", t.Name, t.Role), Guidance{
+					Design:    "The table names a role outside the ones that decide its columns, so its shape goes unchecked",
+					Principle: tableRolePrinciple,
+					Change:    "Write -- Role: child, append-only or projection, or delete the line for an aggregate table",
+				}))
+				continue
+			}
+			if len(t.Columns) == 0 {
 				continue
 			}
 			var missing []string
-			for _, c := range standardColumns {
+			for _, c := range required {
 				if _, ok := t.Column(c); !ok {
 					missing = append(missing, c)
 				}
@@ -94,12 +113,30 @@ func checkColumnsByTableRole(m *project.Model) []Finding {
 			if len(missing) == 0 {
 				continue
 			}
-			out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("aggregate table %s lacks %s", t.Name, joinWords(missing)), Guidance{
-				Design:    "The table stores an aggregate without its full identity, version and timestamps, or it holds a read model left unmarked",
-				Principle: "each table stores one aggregate or one projection, and its columns follow that role",
-				Change:    fmt.Sprintf("Add %s to %s when it stores an aggregate, or mark it as a read model with -- Role: projection above CREATE TABLE", joinWords(missing), t.Name),
-			}))
+			out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("%s table %s lacks %s", roleName(t.Role), t.Name, joinWords(missing)), roleGuide(t, missing)))
 		}
 	}
 	return out
+}
+
+func roleName(role string) string {
+	if role == "" {
+		return "aggregate"
+	}
+	return role
+}
+
+func roleGuide(t project.Table, missing []string) Guidance {
+	if t.Role == "append-only" {
+		return Guidance{
+			Design:    "The append-only table lacks the identity or insert time each of its rows records",
+			Principle: tableRolePrinciple,
+			Change:    fmt.Sprintf("Add %s to %s, or %s", joinWords(missing), t.Name, markRole),
+		}
+	}
+	return Guidance{
+		Design:    "The table stores an aggregate without its full identity, version and timestamps, or it holds rows of another role left unmarked",
+		Principle: tableRolePrinciple,
+		Change:    fmt.Sprintf("Add %s to %s when it stores an aggregate, or %s", joinWords(missing), t.Name, markRole),
+	}
 }

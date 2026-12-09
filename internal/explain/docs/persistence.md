@@ -38,18 +38,33 @@ above `CREATE TABLE`.
 
 ## schema/table-owner-exclusive
 
-A DO or constant SQL naming another context's table shares one persistence
-model across a boundary. Does this context need its own copy of the facts,
-or the owner's answer? A copy is a projection table fed by the owner's
-events; an answer comes through the owner's contract from a Port adapter. When this
-context alone maps the table, the `-- Owner:` moves to it.
+A DO mapping another context's table shares one persistence model across a
+boundary. Does this context need its own copy of the facts, or the owner's
+answer? A copy is a projection table fed by the owner's events; an answer
+comes through the owner's contract from a Port adapter. When this context
+alone maps the table, the `-- Owner:` moves to it.
+
+## schema/sql-cross-owner
+
+Constant SQL naming another context's table reads across the boundary that
+`schema/table-owner-exclusive` guards for DOs, and is answered the same
+way. The scan reads the table after `FROM`, `JOIN`, `INTO` and `UPDATE` in
+string literals, so prose such as "data from invoice" can match: record
+such a finding as an exemption.
 
 ## schema/columns-by-table-role
 
 A table lacking `version` or timestamps is an aggregate missing its
-concurrency columns, or an unmarked read model. Does it hold an aggregate's
-state or a projection? Aggregate tables carry the generated schema's
-standard columns; projections declare `-- Role: projection`.
+concurrency columns, or rows of another role left unmarked. What does each
+row hold? `-- Role:` above `CREATE TABLE` names it:
+
+- aggregate, the default: the generated schema's standard columns;
+- `child`: an aggregate's child entities, such as `order_items`, saved with
+  the root whose `version` covers them; any columns, composite keys
+  included;
+- `append-only`: rows only inserted, such as an audit log; `id` and
+  `created_at`;
+- `projection`: a read model (see `read-models`); any columns.
 
 ## xorm/do-has-table-name
 
@@ -61,7 +76,7 @@ with `TableName()`; query result shapes need none.
 
 ## ddd/cqrs-query-read-only
 
-A query holding a Transactor, dispatcher, idempotency guard or domain
-repository writes on the read path. Is it a read or a use case? Reads keep
+A query holding a Transactor, dispatcher, idempotency guard, task enqueuer,
+inbox or domain repository writes on the read path. Is it a read or a use case? Reads keep
 the generated `application/query` shape; anything that changes state is a
 use case.
