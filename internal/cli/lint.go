@@ -50,12 +50,13 @@ func runLint(env Env, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	changes, err := changedFiles(ctx, dir, *base)
+	explicit := *base != ""
+	if !explicit {
+		*base = toolchain.DefaultBase()
+	}
+	changes, err := changedFiles(ctx, dir, *base, explicit)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
-	}
-	if *base == "" {
-		*base = toolchain.DefaultBase()
 	}
 	cfg := lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Base: *base, Fix: *fix, Version: cacheVersion(env.Jimu.Version)}
 	cfg.CacheDir, err = cacheDir()
@@ -111,11 +112,7 @@ func cacheVersion(version string) string {
 	return "build-" + hex.EncodeToString(sum[:])
 }
 
-func changedFiles(ctx context.Context, dir, base string) (*lint.Changes, error) {
-	explicit := base != ""
-	if !explicit {
-		base = toolchain.DefaultBase()
-	}
+func changedFiles(ctx context.Context, dir, base string, explicit bool) (*lint.Changes, error) {
 	files, err := toolchain.Git{}.ChangedFiles(ctx, dir, base)
 	if err != nil {
 		if explicit || errors.Is(err, context.Canceled) {

@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/mod/modfile"
-
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
@@ -58,9 +56,9 @@ func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error)
 	if len(paths) == 0 {
 		return nil, nil, nil
 	}
-	lines, err := requireLines(gomod)
-	if err != nil {
-		return nil, nil, err
+	lines := map[string]int{}
+	for _, r := range env.Model.Artifacts.GoMod.Requires {
+		lines[r.Path] = r.Line
 	}
 	qctx, cancel := context.WithTimeout(ctx, proxyTimeout)
 	defer cancel()
@@ -130,20 +128,4 @@ func unreachableProxy(gomod string, err error) Finding {
 		"the module proxy left unanswered whether the go-jimu modules in go.mod are retracted: "+strings.TrimRight(proxyCredentials.ReplaceAllString(reason, "$1"), ". "),
 		Guidance{Design: "Every full run checks go-jimu modules against the module proxy", Change: "Make GOPROXY reachable from this machine, or set GOPROXY=off to skip the check offline"},
 	)}
-}
-
-func requireLines(gomod string) (map[string]int, error) {
-	data, err := os.ReadFile(gomod) //nolint:gosec // The go.mod of the module root go list reported.
-	if err != nil {
-		return nil, err
-	}
-	f, err := modfile.ParseLax(gomod, data, nil)
-	if err != nil {
-		return nil, err
-	}
-	lines := map[string]int{}
-	for _, r := range f.Require {
-		lines[r.Mod.Path] = r.Syntax.Start.Line
-	}
-	return lines, nil
 }

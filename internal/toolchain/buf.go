@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strings"
 )
 
 // BufAnnotation is one breaking change buf reports; Path is relative to the buf workspace and empty for a deleted file.
@@ -24,27 +23,19 @@ const bufFoundAnnotations = 100
 
 // Breaking runs buf breaking in dir against the input, limited to paths, and returns the breaking changes it finds.
 func (Buf) Breaking(ctx context.Context, dir, against string, paths []string) ([]BufAnnotation, error) {
-	path, err := exec.LookPath("buf")
-	if err != nil {
-		return nil, fmt.Errorf("%w: install buf and put it on PATH: %w", ErrMissing, err)
-	}
 	args := []string{"breaking", "--error-format=json", "--against", against}
 	for _, p := range paths {
 		args = append(args, "--path", p)
 	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The command is fixed; the against input and paths come from git and the module's own files.
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
+	stdout, stderr, err := execute(ctx, dir, "buf", args...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		return nil, nil
 	case errors.As(err, &exit) && exit.ExitCode() == bufFoundAnnotations:
-		return parseAnnotations(stdout.Bytes())
+		return parseAnnotations([]byte(stdout))
 	}
-	return nil, fmt.Errorf("buf %s in %s: %w\n%s", strings.Join(args, " "), dir, err, strings.TrimSpace(stdout.String()+stderr.String()))
+	return nil, failed(dir, "buf", args, stdout, stderr, err)
 }
 
 func parseAnnotations(out []byte) ([]BufAnnotation, error) {

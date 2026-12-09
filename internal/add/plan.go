@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/render"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/usage"
@@ -104,7 +105,7 @@ func locate(req Request, module string) (entry, string, error) {
 }
 
 func checkFree(dir, name string, local bool) error {
-	taken := []string{"internal/business/" + name}
+	taken := []string{project.ContextDir(name)}
 	if local {
 		taken = append(taken, "proto/"+name, "gen/"+name)
 	}
@@ -139,7 +140,7 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 		}
 		c.Plan.Files = append(c.Plan.Files, plan.File{Path: f.Path, Data: f.Data})
 	}
-	contextPath := svc.module + "/internal/business/" + data.Name
+	contextPath := svc.module + "/" + project.ContextDir(data.Name)
 	mainSrc, err := ent.insertModule(contextPath, data.Name)
 	if err != nil {
 		return Context{}, err
@@ -154,7 +155,7 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 		c.Plan.Dirs = []string{"gen/" + data.Name}
 	}
 	c.Get = gets(svc)
-	c.Build = []string{"./" + path.Dir(ent.path), "./internal/business/" + data.Name + "/..."}
+	c.Build = []string{"./" + path.Dir(ent.path), "./" + project.ContextDir(data.Name) + "/..."}
 	c.Fill = fill(data, schemaPath, local)
 	return c, nil
 }
@@ -194,7 +195,7 @@ func gets(svc service) []string {
 }
 
 func fill(data Data, schemaPath string, local bool) []string {
-	base := "internal/business/" + data.Name
+	base := project.ContextDir(data.Name)
 	places := []string{
 		base + "/domain/" + data.Name + ".go: the " + data.Aggregate + "'s fields, invariants and behavior, each change recording a Domain Event",
 		schemaPath + ": the `" + data.Name + "` table's columns, matching " + base + "/infrastructure/do.go",

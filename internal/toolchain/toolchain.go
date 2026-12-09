@@ -94,9 +94,17 @@ func run(ctx context.Context, dir, name string, args ...string) error {
 }
 
 func capture(ctx context.Context, dir, name string, args ...string) (string, error) {
+	stdout, stderr, err := execute(ctx, dir, name, args...)
+	if err != nil {
+		return "", failed(dir, name, args, stdout, stderr, err)
+	}
+	return stdout, nil
+}
+
+func execute(ctx context.Context, dir, name string, args ...string) (string, string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {
-		return "", fmt.Errorf("%w: install %s and put it on PATH: %w", ErrMissing, name, err)
+		return "", "", fmt.Errorf("%w: install %s and put it on PATH: %w", ErrMissing, name, err)
 	}
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The command and its arguments are fixed by this package; only dir varies.
 	cmd.Dir = dir
@@ -104,9 +112,13 @@ func capture(ctx context.Context, dir, name string, args ...string) (string, err
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		combined := strings.TrimSpace(stdout.String() + stderr.String())
-		return "", fmt.Errorf("%s %s in %s: %w\n%s", name, strings.Join(args, " "), dir, err, combined)
+	err = cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+func failed(dir, name string, args []string, stdout, stderr string, err error) error {
+	if errors.Is(err, ErrMissing) {
+		return err
 	}
-	return stdout.String(), nil
+	return fmt.Errorf("%s %s in %s: %w\n%s", name, strings.Join(args, " "), dir, err, strings.TrimSpace(stdout+stderr))
 }

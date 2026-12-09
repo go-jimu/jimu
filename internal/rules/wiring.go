@@ -49,7 +49,7 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 		reportAt(pass, files[0].Name.Pos(), "context "+role.Context+" has no "+role.Context+".go", Guidance{
 			Design:    "The context's module file is missing, so the context lacks its single composition point",
 			Principle: modulePrinciple,
-			Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
+			Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
 		})
 	case role.Layer == project.LayerApplication && role.Sub == "":
 		checkContextRootExists(pass, m, role, files[0])
@@ -96,13 +96,13 @@ func declaresModule(f *ast.File, module string) bool {
 func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.Role, first *ast.File) {
 	dirs := m.Artifacts.BusinessDirs[role.Context]
 	rel, err := filepath.Rel(m.Root, filepath.Dir(pass.Fset.Position(first.Package).Filename))
-	if len(dirs) == 0 || dirs[0] == "internal/business/"+role.Context || err != nil || dirs[0] != filepath.ToSlash(rel) {
+	if len(dirs) == 0 || dirs[0] == project.ContextDir(role.Context) || err != nil || dirs[0] != filepath.ToSlash(rel) {
 		return
 	}
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
 		Design:    "The context's root package is missing, so the context lacks its single composition point",
 		Principle: modulePrinciple,
-		Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
+		Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
 	})
 }
 
