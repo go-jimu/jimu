@@ -3,9 +3,9 @@ kafka:
     - ${KAFKA_BROKER:localhost:9092}
   client-id: ${KAFKA_CLIENT_ID:[[.Name]]}
   consumer-group: ${KAFKA_CONSUMER_GROUP:[[.Name]]}
-  # One topic per Integration Message kind a handler binds with message.Bind,
-  # named after the kind. Replace the placeholder with the first kind this
-  # service consumes.
+  # One topic per Integration Message kind a Message Handler binds with
+  # message.Bind, named after the kind. Replace the placeholder with the first
+  # kind this service consumes.
   topics:
     - [[.Name]].integration.v1.Placeholder
   # retry handles a failed message again in place, after a backoff, for up to
