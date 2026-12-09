@@ -16,6 +16,18 @@ var registry = []Rule{
 	noGenericPackageNames,
 	forbiddenDeps,
 	noProdImportTestPkgs,
+	layoutAndOwner,
+	namingAndComments,
+	prohibitedTypesAndDDL,
+	columnsByTableRole,
+	tableOwnerExclusive,
+	doDDLAndCapabilitySync,
+	capabilityAndTopicsSync,
+	timeoutBudgets,
+	protoLayout,
+	contractBreaking,
+	publicNoSecretFields,
+	readmePointers,
 }
 
 // All returns every registered rule in catalog order.

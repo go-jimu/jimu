@@ -195,6 +195,38 @@ func TestExemptionProblems(t *testing.T) {
 	}
 }
 
+func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testing.T) {
+	heuristic := rules.Rule{
+		ID:        "fake/heuristic",
+		Severity:  rules.SeverityError,
+		Stage:     rules.StageStable,
+		Mechanism: rules.MechArtifact,
+		Cost:      rules.CostArtifacts,
+		Scope:     rules.ScopeGlobal,
+		Global: &rules.Global{Run: func(m *project.Model, facts []any) []rules.Finding {
+			if facts != nil {
+				t.Errorf("a rule without Facts got facts %v", facts)
+			}
+			return []rules.Finding{
+				{Position: positionIn(m.Root, "go.mod"), Message: "certain"},
+				{Position: positionIn(m.Root, "go.mod"), Message: "guess", Severity: rules.SeverityWarning},
+			}
+		}},
+	}
+	dir, _ := filepath.Abs("testdata/svc")
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{heuristic}, Registry: append(rules.All(), heuristic)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]rules.Severity{}
+	for _, d := range res.Diagnostics {
+		got[d.Message] = d.Severity
+	}
+	if got["certain"] != rules.SeverityError || got["guess"] != rules.SeverityWarning {
+		t.Errorf("severities = %v, want certain error and guess warning", got)
+	}
+}
+
 func TestContractRulesRejectExemptions(t *testing.T) {
 	dir, _ := filepath.Abs("testdata/svc")
 	file, _ := filepath.Abs("testdata/exemptions/contract.json")

@@ -43,6 +43,39 @@ func (Git) ChangedFiles(ctx context.Context, dir, base string) ([]string, error)
 	return files, nil
 }
 
+// MergeBase returns the commit where HEAD and base diverged.
+func (Git) MergeBase(ctx context.Context, dir, base string) (string, error) {
+	out, err := output(ctx, dir, "git", "merge-base", base, "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// TopLevel returns the root of the work tree that holds dir.
+func (Git) TopLevel(ctx context.Context, dir string) (string, error) {
+	out, err := output(ctx, dir, "git", "rev-parse", "--show-toplevel")
+	return strings.TrimSpace(out), err
+}
+
+// CommonDir returns the absolute path of the repository's git directory, shared by every work tree.
+func (Git) CommonDir(ctx context.Context, dir string) (string, error) {
+	out, err := output(ctx, dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return strings.TrimSpace(out), err
+}
+
+// Files returns the files under path at revision rev, relative to dir.
+func (Git) Files(ctx context.Context, dir, rev, path string) ([]string, error) {
+	out, err := output(ctx, dir, "git", "ls-tree", "-r", "--name-only", rev, "--", path)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
 func output(ctx context.Context, dir, name string, args ...string) (string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {

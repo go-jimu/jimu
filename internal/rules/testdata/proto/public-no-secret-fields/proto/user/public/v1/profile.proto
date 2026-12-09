@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package user.public.v1;
+
+message Profile {
+  string id = 1; // allowed
+  string password_hash = 2; // want "public contract field Profile.password_hash names a secret"
+  string next_page_token = 3; // allowed
+  message Session {
+    string access_token = 1; // want "public contract field Profile.Session.access_token names a secret"
+  }
+  oneof proof {
+    string api_secret = 4; // want "Profile.api_secret names a secret"
+  }
+  string tokenizer = 5; // allowed
+}

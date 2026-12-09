@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+package billing.v1; // want "proto/billing/private/v1/billing.proto declares package \"billing.v1\".*declare package billing.private.v1"
+
+option go_package = "example.com/svc/gen/billing/v1;billingv1"; // want "has go_package \"example.com/svc/gen/billing/v1;billingv1\".*example.com/svc/gen/billing/private/v1 and, after the semicolon, the package name billingprivatev1"

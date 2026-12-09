@@ -30,6 +30,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
+      # The contract/breaking tests run buf.
+      - name: Install buf
+        run: make buf
       - name: Test
         run: make test
       - name: Vet

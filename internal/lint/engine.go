@@ -23,6 +23,7 @@ type Config struct {
 	ExemptionFile string
 	Now           time.Time
 	Changes       *Changes
+	Base          string
 }
 
 // Changes lists the module-relative files a change touches; a nil *Changes means they are unknown.
@@ -100,10 +101,11 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	for _, e := range p.Errors {
 		res.LoadErrors = append(res.LoadErrors, e.Error())
 	}
-	diags, err := analyze(ctx, p, active)
+	diags, warnings, err := analyze(ctx, p, active, cfg.Base)
 	if err != nil {
 		return nil, err
 	}
+	res.Warnings = append(res.Warnings, warnings...)
 	sortDiagnostics(diags)
 	res.Diagnostics, res.Problems, res.Applied = applyExemptions(diags, exemptions, selectedIDs(cfg.Rules), res.Full, cfg.Now, cfg.Changes)
 	return res, nil
