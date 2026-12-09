@@ -137,7 +137,7 @@ change as the rule.
 
 | ID | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|
-| `health/retracted-deps` | go-jimu modules and jimu stay at versions their authors stand behind: a `[critical]` retraction fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
+| `health/retracted-deps` | go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
 
 ## Hygiene
 

@@ -251,6 +251,10 @@
   is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
   `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
   of `new`, `add`, external contracts and missing tools for exit 2.
+- Fixed: `health/retracted-deps` treats a retraction as critical only when
+  its own rationale starts with `[critical]`, so a rationale that mentions
+  the word, or another retraction of the same version, no longer fails
+  every run.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

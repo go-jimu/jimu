@@ -75,7 +75,7 @@ README word for word, so the pointer survives a reorganisation.
 ## health/retracted-deps
 
 A full run asks the module proxy about the go-jimu modules in `go.mod`. A
-`[critical]` retraction fails every run, so its fix ships first; other
+retraction whose rationale starts with `[critical]` fails every run, so its fix ships first; other
 retractions fail changes to `go.mod` and warn elsewhere; a deprecation
 warns. `GOPROXY=off` skips the check, and an unreachable proxy fails only
 with `CI=true`.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ const (
 
 var retractedDeps = Rule{
 	ID:          "health/retracted-deps",
-	Checks:      "go-jimu modules and jimu stay at versions their authors stand behind: a `[critical]` retraction fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
+	Checks:      "go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
 	Severity:    SeverityError,
 	Mechanism:   MechNetwork,
 	Cost:        CostNetwork,
@@ -90,7 +91,7 @@ func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error)
 
 func retraction(pos token.Position, m toolchain.Module, goModChanged bool) Finding {
 	rationale := strings.TrimRight(strings.Join(m.Retracted, "; "), ". ")
-	critical := strings.Contains(rationale, "[critical]")
+	critical := slices.ContainsFunc(m.Retracted, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "[critical]") })
 	var severity Severity
 	if !critical && !goModChanged {
 		severity = SeverityWarning
