@@ -45,8 +45,12 @@ func openStore(cfg Config, pl *plan, mode project.Mode, m *project.Model) *store
 	if cfg.CacheDir == "" || cfg.Version == "" || !pl.cacheable() {
 		return nil
 	}
+	model, err := m.Fingerprint()
+	if err != nil {
+		return nil
+	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, m.Fingerprint())
+	fmt.Fprintf(h, "%s\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, model)
 	for _, id := range pl.ruleIDs() {
 		fmt.Fprintf(h, "rule %s\n", id)
 	}
@@ -69,7 +73,7 @@ func (pl *plan) ruleIDs() []string {
 	for _, r := range pl.rules {
 		ids = append(ids, r.ID)
 	}
-	for _, r := range pl.facts {
+	for _, r := range pl.globals {
 		ids = append(ids, r.ID)
 	}
 	slices.Sort(ids)
@@ -178,20 +182,20 @@ func (s *store) trim() {
 
 func encodeEntry(u *unit, pl *plan) (*entry, error) {
 	e := &entry{Diagnostics: u.diags, Facts: map[string]json.RawMessage{}}
-	for a, r := range pl.facts {
+	for a := range pl.facts {
 		data, err := json.Marshal(u.results[a])
 		if err != nil {
-			return nil, fmt.Errorf("encode the %s facts of %s: %w", r.ID, u.pkg.PkgPath, err)
+			return nil, fmt.Errorf("encode the %s facts of %s: %w", a.Name, u.pkg.PkgPath, err)
 		}
-		e.Facts[r.ID] = data
+		e.Facts[a.Name] = data
 	}
 	return e, nil
 }
 
 func decodeEntry(e *entry, u *unit, pl *plan) bool {
 	results := map[*analysis.Analyzer]any{}
-	for a, r := range pl.facts {
-		data, ok := e.Facts[r.ID]
+	for a := range pl.facts {
+		data, ok := e.Facts[a.Name]
 		if !ok {
 			return false
 		}

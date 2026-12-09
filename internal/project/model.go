@@ -38,9 +38,13 @@ type Project struct {
 type Model struct {
 	Module       string
 	Root         string
+	Artifacts    Artifacts
 	contracts    map[string]Contract
 	capabilities map[Capability]bool
 	imported     map[string]bool
+	contexts     map[string]bool
+	pkgs         map[string]bool
+	names        map[string]string
 }
 
 // ErrNoPackages reports patterns that match no package.
@@ -71,7 +75,10 @@ func buildFlags() []string {
 }
 
 func newModel(pkgs []*packages.Package) (*Model, error) {
-	m := &Model{contracts: map[string]Contract{}, capabilities: map[Capability]bool{}, imported: map[string]bool{}}
+	m := &Model{
+		contracts: map[string]Contract{}, capabilities: map[Capability]bool{}, imported: map[string]bool{},
+		contexts: map[string]bool{}, pkgs: map[string]bool{}, names: map[string]string{},
+	}
 	for _, pkg := range pkgs {
 		if pkg.Module != nil && pkg.Module.Main && m.Module == "" {
 			m.Module, m.Root = pkg.Module.Path, pkg.Module.Dir
@@ -83,7 +90,24 @@ func newModel(pkgs []*packages.Package) (*Model, error) {
 	if m.Module == "" {
 		return nil, ErrNoModule
 	}
+	for _, pkg := range pkgs {
+		m.addLoaded(pkg)
+	}
 	return m, nil
+}
+
+func (m *Model) addLoaded(pkg *packages.Package) {
+	if pkg.ForTest == "" && pkg.Name != "" {
+		m.names[pkg.PkgPath] = pkg.Name
+	}
+	role := m.Role(pkg.PkgPath)
+	switch {
+	case role.Area == AreaBusiness && role.Context != "":
+		m.contexts[role.Context] = true
+	case role.Area == AreaPkg && role.Sub != "":
+		first, _, _ := strings.Cut(role.Sub, "/")
+		m.pkgs[first] = true
+	}
 }
 
 func (m *Model) addImport(path string) {
@@ -110,6 +134,7 @@ func (m *Model) recogniseContracts(roots []*packages.Package) {
 	}
 	for path := range m.imported {
 		if pkg, ok := listed[path]; ok && !seen[path] && !isStandard(path) {
+			m.names[path] = pkg.Name
 			m.addContract(path, pkg.GoFiles)
 		}
 	}
@@ -124,7 +149,7 @@ func (m *Model) addContract(path string, files []string) {
 func analysisUnits(pkgs []*packages.Package) []*packages.Package {
 	tested := map[string]bool{}
 	for _, pkg := range pkgs {
-		if pkg.ForTest != "" && pkg.PkgPath == pkg.ForTest {
+		if isTestVariant(pkg) {
 			tested[pkg.PkgPath] = true
 		}
 	}
@@ -132,12 +157,16 @@ func analysisUnits(pkgs []*packages.Package) []*packages.Package {
 	for _, pkg := range pkgs {
 		switch {
 		case strings.HasSuffix(pkg.PkgPath, ".test"):
-		case pkg.ForTest == "" && tested[pkg.PkgPath]:
+		case !isTestVariant(pkg) && tested[pkg.PkgPath]:
 		default:
 			units = append(units, pkg)
 		}
 	}
 	return units
+}
+
+func isTestVariant(pkg *packages.Package) bool {
+	return pkg.ForTest != "" && pkg.PkgPath == pkg.ForTest || pkg.ID == pkg.PkgPath+" ["+pkg.PkgPath+".test]"
 }
 
 func isStandard(path string) bool {

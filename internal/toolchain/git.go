@@ -42,6 +42,39 @@ func (Git) ChangedFiles(ctx context.Context, dir, base string) ([]string, error)
 	return files, nil
 }
 
+// MergeBase returns the commit where HEAD and base diverged.
+func (Git) MergeBase(ctx context.Context, dir, base string) (string, error) {
+	out, err := capture(ctx, dir, "git", "merge-base", base, "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// TopLevel returns the root of the work tree that holds dir.
+func (Git) TopLevel(ctx context.Context, dir string) (string, error) {
+	out, err := capture(ctx, dir, "git", "rev-parse", "--show-toplevel")
+	return strings.TrimSpace(out), err
+}
+
+// CommonDir returns the absolute path of the repository's git directory, shared by every work tree.
+func (Git) CommonDir(ctx context.Context, dir string) (string, error) {
+	out, err := capture(ctx, dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return strings.TrimSpace(out), err
+}
+
+// Files returns the files under path at revision rev, relative to dir.
+func (Git) Files(ctx context.Context, dir, rev, path string) ([]string, error) {
+	out, err := capture(ctx, dir, "git", "ls-tree", "-r", "--name-only", rev, "--", path)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
 // Changed returns the porcelain status lines of the paths, relative to dir, that differ from HEAD or are untracked.
 func (Git) Changed(ctx context.Context, dir string, paths ...string) ([]string, error) {
 	if _, err := capture(ctx, dir, "git", "rev-parse", "--is-inside-work-tree"); err != nil {

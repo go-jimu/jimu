@@ -51,7 +51,7 @@ var funcNames = rules.Rule{
 				names = append(names, f.([]string)...)
 			}
 			slices.Sort(names)
-			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: strings.Join(names, ",")}}
+			return []rules.Finding{{Position: goModPosition(m.Root), Message: strings.Join(names, ",")}}
 		},
 	},
 }
@@ -106,6 +106,28 @@ func TestAnUnchangedSecondRunIsServedFromTheCache(t *testing.T) {
 	}
 	if !slices.Contains(messages(warm), "fake/func-names go.mod B,LegacyA,LegacyC") {
 		t.Errorf("global rule did not see the cached facts: %q", messages(warm))
+	}
+}
+
+func TestEveryRegisteredRuleIsServedFromTheCache(t *testing.T) {
+	dir, err := filepath.Abs("testdata/svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := lint.Config{Dir: dir, Patterns: []string{"./..."}, CacheDir: t.TempDir(), Version: "v0.2.0"}
+	cold, err := lint.Run(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := lint.Run(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warm.Analysed) != 0 || len(warm.Cached) != len(cold.Analysed) {
+		t.Errorf("second run analysed %q and cached %q, want every package cached; a Global.Facts analyzer needs a ResultType that round-trips through encoding/json", warm.Analysed, warm.Cached)
+	}
+	if !slices.Equal(messages(warm), messages(cold)) {
+		t.Errorf("cached diagnostics =\n%s\nwant\n%s", strings.Join(messages(warm), "\n"), strings.Join(messages(cold), "\n"))
 	}
 }
 

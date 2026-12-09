@@ -79,27 +79,27 @@ type Rule struct {
 	Fix       bool
 	Analyzer  func(*project.Model) *analysis.Analyzer
 	Global    *Global
-	Module    *Module
 }
 
-// Global is the global-phase part of a rule: it reads per-package facts, never source.
+// Global is the global-phase part of a rule: it reads per-package facts and artifact facts, never source.
+//
+// Facts is optional: a rule over artifacts alone has none and Run gets nil
+// facts. Command runs an external tool instead of Run; its error is an
+// environment error (exit 2) and its warnings go to stderr.
 type Global struct {
-	Facts func(*project.Model) *analysis.Analyzer
-	Run   func(m *project.Model, facts []any) []Finding
+	Facts   func(*project.Model) *analysis.Analyzer
+	Run     func(m *project.Model, facts []any) []Finding
+	Command func(ctx context.Context, env Env) ([]Finding, []string, error)
 }
 
-// Module is the part of a global rule that checks the module as a whole, such as its requirements against the module proxy.
-type Module struct {
-	Run func(ctx context.Context, in ModuleInput) ([]Finding, error)
-}
-
-// ModuleInput is what a module check reads: the model and whether the change touches a module-relative file.
-type ModuleInput struct {
+// Env is what a Command runs against: the model, the git revision a change is compared with, and whether the change touches a module-relative file.
+type Env struct {
 	Model   *project.Model
+	Base    string
 	Changed func(file string) bool
 }
 
-// Finding is a global-phase diagnostic; an empty Severity means the rule's.
+// Finding is a global-phase diagnostic; Severity warning keeps a heuristic finding a warning when its rule is stable.
 type Finding struct {
 	Position token.Position
 	Message  string
@@ -115,18 +115,10 @@ func (r Rule) Group() string {
 
 // Effective returns the severity a diagnostic of this rule carries now.
 func (r Rule) Effective() Severity {
-	return r.Report("")
-}
-
-// Report returns the severity a finding of severity s carries now, the rule's when s is empty; experimental and deprecated rules only warn.
-func (r Rule) Report(s Severity) Severity {
 	if r.Stage == StageExperimental || r.Stage == StageDeprecated {
 		return SeverityWarning
 	}
-	if s == "" {
-		return r.Severity
-	}
-	return s
+	return r.Severity
 }
 
 // Active reports whether the service uses a capability the rule needs.

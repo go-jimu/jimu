@@ -1,0 +1,11 @@
+logger:
+  level: info
+outbox:
+  lease: 1m
+kafka:
+  topics:
+    - ${KAFKA_TOPIC:user.integration.v1.UserRegisteredV1}
+task:
+  concurrency: 4
+redis: # want "section redis in configs/server/defaults.yml has no Option field in cmd/server"
+  addr: localhost:6379

@@ -28,7 +28,6 @@ type plan struct {
 	roots    []*analysis.Analyzer
 	globals  []rules.Rule
 	byGlobal map[string]*analysis.Analyzer
-	modules  []rules.Rule
 }
 
 type unit struct {
@@ -47,13 +46,14 @@ func newPlan(m *project.Model, active []rules.Rule) *plan {
 			pl.rules[a] = r
 			pl.roots = append(pl.roots, a)
 		case r.Global != nil:
+			pl.globals = append(pl.globals, r)
+			if r.Global.Facts == nil {
+				continue
+			}
 			a := r.Global.Facts(m)
 			pl.facts[a] = r
 			pl.byGlobal[r.ID] = a
 			pl.roots = append(pl.roots, a)
-			pl.globals = append(pl.globals, r)
-		case r.Module != nil:
-			pl.modules = append(pl.modules, r)
 		}
 	}
 	return pl
@@ -64,10 +64,10 @@ type outcome struct {
 	errors   []packages.Error
 	analysed []string
 	cached   []string
-	warning  string
+	warnings []string
 }
 
-func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *plan, st *store) (*outcome, error) {
+func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *plan, st *store, env rules.Env) (*outcome, error) {
 	out := &outcome{}
 	units := make([]*unit, len(l.Units))
 	keys := make([]string, len(l.Units))
@@ -113,13 +113,20 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 					st.put(key, e)
 				}
 			}
-			out.warning = st.warning()
+			if w := st.warning(); w != "" {
+				out.warnings = append(out.warnings, w)
+			}
 		}
 	}
 	for _, u := range units {
 		out.diags = append(out.diags, u.diags...)
 	}
-	out.diags = append(out.diags, pl.runGlobals(units)...)
+	globals, warnings, err := pl.runGlobals(ctx, units, env)
+	if err != nil {
+		return nil, err
+	}
+	out.diags = append(out.diags, globals...)
+	out.warnings = append(out.warnings, warnings...)
 	slices.Sort(out.analysed)
 	slices.Sort(out.cached)
 	return out, nil
@@ -252,27 +259,53 @@ func (pl *plan) relative(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-func (pl *plan) runGlobals(units []*unit) []Diagnostic {
-	var diags []Diagnostic
+func (pl *plan) runGlobals(ctx context.Context, units []*unit, env rules.Env) ([]Diagnostic, []string, error) {
+	var (
+		diags    []Diagnostic
+		warnings []string
+	)
 	for _, r := range pl.globals {
-		a := pl.byGlobal[r.ID]
-		var facts []any
-		for _, u := range units {
-			if res, ok := u.results[a]; ok {
-				facts = append(facts, res)
-			}
+		var findings []rules.Finding
+		if r.Global.Run != nil {
+			findings = r.Global.Run(pl.model, pl.factsOf(r, units))
 		}
-		for _, f := range r.Global.Run(pl.model, facts) {
-			diags = append(diags, pl.finding(r, f))
+		if r.Global.Command != nil {
+			found, warned, err := r.Global.Command(ctx, env)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w", r.ID, err)
+			}
+			findings = append(findings, found...)
+			warnings = append(warnings, warned...)
+		}
+		for _, f := range findings {
+			diags = append(diags, pl.globalDiagnostic(r, f))
 		}
 	}
-	return diags
+	return diags, warnings, nil
 }
 
-func (pl *plan) finding(r rules.Rule, f rules.Finding) Diagnostic {
+func (pl *plan) factsOf(r rules.Rule, units []*unit) []any {
+	a, ok := pl.byGlobal[r.ID]
+	if !ok {
+		return nil
+	}
+	var facts []any
+	for _, u := range units {
+		if res, ok := u.results[a]; ok {
+			facts = append(facts, res)
+		}
+	}
+	return facts
+}
+
+func (pl *plan) globalDiagnostic(r rules.Rule, f rules.Finding) Diagnostic {
+	severity := r.Effective()
+	if f.Severity == rules.SeverityWarning {
+		severity = rules.SeverityWarning
+	}
 	return Diagnostic{
 		Rule:     r.ID,
-		Severity: r.Report(f.Severity),
+		Severity: severity,
 		File:     pl.relative(f.Position.Filename),
 		Line:     f.Position.Line,
 		Column:   f.Position.Column,

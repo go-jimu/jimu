@@ -24,6 +24,7 @@ type Config struct {
 	ExemptionFile string
 	Now           time.Time
 	Changes       *Changes
+	Base          string
 	CacheDir      string
 	Version       string
 }
@@ -104,22 +105,19 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Warnings = unknownBuildTags(l.Model.Root, l.Units)
 	mode := loadMode(active)
 	pl := newPlan(l.Model, active)
-	out, err := analyze(ctx, l, mode, pl, openStore(cfg, pl, mode, l.Model))
+	env := rules.Env{Model: l.Model, Base: cfg.Base, Changed: func(file string) bool {
+		return cfg.Changes != nil && slices.Contains(cfg.Changes.Files, file)
+	}}
+	out, err := analyze(ctx, l, mode, pl, openStore(cfg, pl, mode, l.Model), env)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range project.MergeErrors(l.Errors, out.errors) {
 		res.LoadErrors = append(res.LoadErrors, e.Error())
 	}
-	if out.warning != "" {
-		res.Warnings = append(res.Warnings, out.warning)
-	}
+	res.Warnings = append(res.Warnings, out.warnings...)
 	res.Analysed, res.Cached = out.analysed, out.cached
-	modules, err := pl.runModules(ctx, cfg.Changes)
-	if err != nil {
-		return nil, err
-	}
-	diags := slices.Concat(out.diags, modules)
+	diags := out.diags
 	sortDiagnostics(diags)
 	res.Diagnostics, res.Problems, res.Applied = applyExemptions(diags, exemptions, selectedIDs(cfg.Rules), res.Full, cfg.Now, cfg.Changes)
 	return res, nil

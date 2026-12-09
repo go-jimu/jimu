@@ -52,13 +52,13 @@ var packageCount = rules.Rule{
 			}}
 		},
 		Run: func(m *project.Model, _ []any) []rules.Finding {
-			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: "packages seen"}}
+			return []rules.Finding{{Position: goModPosition(m.Root), Message: "packages seen"}}
 		},
 	},
 }
 
-func positionIn(root, file string) token.Position {
-	return token.Position{Filename: filepath.Join(root, file), Line: 1, Column: 1}
+func goModPosition(root string) token.Position {
+	return token.Position{Filename: filepath.Join(root, "go.mod"), Line: 1, Column: 1}
 }
 
 func run(t *testing.T, patterns []string, exemptions string, changes []string) *lint.Result {
@@ -192,6 +192,38 @@ func TestExemptionProblems(t *testing.T) {
 				t.Errorf("diagnostics %q, want %q kept", keys(res), tt.kept)
 			}
 		})
+	}
+}
+
+func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testing.T) {
+	heuristic := rules.Rule{
+		ID:        "fake/heuristic",
+		Severity:  rules.SeverityError,
+		Stage:     rules.StageStable,
+		Mechanism: rules.MechArtifact,
+		Cost:      rules.CostArtifacts,
+		Scope:     rules.ScopeGlobal,
+		Global: &rules.Global{Run: func(m *project.Model, facts []any) []rules.Finding {
+			if facts != nil {
+				t.Errorf("a rule without Facts got facts %v", facts)
+			}
+			return []rules.Finding{
+				{Position: goModPosition(m.Root), Message: "certain"},
+				{Position: goModPosition(m.Root), Message: "guess", Severity: rules.SeverityWarning},
+			}
+		}},
+	}
+	dir, _ := filepath.Abs("testdata/svc")
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{heuristic}, Registry: append(rules.All(), heuristic)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]rules.Severity{}
+	for _, d := range res.Diagnostics {
+		got[d.Message] = d.Severity
+	}
+	if got["certain"] != rules.SeverityError || got["guess"] != rules.SeverityWarning {
+		t.Errorf("severities = %v, want certain error and guess warning", got)
 	}
 }
 

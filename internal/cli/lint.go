@@ -28,7 +28,7 @@ func runLint(env Env, args []string) int {
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "print the result as one JSON object")
 	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
-	base := flags.String("base", "", "git revision a change is compared against for exemption expiry; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
+	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
 	patterns, err := parseInterspersed(flags, args)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
@@ -50,7 +50,10 @@ func runLint(env Env, args []string) int {
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
 	}
-	cfg := lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Version: cacheVersion(env.Jimu.Version)}
+	if *base == "" {
+		*base = toolchain.DefaultBase()
+	}
+	cfg := lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Base: *base, Version: cacheVersion(env.Jimu.Version)}
 	cfg.CacheDir, err = cacheDir()
 	if err != nil {
 		writeNote(env.Stderr, *asJSON, "warning", err.Error())

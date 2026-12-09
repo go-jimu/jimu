@@ -4,9 +4,9 @@
 // model (internal/project) without reading source; runs every active
 // package-scope analyzer on each package in parallel with a small driver that
 // shares analyzer results within a package; on a full run (./... from the
-// module root) runs the global rules over the per-package facts and the
-// module checks (health/retracted-deps); then applies the exemptions in
-// jimu.lint.json.
+// module root) runs the global rules over the per-package facts and their
+// commands (contract/breaking, health/retracted-deps); then applies the
+// exemptions in jimu.lint.json.
 //
 // Only packages the cache in Config.CacheDir misses are parsed, and
 // type-checked only when an active rule's cost needs types. A cache entry

@@ -39,6 +39,12 @@ func List(ctx context.Context, cfg Config) (*Listing, error) {
 		return nil, err
 	}
 	m.recogniseContracts(pkgs)
+	if m.Artifacts, err = readArtifacts(m.Root); err != nil {
+		return nil, fmt.Errorf("read artifacts: %w", err)
+	}
+	for _, c := range m.Artifacts.capabilities() {
+		m.capabilities[c] = true
+	}
 	l := &Listing{Model: m, Units: analysisUnits(pkgs), cfg: cfg}
 	for _, u := range l.Units {
 		l.Errors = append(l.Errors, u.Errors...)

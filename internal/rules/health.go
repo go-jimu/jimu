@@ -29,25 +29,25 @@ var retractedDeps = Rule{
 	Mechanism: MechNetwork,
 	Cost:      CostNetwork,
 	Scope:     ScopeGlobal,
-	Module:    &Module{Run: checkRetractions},
+	Global:    &Global{Command: checkRetractions},
 }
 
 var proxyCredentials = regexp.MustCompile(`(://)[^/@\s"]+@`)
 
-func checkRetractions(ctx context.Context, in ModuleInput) ([]Finding, error) {
-	root := in.Model.Root
+func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error) {
+	root := env.Model.Root
 	gomod := filepath.Join(root, "go.mod")
 	g := toolchain.Go{}
 	proxy, err := g.Env(ctx, root, "GOPROXY")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if proxy == "off" {
-		return nil, nil
+		return nil, []string{"health/retracted-deps skipped: GOPROXY=off; point GOPROXY at a module proxy to check the go-jimu modules for retractions"}, nil
 	}
 	selected, err := g.Modules(ctx, root, false, goJimuModules)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var paths []string
 	for _, m := range selected {
@@ -56,29 +56,29 @@ func checkRetractions(ctx context.Context, in ModuleInput) ([]Finding, error) {
 		}
 	}
 	if len(paths) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	lines, err := requireLines(gomod)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	qctx, cancel := context.WithTimeout(ctx, proxyTimeout)
 	defer cancel()
 	queried, err := g.Modules(qctx, root, true, paths...)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		if errors.Is(qctx.Err(), context.DeadlineExceeded) {
 			err = fmt.Errorf("go: no answer within %s", proxyTimeout)
 		}
-		return []Finding{unreachableProxy(gomod, err)}, nil
+		return []Finding{unreachableProxy(gomod, err)}, nil, nil
 	}
 	var found []Finding
 	for _, m := range queried {
 		pos := token.Position{Filename: gomod, Line: max(lines[m.Path], 1), Column: 1}
 		if len(m.Retracted) > 0 {
-			found = append(found, retraction(pos, m, in.Changed("go.mod")))
+			found = append(found, retraction(pos, m, env.Changed != nil && env.Changed("go.mod")))
 		}
 		if m.Deprecated != "" {
 			found = append(found, Finding{Position: pos, Severity: SeverityWarning, Message: Message(
@@ -87,15 +87,15 @@ func checkRetractions(ctx context.Context, in ModuleInput) ([]Finding, error) {
 			)})
 		}
 	}
-	return found, nil
+	return found, nil, nil
 }
 
 func retraction(pos token.Position, m toolchain.Module, goModChanged bool) Finding {
 	rationale := strings.TrimRight(strings.Join(m.Retracted, "; "), ". ")
 	critical := strings.Contains(rationale, "[critical]")
-	severity := SeverityWarning
-	if critical || goModChanged {
-		severity = SeverityError
+	var severity Severity
+	if !critical && !goModChanged {
+		severity = SeverityWarning
 	}
 	kind := "retracted"
 	if critical {
@@ -122,9 +122,9 @@ func unreachableProxy(gomod string, err error) Finding {
 			break
 		}
 	}
-	severity := SeverityWarning
-	if os.Getenv("CI") == "true" {
-		severity = SeverityError
+	var severity Severity
+	if os.Getenv("CI") != "true" {
+		severity = SeverityWarning
 	}
 	return Finding{Position: token.Position{Filename: gomod, Line: 1, Column: 1}, Severity: severity, Message: Message(
 		"the module proxy left unanswered whether the go-jimu modules in go.mod are retracted: "+strings.TrimRight(proxyCredentials.ReplaceAllString(reason, "$1"), ". "),
