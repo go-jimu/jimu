@@ -19,6 +19,15 @@
 // each package. A rule with Fix set offers only fixes that keep behaviour,
 // which jimu lint --fix applies.
 //
+// Artifact rules (schema/*, config/*, proto/*, hygiene/*) are global rules
+// that join the artifact facts of project.Model with facts small analyzers
+// record from Go code (persistence_facts.go, entry_facts.go, the README
+// pointer analyzer); a rule over artifacts alone has no Facts analyzer.
+// Their fixtures are modules under testdata/<group>/<name> with "want" and
+// "allowed" markers in any file's comment syntax (--, # or //), run through
+// lint.Run. contract/breaking is a Command: it runs buf breaking against the
+// merge-base, and a missing or old buf is an environment error.
+//
 // Every diagnostic is built with Message: what was found, the target state,
 // then the change that reaches it. Tests reject guidance that names what to
 // avoid instead of the target.

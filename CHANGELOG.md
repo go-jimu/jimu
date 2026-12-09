@@ -92,6 +92,34 @@
   change and command; `--json` structures the output. `make e2e` runs
   `new`, `add order`, `add --contract` against a test IDL module, and the
   service's `make verify` and `make integration`.
+- Added: the lint project model reads artifact facts: `schema.sql` and
+  patches (lexical; generated columns, partitions, prefix or descending
+  indexes and escaped quotes read cleanly, unknown clauses are skipped),
+  `-- Owner:` and `-- Role:` annotations, `configs/<entry>/defaults.yml`
+  (with `${VAR:default}` defaults), local `.proto` files, `gen/` headers,
+  `go.mod`, `buf.yaml`, `BUF_VERSION` and `README.md` headings. The
+  `schema`, `MySQL` and `local contracts` capabilities come from them.
+- Added (experimental, warns): `schema/layout-and-owner`,
+  `schema/table-owner-exclusive`, `schema/naming-and-comments`,
+  `schema/prohibited-types-and-ddl`, `schema/columns-by-table-role`,
+  `schema/do-ddl-and-capability-sync`, `config/capability-and-topics-sync`,
+  `config/timeout-budgets`, `proto/layout-and-no-internal`,
+  `proto/public-no-secret-fields` and `hygiene/readme-pointers`, as global
+  rules that join artifact facts with facts from Go code (full runs only).
+  Constant-SQL table names in `schema/table-owner-exclusive` stay warnings
+  when the rule becomes stable.
+- Added (experimental, warns): `contract/breaking` runs `buf breaking`
+  against the merge-base of `--base` for local public, integration and task
+  contracts, with `subdir=` for a module below the git root. A missing or
+  older buf than the Makefile's `BUF_VERSION` exits 2 with the install
+  command; without a merge-base it warns on stderr and skips.
+- Changed: `docs/rules.md` Checks of `schema/prohibited-types-and-ddl`,
+  `proto/layout-and-no-internal`, `contract/breaking` and
+  `proto/public-no-secret-fields` state the target; `config/timeout-budgets`
+  is active with `outbox`, `idempotency` or `messaging`.
+- Fixed: the test variant of a `main` package with tests (go/packages leaves
+  its `ForTest` empty) replaces the plain package, so `cmd/*` is analysed
+  once and its diagnostics are not doubled.
 - Added: the symbol policy, tag policy and registered-value mechanisms, each
   a table of rows: a symbol row names known symbols and the package roles
   where using them is reported; a tag row names a struct-type predicate and
@@ -120,8 +148,6 @@
   target; `outbox/handler-name-unique` covers `outbox.NewHandler` too, and
   `lifecycle/no-go-or-init-in-business` costs `types`, since it resolves
   `pkg.Runtime` and `pkg.Background` by type.
-- Fixed: `jimu lint` analysed a package with in-package tests twice (the
-  package and its test variant), reporting each finding twice.
 - Changed: the skeleton's ConnectRPC server logs its start with
   `InfoContext`, as `log/use-ctx-and-logging-error` asks.
 

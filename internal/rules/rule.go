@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"context"
 	"go/token"
 	"strings"
 
@@ -80,17 +81,31 @@ type Rule struct {
 	Global    *Global
 }
 
-// Global is the global-phase part of a rule: it reads per-package facts, never source; with Facts nil the facts are the rule's Analyzer results, and a partial run keeps only that Analyzer.
+// Global is the global-phase part of a rule: it reads per-package facts and artifact facts, never source.
+//
+// Facts is optional: with it nil, a rule that has an Analyzer gets that
+// Analyzer's results as facts (a partial run then keeps only the Analyzer),
+// and a rule over artifacts alone gets nil facts. Command runs an external
+// tool instead of Run; its error is an environment error (exit 2) and its
+// warnings go to stderr.
 type Global struct {
-	Facts func(*project.Model) *analysis.Analyzer
-	Run   func(m *project.Model, facts []any) []Finding
+	Facts   func(*project.Model) *analysis.Analyzer
+	Run     func(m *project.Model, facts []any) []Finding
+	Command func(ctx context.Context, env Env) ([]Finding, []string, error)
 }
 
-// Finding is a global-phase diagnostic.
+// Env is what a Command runs against: the model and the git revision a change is compared with.
+type Env struct {
+	Model *project.Model
+	Base  string
+}
+
+// Finding is a global-phase diagnostic; Severity warning keeps a heuristic finding a warning when its rule is stable.
 type Finding struct {
 	Position token.Position
 	Message  string
 	Table    string
+	Severity Severity
 }
 
 // Group returns the rule's group, the part of its ID before the slash.

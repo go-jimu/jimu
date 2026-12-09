@@ -36,6 +36,18 @@ var registry = []Rule{
 	consumerUnique,
 	kindUniqueAndPeriodic,
 	noGoOrInitInBusiness,
+	layoutAndOwner,
+	namingAndComments,
+	prohibitedTypesAndDDL,
+	columnsByTableRole,
+	tableOwnerExclusive,
+	doDDLAndCapabilitySync,
+	capabilityAndTopicsSync,
+	timeoutBudgets,
+	protoLayout,
+	contractBreaking,
+	publicNoSecretFields,
+	readmePointers,
 }
 
 // All returns every registered rule in catalog order.

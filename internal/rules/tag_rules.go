@@ -16,7 +16,7 @@ var quotedColumn = regexp.MustCompile(`^(-|'[a-z][a-z0-9_]*'( pk)?)$`)
 
 var plainColumn = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-var xormKeywords = map[string]bool{
+var xormTagWords = map[string]bool{
 	"pk": true, "null": true, "notnull": true, "not": true, "autoincr": true, "unique": true, "index": true,
 	"extends": true, "deleted": true, "created": true, "updated": true, "version": true, "default": true,
 	"comment": true, "json": true, "jsonb": true, "cache": true, "nocache": true, "local": true, "utc": true,
@@ -185,7 +185,7 @@ func quoteColumn(value string) (string, bool) {
 			pk = true
 		case col == "" && strings.HasPrefix(w, "'") && strings.HasSuffix(w, "'") && plainColumn.MatchString(strings.Trim(w, "'")):
 			col = strings.Trim(w, "'")
-		case col == "" && plainColumn.MatchString(w) && !xormKeywords[w]:
+		case col == "" && plainColumn.MatchString(w) && !xormTagWords[w]:
 			col = w
 		default:
 			return "", false
@@ -230,12 +230,12 @@ var doHasTableName = Rule{
 	Analyzer: tagPolicy("xorm/do-has-table-name", "Data objects sit in infrastructure and name their table.", []tagRow{
 		{
 			where:     anywhere,
-			wholeType: tableNameFindings,
+			wholeType: doTableNameFindings,
 		},
 	}),
 }
 
-func tableNameFindings(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
+func doTableNameFindings(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
 	tagged := false
 	for _, f := range fields {
 		if _, ok := f.Tag.Lookup("xorm"); ok {

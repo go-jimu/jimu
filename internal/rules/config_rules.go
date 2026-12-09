@@ -1,0 +1,200 @@
+package rules
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-jimu/jimu/internal/project"
+)
+
+var capabilityAndTopicsSync = Rule{
+	ID:        "config/capability-and-topics-sync",
+	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
+	Severity:  SeverityError,
+	Stage:     StageExperimental,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
+}
+
+var timeoutBudgets = Rule{
+	ID:        "config/timeout-budgets",
+	Checks:    "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
+	Severity:  SeverityError,
+	Stage:     StageExperimental,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapOutbox, project.CapIdempotency, project.CapMessaging},
+	Scope:     ScopeGlobal,
+	Global:    artifactGlobal(checkTimeoutBudgets),
+}
+
+const messagePackage = "github.com/go-jimu/components/message"
+
+var sectionGuide = "Every Option field has its section in defaults.yml, every section has its Option field, and each section's type validates itself"
+
+func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
+	byEntry := map[string]project.Defaults{}
+	var out []Finding
+	for _, d := range m.Artifacts.Defaults {
+		byEntry[d.Entry] = d
+		if d.Err != nil {
+			out = append(out, parseErrorFinding(m, d.Path, d.Err, Guidance{Target: "defaults.yml is valid YAML", Change: "fix the YAML at the reported line"}))
+		}
+	}
+	validators := map[string]bool{}
+	all := entries(facts)
+	for _, e := range all {
+		for typ := range e.validators {
+			validators[e.pkg+"."+typ] = true
+		}
+	}
+	for _, e := range all {
+		role := m.Role(e.pkg)
+		if role.Area != project.AreaCmd || len(e.options) == 0 {
+			continue
+		}
+		entry, _, _ := strings.Cut(role.Sub, "/")
+		d, ok := byEntry[entry]
+		if !ok {
+			out = append(out, Finding{Position: e.options[0].typ.pos, Message: Message(
+				fmt.Sprintf("cmd/%s has an Option struct and no configs/%s/defaults.yml", entry, entry),
+				Guidance{Target: sectionGuide, Change: fmt.Sprintf("create configs/%s/defaults.yml with one section per Option field", entry)})})
+			continue
+		}
+		if d.Err == nil {
+			out = append(out, entryFindings(m, e, entry, d, validators)...)
+		}
+	}
+	return append(out, topicFindings(m, all)...)
+}
+
+func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defaults, validators map[string]bool) []Finding {
+	var out []Finding
+	sections := map[string]bool{}
+	for _, s := range d.Sections() {
+		sections[s.Value] = true
+	}
+	fields := map[string]bool{}
+	typed := map[string]bool{}
+	for _, o := range e.options {
+		fields[o.section] = true
+		path := o.typ.resolve(m)
+		typed[path] = true
+		if !sections[o.section] {
+			out = append(out, Finding{Position: o.typ.pos, Message: Message(
+				fmt.Sprintf("Option field %s reads section %s, which %s lacks", o.name, o.section, d.Path),
+				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add a %s: section with the shipped defaults to %s", o.section, d.Path)})})
+		}
+		if m.Role(path).Area != project.AreaExternal && !validators[path+"."+o.typ.name] {
+			out = append(out, Finding{Position: o.typ.pos, Message: Message(
+				fmt.Sprintf("Option field %s has type %s.%s, which has no value-receiver Validate() error", o.name, o.typ.qualifier, o.typ.name),
+				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add func (c %s) Validate() error to %s that checks the section at start", o.typ.name, path)})})
+		}
+	}
+	for _, s := range d.Sections() {
+		if !fields[s.Value] {
+			out = append(out, fileFinding(m, d.Path, s.Line, fmt.Sprintf("section %s in %s has no Option field in cmd/%s", s.Value, d.Path, entry),
+				Guidance{Target: sectionGuide, Change: fmt.Sprintf("add a field tagged yaml:\"%s\" to Option in cmd/%s, or remove the section", s.Value, entry)}))
+		}
+	}
+	for _, mod := range e.modules {
+		path := mod.resolve(m)
+		role := m.Role(path)
+		if role.Area != project.AreaPkg || role.Sub == "" || typed[path] {
+			continue
+		}
+		out = append(out, Finding{Position: mod.pos, Message: Message(
+			fmt.Sprintf("%s.Module runs in cmd/%s and Option has no field of a type from %s", mod.qualifier, entry, path),
+			Guidance{Target: sectionGuide, Change: fmt.Sprintf("add the %s configuration type to Option with its yaml section in %s", mod.qualifier, d.Path)})})
+	}
+	return out
+}
+
+func topicFindings(m *project.Model, all []*entryFacts) []Finding {
+	var out []Finding
+	for _, d := range m.Artifacts.Defaults {
+		if !hasSection(d, "kafka") {
+			continue
+		}
+		topics := map[string]bool{}
+		for _, t := range d.Values("kafka", "topics") {
+			topics[t.Default()] = true
+		}
+		for _, e := range all {
+			for _, c := range e.consumers {
+				if c.message.resolve(m) != messagePackage {
+					continue
+				}
+				contract, ok := m.Contract(c.payload.resolve(m))
+				if !ok {
+					continue
+				}
+				kind := contract.ProtoPackage + "." + c.payload.name
+				if topics[kind] {
+					continue
+				}
+				out = append(out, Finding{Position: c.payload.pos, Message: Message(
+					fmt.Sprintf("message handler %s consumes %s, which kafka.topics in %s lacks", c.handler, kind, d.Path),
+					Guidance{
+						Target: "The kafka.topics list holds one topic per Integration Message kind a handler binds with message.Bind",
+						Change: fmt.Sprintf("add - %s to kafka.topics in %s", kind, d.Path),
+					})})
+			}
+		}
+	}
+	return out
+}
+
+func hasSection(d project.Defaults, name string) bool {
+	for _, s := range d.Sections() {
+		if s.Value == name {
+			return true
+		}
+	}
+	return false
+}
+
+const rebalanceTimeout = 60 * time.Second
+
+func checkTimeoutBudgets(m *project.Model) []Finding {
+	var out []Finding
+	for _, d := range m.Artifacts.Defaults {
+		if d.Err != nil {
+			continue
+		}
+		records, okR := d.Lookup("kafka", "max-poll-records")
+		timeout, okT := d.Lookup("kafka", "handler-timeout")
+		n, errN := strconv.Atoi(records.Default())
+		per, errP := time.ParseDuration(timeout.Default())
+		if okR && okT && errN == nil && errP == nil && n > 0 && per > 0 && time.Duration(n)*per >= rebalanceTimeout {
+			out = append(out, fileFinding(m, d.Path, timeout.Line,
+				fmt.Sprintf("kafka.max-poll-records %d × kafka.handler-timeout %s is %s in %s", n, per, time.Duration(n)*per, d.Path),
+				Guidance{
+					Target: "A Kafka batch ends within the 60s rebalance timeout, so max-poll-records × handler-timeout stays below 60s",
+					Change: fmt.Sprintf("lower max-poll-records to %d or handler-timeout below %s", int((rebalanceTimeout-1)/per), rebalanceTimeout/time.Duration(n)),
+				}))
+		}
+		out = append(out, atLeast(m, d, "idempotency", "retention", "lease",
+			"A completed request replays its response for at least as long as a running one holds its lease")...)
+		out = append(out, atLeast(m, d, "outbox", "max-backoff", "min-backoff",
+			"The Relay's backoff grows from min-backoff up to max-backoff")...)
+	}
+	return out
+}
+
+func atLeast(m *project.Model, d project.Defaults, section, high, low, target string) []Finding {
+	h, okH := d.Lookup(section, high)
+	l, okL := d.Lookup(section, low)
+	hv, errH := time.ParseDuration(h.Default())
+	lv, errL := time.ParseDuration(l.Default())
+	if !okH || !okL || errH != nil || errL != nil || hv >= lv {
+		return nil
+	}
+	return []Finding{fileFinding(m, d.Path, h.Line,
+		fmt.Sprintf("%s.%s %s is below %s.%s %s in %s", section, high, hv, section, low, lv, d.Path),
+		Guidance{Target: target, Change: fmt.Sprintf("raise %s to %s or more, or lower %s", high, lv, low)})}
+}
