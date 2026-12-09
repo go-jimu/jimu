@@ -20,13 +20,11 @@ func TestComponentsBeforeV1LeavesTheComponentRulesInactive(t *testing.T) {
 	}
 	found := false
 	for _, d := range res.Diagnostics {
-		r, _ := rules.Lookup(d.Rule)
-		switch {
-		case d.Rule == "health/components-v1":
+		if d.Rule == "health/components-v1" {
 			found = true
-		default:
-			t.Errorf("%s reported %q below components v1; rules and clauses keyed on component package paths stay inactive", r.ID, d.Message)
+			continue
 		}
+		t.Errorf("%s reported %q below components v1; rules and clauses keyed on component package paths stay inactive", d.Rule, d.Message)
 	}
 	if !found {
 		t.Error("health/components-v1 reported nothing on go.mod requiring components v0.12.14")
