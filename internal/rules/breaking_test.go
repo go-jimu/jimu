@@ -148,7 +148,7 @@ func TestContractBreakingNeedsBuf(t *testing.T) {
 		version string
 		want    string
 	}{
-		{"missing", "", "contract/breaking needs buf v1.0.0 or newer on PATH; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
+		{"missing", "", "contract/breaking: buf v1.0.0 or newer is missing from PATH; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
 		{"old", "0.9.0", "buf 0.9.0 is older than BUF_VERSION v1.0.0; install it with go install github.com/bufbuild/buf/cmd/buf@v1.0.0"},
 	}
 	for _, tt := range tests {

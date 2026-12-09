@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 // ErrMissing reports that a required command is not on PATH.
@@ -52,6 +54,38 @@ func (Buf) Version(ctx context.Context, dir string) (string, error) {
 func (Buf) Generate(ctx context.Context, dir, path string) error {
 	return run(ctx, dir, "buf", "generate", "--path", path)
 }
+
+// ErrOutdated reports a command older than the version the service pins.
+var ErrOutdated = errors.New("command older than the pinned version")
+
+// BufVersioner reports the version of buf on PATH.
+type BufVersioner interface {
+	Version(ctx context.Context, dir string) (string, error)
+}
+
+// RequireBuf checks that buf reports want or newer; a missing or older buf is an ErrMissing or ErrOutdated error naming the install command.
+func RequireBuf(ctx context.Context, buf BufVersioner, dir, want string) error {
+	install := "go install github.com/bufbuild/buf/cmd/buf@" + want + " (make tools)"
+	got, err := buf.Version(ctx, dir)
+	if errors.Is(err, ErrMissing) {
+		return &bufError{fmt.Sprintf("buf %s or newer is missing from PATH; install it with %s", want, install), ErrMissing}
+	}
+	if err != nil {
+		return err
+	}
+	if version := "v" + strings.TrimPrefix(got, "v"); !semver.IsValid(version) || semver.Compare(version, want) < 0 {
+		return &bufError{fmt.Sprintf("buf %s is older than BUF_VERSION %s; install it with %s", got, want, install), ErrOutdated}
+	}
+	return nil
+}
+
+type bufError struct {
+	msg  string
+	kind error
+}
+
+func (e *bufError) Error() string { return e.msg }
+func (e *bufError) Unwrap() error { return e.kind }
 
 func run(ctx context.Context, dir, name string, args ...string) error {
 	_, err := capture(ctx, dir, name, args...)

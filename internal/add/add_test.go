@@ -238,6 +238,10 @@ func TestPlanRefuses(t *testing.T) {
 			req: add.Request{Name: "order"}, want: "older than BUF_VERSION v1.67.0",
 			tools: func(t add.Tools) add.Tools { t.Buf = fakeBuf{version: "1.50.0"}; return t },
 		},
+		"buf older than a BUF_VERSION set with :=": {
+			req: add.Request{Name: "order"}, want: "older than BUF_VERSION v1.70.0",
+			prepare: func(t *testing.T, dir string) { write(t, dir, "Makefile", "BUF_VERSION := v1.70.0\n") },
+		},
 		"several entries without --cmd": {
 			req: add.Request{Name: "order"}, want: "--cmd",
 			prepare: func(t *testing.T, dir string) { write(t, dir, "cmd/worker/main.go", "package main\n") },

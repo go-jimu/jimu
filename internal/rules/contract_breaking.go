@@ -2,14 +2,11 @@ package rules
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
@@ -28,9 +25,8 @@ var contractBreaking = Rule{
 }
 
 var (
-	comparedDir     = regexp.MustCompile(`^proto/[a-z][a-z0-9_]*/(public|integration|task)/`)
-	skeletonBufLine = regexp.MustCompile(`(?m)^BUF_VERSION\s*[?:]?=\s*(\S+)`)
-	breakingGuide   = Guidance{
+	comparedDir   = regexp.MustCompile(`^proto/[a-z][a-z0-9_]*/(public|integration|task)/`)
+	breakingGuide = Guidance{
 		Design:    "The published contract changed incompatibly, so its consumers break on their next call or message",
 		Principle: "a published language evolves compatibly, and an incompatible change is a new version",
 		Change:    "Restore the element the change removed or altered, or publish the new shape as the next v<N> package and migrate consumers to it",
@@ -58,7 +54,11 @@ func checkContractBreaking(ctx context.Context, env Env) ([]Finding, []string, e
 	if len(paths) == 0 || !contains(baseFiles, m.Artifacts.BufYAML) {
 		return nil, nil, nil
 	}
-	if err := checkBufVersion(ctx, m); err != nil {
+	want, err := skeleton.BufVersion(m.Artifacts.BufVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := toolchain.RequireBuf(ctx, toolchain.Buf{}, m.Root, want); err != nil {
 		return nil, nil, err
 	}
 	against, err := againstInput(ctx, git, m.Root, mergeBase)
@@ -133,36 +133,6 @@ func againstInput(ctx context.Context, git toolchain.Git, root, rev string) (str
 		input += ",subdir=" + sub
 	}
 	return input, nil
-}
-
-func checkBufVersion(ctx context.Context, m *project.Model) error {
-	want := m.Artifacts.BufVersion
-	if want == "" {
-		want = skeletonBufVersion()
-	}
-	install := fmt.Sprintf("go install github.com/bufbuild/buf/cmd/buf@%s (make tools)", want)
-	got, err := toolchain.Buf{}.Version(ctx, m.Root)
-	if errors.Is(err, toolchain.ErrMissing) {
-		return fmt.Errorf("contract/breaking needs buf %s or newer on PATH; install it with %s", want, install)
-	}
-	if err != nil {
-		return err
-	}
-	if version := "v" + strings.TrimPrefix(got, "v"); !semver.IsValid(version) || semver.Compare(version, want) < 0 {
-		return fmt.Errorf("buf %s is older than BUF_VERSION %s; install it with %s", got, want, install)
-	}
-	return nil
-}
-
-func skeletonBufVersion() string {
-	data, err := skeleton.FS.ReadFile("base/files/Makefile.tmpl")
-	if err != nil {
-		return ""
-	}
-	if m := skeletonBufLine.FindSubmatch(data); m != nil {
-		return string(m[1])
-	}
-	return ""
 }
 
 func shortRev(rev string) string {

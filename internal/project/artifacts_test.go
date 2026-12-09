@@ -1,6 +1,8 @@
 package project_test
 
 import (
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -97,7 +99,7 @@ func TestLoadReadsLocalContracts(t *testing.T) {
 func TestLoadReadsGoModAndReadme(t *testing.T) {
 	m := loadArtifacts(t)
 	a := m.Artifacts
-	if a.GoMod.Go != "1.26.0" || !slices.Equal(a.GoMod.Requires, []project.Requirement{{Path: "example.com/idl", Version: "v1.2.3"}}) {
+	if a.GoMod.Module != "example.com/artifacts" || a.GoMod.Go != "1.26.0" || !slices.Equal(a.GoMod.Requires, []project.Requirement{{Path: "example.com/idl", Version: "v1.2.3", Line: 5}}) {
 		t.Errorf("go.mod = %+v", a.GoMod)
 	}
 	if a.Readme == nil || a.Readme.Path != "README.md" || !a.Readme.Headings["Shutdown"] || !a.Readme.Headings["Contracts and exposure"] || a.Readme.Headings["Nope"] {
@@ -146,5 +148,22 @@ func TestLoadAnalysesAMainPackageWithTestsOnce(t *testing.T) {
 func TestParseProtoReportsUnterminatedComment(t *testing.T) {
 	if f := project.ParseProto("x.proto", []byte("message A { /* open\n")); f.Err == nil {
 		t.Error("an unterminated comment is a parse error")
+	}
+}
+
+func TestBufVersionInAcceptsEveryAssignment(t *testing.T) {
+	for _, makefile := range []string{"BUF_VERSION ?= v1.2.3\n", "BUF_VERSION := v1.2.3\n", "X = 1\nBUF_VERSION=v1.2.3\n"} {
+		if got := project.BufVersionIn([]byte(makefile)); got != "v1.2.3" {
+			t.Errorf("BufVersionIn(%q) = %q, want v1.2.3", makefile, got)
+		}
+	}
+	if got := project.BufVersionIn([]byte("GOLANGCI_LINT_VERSION ?= v2\n")); got != "" {
+		t.Errorf("BufVersionIn without BUF_VERSION = %q, want none", got)
+	}
+}
+
+func TestReadGoModReportsAMissingFile(t *testing.T) {
+	if _, err := project.ReadGoMod(t.TempDir()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadGoMod of an empty directory = %v, want fs.ErrNotExist", err)
 	}
 }

@@ -8,8 +8,9 @@ import (
 
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
+	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
-	"golang.org/x/mod/semver"
 )
 
 // ErrUsage marks a request add cannot carry out as given; the error names the change that lets it run.
@@ -135,22 +136,22 @@ func checkClean(ctx context.Context, dir string, git Git, paths []string) error 
 }
 
 func checkBuf(ctx context.Context, dir string, buf Buf) error {
-	want, err := bufVersion(dir)
+	pinned, err := project.ReadBufVersion(dir)
 	if err != nil {
 		return err
 	}
-	install := fmt.Sprintf("make tools (go install github.com/bufbuild/buf/cmd/buf@%s)", want)
-	got, err := buf.Version(ctx, dir)
-	if errors.Is(err, toolchain.ErrMissing) {
-		return usage(fmt.Errorf("a local contract needs buf %s or newer on PATH; install it with %s, or bind an external contract with --contract", want, install))
-	}
+	want, err := skeleton.BufVersion(pinned)
 	if err != nil {
 		return err
 	}
-	if version := "v" + strings.TrimPrefix(got, "v"); !semver.IsValid(version) || semver.Compare(version, want) < 0 {
-		return usage(fmt.Errorf("buf %s is older than BUF_VERSION %s; install %s with %s", got, want, want, install))
+	err = toolchain.RequireBuf(ctx, buf, dir, want)
+	switch {
+	case errors.Is(err, toolchain.ErrMissing):
+		return usage(fmt.Errorf("a local contract needs buf: %w; or bind an external contract with --contract", err))
+	case errors.Is(err, toolchain.ErrOutdated):
+		return usage(err)
 	}
-	return nil
+	return err
 }
 
 type usageError struct{ err error }

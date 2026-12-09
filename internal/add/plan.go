@@ -190,7 +190,7 @@ func gets(svc service) []string {
 		case !ok:
 			queries = append(queries, r.path+"@"+r.version)
 		case current.Indirect:
-			queries = append(queries, r.path+"@"+current.Mod.Version)
+			queries = append(queries, r.path+"@"+current.Version)
 		}
 	}
 	return queries

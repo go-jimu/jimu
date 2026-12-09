@@ -233,6 +233,11 @@
   `planned`. A renamed rule keeps its old ID in `Rule.Aliases`; `--rules`,
   `explain` and `jimu.lint.json` accept the alias and print a notice naming
   the current ID.
+- Fixed: `add` reads go.mod and `BUF_VERSION` through the project model,
+  so a Makefile pinning buf with `?=`, `:=` or `=` is honoured by `add` as
+  by `contract/breaking`; both check buf through one toolchain check, and
+  a skeleton Makefile without `BUF_VERSION` is an error instead of a
+  silently skipped check.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu
