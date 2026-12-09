@@ -1,5 +1,13 @@
 # Change log
 
+## v0.1.1
+
+- Removed: the CI dependency budget (`make budget`). The modules jimu adds
+  to a service never reach its binary, and a dependency needing a newer Go
+  only raises the service's `go` directive, which the toolchain resolves.
+- Changed: CI tests on Go 1.26.x alone, sets buf up with
+  `bufbuild/buf-action`, and caches modules and builds per job.
+
 ## v0.1.0
 
 - Changed (breaking): replaced the 2022 interactive prototype, which

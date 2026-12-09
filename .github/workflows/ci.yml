@@ -18,8 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Every job uses the lowest Go that go.mod requires and services may use;
-  # budget fails when a dependency needs a newer one.
+  # Every job uses the lowest Go that go.mod requires and services may use.
   GO_VERSION: 1.26.x
   # Bump together with BUF_VERSION in the Makefile.
   BUF_VERSION: 1.67.0
@@ -88,36 +87,11 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go.outputs.cache-key }}
-  # Counts the modules jimu adds to the template's go.mod and fails over
-  # budget or when a dependency needs a newer Go than 1.26.
-  budget:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: go-jimu/template
-          path: template
-      - id: go
-        uses: ./.github/actions/setup-go
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: Dependency budget
-        run: make budget
-        env:
-          JIMU_BUDGET_SERVICE: ${{ github.workspace }}/template
-      - if: ${{ github.event_name == 'push' && steps.go.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ steps.go.outputs.cache-key }}
   # Branch protection requires this job alone, so adding or renaming a job
   # never leaves a pull request waiting on a check that no longer runs.
   ci-ok:
     if: ${{ always() }}
-    needs: [unittest, lint, e2e, budget]
+    needs: [unittest, lint, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed
@@ -127,7 +101,7 @@ jobs:
   # merge commit message, so major/ and breaking/ bump the major version,
   # release/ the minor version, and any other branch the patch version.
   auto_release:
-    needs: [unittest, lint, e2e, budget]
+    needs: [unittest, lint, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write

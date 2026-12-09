@@ -1,7 +1,7 @@
 name: Set up Go
 description: >-
   Installs Go and restores this job's module and build cache. Each job keeps
-  its own cache, since unittest, e2e and budget build different packages; the
+  its own cache, since unittest and e2e build different packages; the
   job saves it with actions/cache/save, on master only, so pull requests
   restore master's cache and never evict it with their own.
 inputs:
@@ -23,14 +23,14 @@ runs:
       with:
         go-version: ${{ inputs.go-version }}
         cache: false
-    # The skeleton pins the modules generated services build, and the template
-    # checkout the ones budget tidies, so either changing refreshes the cache.
+    # The skeleton pins the modules generated services build, so changing it
+    # refreshes the cache.
     - id: key
       shell: bash
       run: |
         prefix="go-${RUNNER_OS}-${{ steps.go.outputs.go-version }}-${GITHUB_JOB}-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=${prefix}${{ hashFiles('go.sum', 'internal/skeleton/**', 'template/go.sum') }}" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ hashFiles('go.sum', 'internal/skeleton/**') }}" >> "$GITHUB_OUTPUT"
     - id: restore
       uses: actions/cache/restore@v6
       with:
