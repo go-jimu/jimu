@@ -192,18 +192,18 @@ mechanism and a new rule is usually a table row plus test data.
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
-Every rule carries metadata: ID (`group/name`), severity, stage, cost
-(`syntax`, `types`, `ssa`, `artifacts`, `network`), the capabilities or known
-symbols it needs, scope (`package` or `global`), whether it has a safe fix,
-its doc and its test data.
+Every rule carries metadata: ID (`group/name`) and deprecated aliases,
+severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
+capabilities or known symbols it needs, scope (`package` or `global`),
+whether it has a safe fix, its doc and its test data.
 
-```mermaid
-flowchart LR
-    e["experimental<br/>warning"] -- "next minor" --> s["stable<br/>error"] --> d["deprecated<br/>alias + notice"]
-```
-
-- A new rule warns for one minor version before it fails builds; IDs are a
-  public contract and are never renamed or removed.
+- Severity is fixed per rule and is the only dimension: `error` fails lint,
+  `warning` informs. A rule ships once its false positives are fixed; a
+  service adopting a new or tightened rule (at least a minor version)
+  records its existing findings as exemptions with a reason and `until`.
+- IDs are a public contract and are never removed. A renamed rule keeps its
+  old ID as an alias: `--rules`, `explain` and `jimu.lint.json` accept it
+  and print a notice naming the current ID.
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
   roles, SSA and transaction regions are computed once per package and

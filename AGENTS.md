@@ -21,9 +21,11 @@ in go-jimu/jimu#1.
   by what each layer is for: infrastructure implements ports and ACLs, so it
   may use any client (HTTP, gRPC, connect).
 - **Rules**: implementing, changing or deprecating a rule updates its row in
-  `docs/rules.md` and the `CHANGELOG.md` in the same change. Rule IDs are
-  never renamed or removed. A new rule ships as experimental (warning) and
-  becomes stable (error) in the next minor version.
+  `docs/rules.md` and the `CHANGELOG.md` in the same change. A rule's
+  severity is fixed: `error` fails lint, `warning` informs; there is no
+  stage. A rule ships once its false positives are fixed, and adding or
+  tightening one is at least a minor version. Rule IDs are never removed: a
+  renamed rule keeps its old ID in `Rule.Aliases`.
 - **Docs**: write for agents. Package docs live in `doc.go`; a function doc
   is one sentence; no comments inside function bodies.
 - **Wording**: diagnostics and `explain` documents lead from what was found

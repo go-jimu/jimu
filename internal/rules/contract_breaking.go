@@ -20,7 +20,6 @@ var contractBreaking = Rule{
 	ID:        "contract/breaking",
 	Checks:    "`buf breaking` against the merge-base for local public, integration and task contracts (with `#subdir` when the module sits below the git root); `jimu.lint.json` rejects entries for it",
 	Severity:  SeverityError,
-	Stage:     StageExperimental,
 	Mechanism: MechBuf,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapLocalContracts},

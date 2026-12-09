@@ -19,16 +19,6 @@ const (
 	SeverityWarning Severity = "warning"
 )
 
-// Stage is a rule's place in its lifecycle.
-type Stage string
-
-// Stages: a new rule is experimental for one minor version, then stable.
-const (
-	StageExperimental Stage = "experimental"
-	StageStable       Stage = "stable"
-	StageDeprecated   Stage = "deprecated"
-)
-
 // Mechanism is the engine mechanism that carries a rule.
 type Mechanism string
 
@@ -68,15 +58,17 @@ const (
 
 // Rule is a registered lint rule and its metadata.
 //
-// Engineering marks a rule with no domain abstraction behind it (tooling,
+// Severity is fixed per rule: an error fails lint, a warning informs.
+// Aliases are deprecated IDs that still resolve to the rule, since IDs are
+// a public contract. Engineering marks a rule with no domain abstraction behind it (tooling,
 // hygiene, security, serialization); its diagnostics and explain document
 // state the target state where the others name a design misfit and its
 // DDD principle.
 type Rule struct {
 	ID          string
 	Checks      string
+	Aliases     []string
 	Severity    Severity
-	Stage       Stage
 	Mechanism   Mechanism
 	Cost        Cost
 	When        []project.Capability
@@ -107,7 +99,7 @@ type Env struct {
 	Changed func(file string) bool
 }
 
-// Finding is a global-phase diagnostic; Severity warning keeps a heuristic finding a warning when its rule is stable.
+// Finding is a global-phase diagnostic; Severity warning keeps a heuristic finding of an error rule a warning.
 type Finding struct {
 	Position token.Position
 	Message  string
@@ -119,14 +111,6 @@ type Finding struct {
 func (r Rule) Group() string {
 	group, _, _ := strings.Cut(r.ID, "/")
 	return group
-}
-
-// Effective returns the severity a diagnostic of this rule carries now.
-func (r Rule) Effective() Severity {
-	if r.Stage == StageExperimental || r.Stage == StageDeprecated {
-		return SeverityWarning
-	}
-	return r.Severity
 }
 
 // Active reports whether the service uses a capability the rule needs.

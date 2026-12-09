@@ -249,7 +249,7 @@ func (pl *plan) diagnostic(pkg *packages.Package, r rules.Rule, pos token.Pos, m
 	position := pkg.Fset.Position(pos)
 	d := Diagnostic{
 		Rule:     r.ID,
-		Severity: r.Effective(),
+		Severity: r.Severity,
 		File:     pl.relative(position.Filename),
 		Line:     position.Line,
 		Column:   position.Column,
@@ -307,7 +307,7 @@ func (pl *plan) factsOf(r rules.Rule, units []*unit) []any {
 }
 
 func (pl *plan) globalDiagnostic(r rules.Rule, f rules.Finding) Diagnostic {
-	severity := r.Effective()
+	severity := r.Severity
 	if f.Severity == rules.SeverityWarning {
 		severity = rules.SeverityWarning
 	}

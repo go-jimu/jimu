@@ -25,7 +25,6 @@ var retractedDeps = Rule{
 	ID:          "health/retracted-deps",
 	Checks:      "go-jimu modules and jimu stay at versions their authors stand behind: a `[critical]` retraction fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
 	Severity:    SeverityError,
-	Stage:       StageExperimental,
 	Mechanism:   MechNetwork,
 	Cost:        CostNetwork,
 	Scope:       ScopeGlobal,

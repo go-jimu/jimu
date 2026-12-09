@@ -34,7 +34,7 @@ func tempModule(t *testing.T, exemptions string) string {
 	dir := t.TempDir()
 	files := map[string]string{
 		"go.mod": "module example.com/tmp\n\ngo 1.26.0\n",
-		"internal/business/order/domain/order.go": "package domain\n\nimport _ \"net/http\"\n",
+		"internal/business/order/domain/order.go": "package domain\n",
 	}
 	if exemptions != "" {
 		files["jimu.lint.json"] = exemptions
@@ -53,11 +53,11 @@ func tempModule(t *testing.T, exemptions string) string {
 
 func TestLintFullRunPrintsDiagnosticsAndSummary(t *testing.T) {
 	code, stdout, stderr := runIn(t, fixture(t), "lint", "./...")
-	if code != cli.ExitOK {
-		t.Fatalf("exit %d, want %d (experimental rules warn); stderr:\n%s", code, cli.ExitOK, stderr)
+	if code != cli.ExitFailure {
+		t.Fatalf("exit %d, want %d (error diagnostics fail); stderr:\n%s", code, cli.ExitFailure, stderr)
 	}
 	for _, want := range []string{
-		"arch/domain-denylist [warning]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http). The domain model describes how a capability is reached instead of what the business needs, so a port is missing: domain expresses business capabilities and rules in its own language.",
+		"arch/domain-denylist [error]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http). The domain model describes how a capability is reached instead of what the business needs, so a port is missing: domain expresses business capabilities and rules in its own language.",
 		"See go tool jimu explain arch/domain-denylist.",
 		"full run: ",
 		"0 exemptions applied.",
@@ -76,7 +76,7 @@ func TestLintCachesResultsWhereJIMUCACHESays(t *testing.T) {
 	t.Setenv("JIMU_CACHE", cache)
 	dir := tempModule(t, "")
 	for range 2 {
-		if code, stdout, stderr := runIn(t, dir, "lint"); code != cli.ExitOK {
+		if code, stdout, stderr := runIn(t, dir, "lint", "--rules", "arch/*"); code != cli.ExitOK {
 			t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 		}
 	}
@@ -88,14 +88,14 @@ func TestLintCachesResultsWhereJIMUCACHESays(t *testing.T) {
 
 func TestLintPartialRunSaysSo(t *testing.T) {
 	code, stdout, _ := runIn(t, fixture(t), "lint", "./internal/business/order/...")
-	if code != cli.ExitOK || !strings.Contains(stdout, "partial run: ") {
-		t.Errorf("exit %d, stdout:\n%s\nwant 0 and a partial run summary", code, stdout)
+	if code != cli.ExitFailure || !strings.Contains(stdout, "partial run: ") {
+		t.Errorf("exit %d, stdout:\n%s\nwant 1 and a partial run summary", code, stdout)
 	}
 }
 
 func TestLintJSON(t *testing.T) {
 	code, stdout, _ := runIn(t, fixture(t), "lint", "--json", "--rules", "arch/*")
-	if code != cli.ExitOK {
+	if code != cli.ExitFailure {
 		t.Fatalf("exit %d", code)
 	}
 	var res struct {

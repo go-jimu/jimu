@@ -105,7 +105,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	res := &Result{Full: isFull(cfg, l.Model.Root)}
 	active := activeRules(cfg.Rules, l.Model, res.Full)
 	res.Rules = len(active)
-	res.Warnings = unknownBuildTags(l.Model.Root, l.Units)
+	res.Warnings = append(renameNotices(exemptions, cfg.Registry), unknownBuildTags(l.Model.Root, l.Units)...)
 	mode := loadMode(active)
 	pl := newPlan(l.Model, active)
 	env := rules.Env{Model: l.Model, Base: cfg.Base, Changed: func(file string) bool {

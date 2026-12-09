@@ -30,7 +30,7 @@
   base branch) plus the text the patches gained since must build what
   `schema.sql` builds, and `information_schema` must show only the allowed
   physical properties. This ships `schema/mysql-storage-and-collation` and
-  `schema/index-caps` as stable; see `docs/rules.md`. Capabilities with
+  `schema/index-caps`; see `docs/rules.md`. Capabilities with
   tables test them against the contrib store schema.
 - Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
   with `go run`, so it stays out of the service's `go.mod`.
@@ -61,7 +61,7 @@
   the design change that resolves it; engineering rules (tooling, security,
   hygiene) state the target instead. Tests check every rule's messages and
   its explain section against this shape.
-- Added (experimental, warns): `arch/context-isolation`,
+- Added: `arch/context-isolation`,
   `arch/layer-direction`, `arch/domain-denylist`,
   `arch/core-no-contrib-or-sdk`, `arch/provider-placement`,
   `arch/contract-visibility`, `arch/entrypoint-and-pkg-isolation`,
@@ -108,16 +108,16 @@
   (with `${VAR:default}` defaults), local `.proto` files, `gen/` headers,
   `go.mod`, `buf.yaml`, `BUF_VERSION` and `README.md` headings. The
   `schema`, `MySQL` and `local contracts` capabilities come from them.
-- Added (experimental, warns): `schema/layout-and-owner`,
+- Added: `schema/layout-and-owner`,
   `schema/table-owner-exclusive`, `schema/naming-and-comments`,
   `schema/prohibited-types-and-ddl`, `schema/columns-by-table-role`,
   `schema/do-ddl-and-capability-sync`, `config/capability-and-topics-sync`,
   `config/timeout-budgets`, `proto/layout-and-no-internal`,
   `proto/public-no-secret-fields` and `hygiene/readme-pointers`, as global
   rules that join artifact facts with facts from Go code (full runs only).
-  Constant-SQL table names in `schema/table-owner-exclusive` stay warnings
-  when the rule becomes stable.
-- Added (experimental, warns): `contract/breaking` runs `buf breaking`
+  Constant-SQL table names in `schema/table-owner-exclusive` are warnings
+  (heuristic) in an error rule.
+- Added: `contract/breaking` runs `buf breaking`
   against the merge-base of `--base` for local public, integration and task
   contracts, with `subdir=` for a module below the git root. A missing or
   older buf than the Makefile's `BUF_VERSION` exits 2 with the install
@@ -139,7 +139,7 @@
 - Added: `jimu lint --fix` applies the fixes of rules marked safe, lints
   again and reports the remaining diagnostics with the number fixed
   (`fixed` in `--json`).
-- Added (experimental, warns): `tx/no-raw-db-in-business`,
+- Added: `tx/no-raw-db-in-business`,
   `tx/app-transactor-only`, `message/publisher-placement`,
   `task/no-exec-info-in-domain`, `ddd/uuid-v7-only` (safe fix to
   `uuid.Must(uuid.NewV7())`), `ddd/cqrs-query-read-only`,
@@ -166,11 +166,11 @@
   and follows them into the package's private functions, methods and
   closures, tracking which ctx carries the transaction; a call moved into a
   helper is still inside the region.
-- Added (experimental, warns), on transaction regions:
+- Added, on transaction regions:
   `tx/no-nested-within`, `tx/single-aggregate-per-within`,
   `tx/no-background-ctx-in-within`, `tx/no-external-io-in-within`,
   `outbox/dispatch-inside-tx` and `outbox/markdone-tail`.
-- Added (experimental, warns), as custom analyzers:
+- Added, as custom analyzers:
   `wiring/context-module-shape`, `wiring/handlers-bound-in-module`,
   `lifecycle/last-in-fx-options`, `ddd/handler-single-delegation`,
   `ddd/aggregate-mutate-via-methods`, `ddd/no-literal-aggregate-new`,
@@ -188,7 +188,7 @@
   reports a wrap of an error the module already wrapped at its origin, and
   accepts the first wrap of a library error a private helper passes through.
   `sql/query-shape` activates with the `schema` capability.
-- Added (experimental, warns): `health/retracted-deps` asks the module
+- Added: `health/retracted-deps` asks the module
   proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
   service selects on every full run: a `[critical]` retraction fails every
   run, another retraction fails a change to `go.mod` and warns otherwise,
@@ -210,6 +210,12 @@
   The skeleton CI's verify job checks out the full history, so lint's
   merge-base comparisons (`contract/breaking`, expired exemptions,
   `go.mod` retractions) run in CI.
+- Added: a rule's severity is fixed and is its only dimension: `error`
+  fails lint, `warning` informs, as `docs/rules.md` lists; there is no
+  experimental stage and `docs/rules.md` Status is `implemented` or
+  `planned`. A renamed rule keeps its old ID in `Rule.Aliases`; `--rules`,
+  `explain` and `jimu.lint.json` accept the alias and print a notice naming
+  the current ID.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

@@ -74,7 +74,6 @@ func retractedDeps(t *testing.T) rules.Rule {
 	if !ok {
 		t.Fatal("health/retracted-deps is not registered")
 	}
-	r.Stage = rules.StageStable
 	return r
 }
 
@@ -149,18 +148,6 @@ func TestRetractionFindingsCarryTheRationaleAndTheFix(t *testing.T) {
 }
 
 var guidingShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^.]\. [A-Z].*[^.]\.$`)
-
-func TestExperimentalHealthFindingsWarn(t *testing.T) {
-	dir := healthModule(t, startProxy(t))
-	r, _ := rules.Lookup("health/retracted-deps")
-	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Changes: &lint.Changes{Files: []string{"go.mod"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Diagnostics) == 0 || res.Failed() {
-		t.Errorf("experimental health/retracted-deps: %+v, want warnings only", res.Diagnostics)
-	}
-}
 
 func TestProxyOffSkipsTheCheck(t *testing.T) {
 	p := startProxy(t)
