@@ -94,15 +94,18 @@ func tableNameMapping(pass *analysis.Pass, fd *ast.FuncDecl) (tableMapping, bool
 	if err != nil {
 		return tableMapping{}, false
 	}
-	return tableMapping{Type: receiverName(fd.Recv.List[0].Type), Table: table, Pos: pass.Fset.Position(fd.Name.Pos())}, true
+	return tableMapping{Type: ReceiverName(fd.Recv.List[0].Type), Table: table, Pos: pass.Fset.Position(fd.Name.Pos())}, true
 }
 
-func receiverName(expr ast.Expr) string {
+// ReceiverName returns the type name of a method receiver, through pointers and type parameters.
+func ReceiverName(expr ast.Expr) string {
 	switch e := expr.(type) {
 	case *ast.StarExpr:
-		return receiverName(e.X)
+		return ReceiverName(e.X)
 	case *ast.IndexExpr:
-		return receiverName(e.X)
+		return ReceiverName(e.X)
+	case *ast.IndexListExpr:
+		return ReceiverName(e.X)
 	case *ast.Ident:
 		return e.Name
 	}

@@ -335,22 +335,8 @@ func enclosingSymbol(files []*ast.File, pos token.Pos) string {
 			if fd.Recv == nil || len(fd.Recv.List) == 0 {
 				return fd.Name.Name
 			}
-			return receiverName(fd.Recv.List[0].Type) + "." + fd.Name.Name
+			return rules.ReceiverName(fd.Recv.List[0].Type) + "." + fd.Name.Name
 		}
-	}
-	return ""
-}
-
-func receiverName(expr ast.Expr) string {
-	switch e := expr.(type) {
-	case *ast.StarExpr:
-		return receiverName(e.X)
-	case *ast.IndexExpr:
-		return receiverName(e.X)
-	case *ast.IndexListExpr:
-		return receiverName(e.X)
-	case *ast.Ident:
-		return e.Name
 	}
 	return ""
 }
