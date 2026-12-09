@@ -46,16 +46,18 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; `cli`, `create`, `render`, `plan`, `skeleton`, `toolchain`,
-`lint` (the engine), `rules`, `project` and `explain` (with the embedded
-documents) exist so far, all under `internal/`.
+Planned layout; `cli`, `create`, `add`, `contract`, `render`, `plan`,
+`skeleton`, `toolchain`, `lint` (the engine), `rules`, `project` and
+`explain` (with the embedded documents) exist so far, all under
+`internal/`. `contract` loads an external contract for `add --contract`
+with `go list` (`go/packages`).
 
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
     cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
     create --> render & plan & toolchain
-    addc --> render & plan & project & toolchain
+    addc --> render & plan & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
     lintc --> project & ruleset["rules"] & toolchain
     explainc --> docsfs[("docs/ embed")]
     ruleset -. "every ID has a doc (tested)" .-> docsfs
@@ -150,8 +152,9 @@ the proto package and services decoded from its embedded descriptor.
 Third-party descriptors (`google.*`, `grpc.*`, `opentelemetry.*`) are not
 contracts. A package with services is an RPC contract, one without is a
 message contract. External contracts whose proto package does not follow
-`<ctx>.<private|public|integration|task>.v1` may appear only in transport and
-infrastructure.
+`<ctx>.<private|public|integration|task>.v1` are used in transport and
+infrastructure, and in the context module that registers a handler serving
+them.
 
 ## lint engine
 

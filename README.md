@@ -5,11 +5,10 @@ Its users are mostly coding agents: every input is a flag, nothing is
 overwritten, and every rule explains itself.
 
 > Status: `new` creates a service with any of the capabilities
-> (`--with outbox,idempotency,messaging,tasks`); `lint` and `explain` work,
-> with the dependency-boundary rules (`arch/*`,
-> `test/no-prod-import-test-pkgs`) as experimental. `add` comes next and
-> reports "not implemented yet". [docs/rules.md](docs/rules.md) shows which
-> rules are implemented.
+> (`--with outbox,idempotency,messaging,tasks`) and `add` adds a bounded
+> context; `lint` and `explain` work, with the dependency-boundary rules
+> (`arch/*`, `test/no-prod-import-test-pkgs`) as experimental.
+> [docs/rules.md](docs/rules.md) shows which rules are implemented.
 
 ## Usage
 
@@ -38,7 +37,7 @@ go get -tool github.com/go-jimu/jimu@latest
 ```bash
 make tools    # installs golangci-lint
 make verify   # test, vet, lint: the definition of done
-make e2e      # jimu new per capability combination, then the service's make verify and make integration (network, Docker)
+make e2e      # jimu new per capability combination and jimu add, then the service's make verify and make integration (network, buf, Docker)
 ```
 
 ## License

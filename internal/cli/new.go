@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/go-jimu/jimu/internal/add"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
@@ -117,7 +118,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func exitCode(err error) int {
-	if errors.Is(err, create.ErrUsage) || errors.Is(err, toolchain.ErrMissing) {
+	if errors.Is(err, create.ErrUsage) || errors.Is(err, add.ErrUsage) || errors.Is(err, toolchain.ErrMissing) {
 		return ExitUsage
 	}
 	return ExitFailure

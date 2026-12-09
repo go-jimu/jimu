@@ -1,14 +1,11 @@
 package toolchain
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -25,7 +22,7 @@ type Module struct {
 
 // Env returns the value of a go environment variable as the go command sees it in dir.
 func (Go) Env(ctx context.Context, dir, name string) (string, error) {
-	out, err := goOutput(ctx, dir, "env", name)
+	out, err := capture(ctx, dir, "go", "env", name)
 	return strings.TrimSpace(out), err
 }
 
@@ -35,7 +32,7 @@ func (Go) Modules(ctx context.Context, dir string, query bool, patterns ...strin
 	if query {
 		args = append(args, "-u", "-retracted")
 	}
-	out, err := goOutput(ctx, dir, append(args, patterns...)...)
+	out, err := capture(ctx, dir, "go", append(args, patterns...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,20 +47,4 @@ func (Go) Modules(ctx context.Context, dir string, query bool, patterns ...strin
 		}
 		mods = append(mods, m)
 	}
-}
-
-func goOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	path, err := exec.LookPath("go")
-	if err != nil {
-		return "", fmt.Errorf("%w: install go and put it on PATH: %w", ErrMissing, err)
-	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The arguments are built by this package; only patterns and dir vary.
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("go %s in %s: %w\n%s", strings.Join(args, " "), dir, err, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.String(), nil
 }

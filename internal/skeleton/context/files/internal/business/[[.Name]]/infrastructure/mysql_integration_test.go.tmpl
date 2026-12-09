@@ -1,0 +1,52 @@
+//go:build integration
+
+package infrastructure
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"[[.Module]]/internal/pkg/database/mysqltest"
+)
+
+// The [[.Aggregate]] Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
+func TestMySQL(t *testing.T) {
+	db, err := jimuxorm.New(mysqltest.NewEngine(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := New[[.Aggregate]]Repository(db)
+	ctx := context.Background()
+
+	[[.Var]], err := domain.New[[.Aggregate]]("First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, [[.Var]]); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repository.Get(ctx, [[.Var]].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Version != 1 || loaded.Name != "First" {
+		t.Fatalf("loaded [[.Aggregate]] = %+v, want First at Version 1", loaded)
+	}
+	if err = repository.Save(ctx, loaded); err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, loaded); !errors.Is(err, domain.ErrConcurrentModification) {
+		t.Fatalf("stale Save() error = %v, want %v", err, domain.ErrConcurrentModification)
+	}
+
+	read, err := New[[.Aggregate]]QueryRepository(db).Get(ctx, [[.Var]].ID)
+	if err != nil || read.Name != "First" {
+		t.Fatalf("query Get() = %+v, %v, want First", read, err)
+	}
+	if _, err = repository.Get(ctx, "missing"); !errors.Is(err, domain.Err[[.Aggregate]]NotFound) {
+		t.Fatalf("Get(missing) error = %v, want %v", err, domain.Err[[.Aggregate]]NotFound)
+	}
+}

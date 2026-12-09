@@ -1,5 +1,5 @@
-// Package toolchain runs the external commands jimu needs: go and git, and
-// later buf. Each command runs in the directory it acts on with the caller's
+// Package toolchain runs the external commands jimu needs: go, git and
+// buf. Each command runs in the directory it acts on with the caller's
 // context and environment, and its failure carries the command's output.
 //
 // Go.Modules and Go.Env answer what go list -m and go env report, the
