@@ -1,0 +1,11 @@
+package domain
+
+import "context"
+
+// Repository is the write-side collection of [[.Aggregate]] Aggregate Roots.
+type Repository interface {
+	// Get returns the [[.Aggregate]] with the ID, or Err[[.Aggregate]]NotFound.
+	Get(context.Context, string) (*[[.Aggregate]], error)
+	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+	Save(context.Context, *[[.Aggregate]]) error
+}

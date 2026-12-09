@@ -1,0 +1,232 @@
+package rules
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/go-jimu/jimu/internal/project"
+)
+
+var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown": true}
+
+var portNoLifecycleMethods = Rule{
+	ID:        "ddd/port-no-lifecycle-methods",
+	Kind:      KindDesign,
+	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`; a handle a port method returns, such as a subscription, may have `Close`",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("ddd/port-no-lifecycle-methods", "Ports carry business capabilities only.", checkPortLifecycle),
+}
+
+func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role) {
+	if (role.Layer != project.LayerDomain && role.Layer != project.LayerApplication) || pass.TypesInfo == nil {
+		return
+	}
+	specs := typeSpecs(productionFiles(pass))
+	handles := returnedHandles(pass, specs)
+	for _, ts := range specs {
+		obj := pass.TypesInfo.Defs[ts.Name]
+		if obj == nil {
+			continue
+		}
+		iface, ok := obj.Type().Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for i := range iface.NumMethods() {
+			method := iface.Method(i)
+			if !lifecycleMethods[method.Name()] || method.Name() == "Close" && handles[obj] {
+				continue
+			}
+			pos := method.Pos()
+			if pos < ts.Pos() || pos > ts.End() {
+				pos = ts.Name.Pos()
+			}
+			reportAt(pass, pos, "port "+ts.Name.Name+" declares "+method.Name(), Guidance{
+				Design:    "The port mixes a runtime concern into a business capability",
+				Principle: "ports name what the business needs, and the runtime in internal/pkg owns starting and stopping",
+				Change:    "Keep " + ts.Name.Name + " to its business methods and register the adapter's lifecycle in internal/pkg (pkg.Contribute or an fx hook)",
+			})
+		}
+	}
+}
+
+func returnedHandles(pass *analysis.Pass, specs []*ast.TypeSpec) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	for _, ts := range specs {
+		obj := pass.TypesInfo.Defs[ts.Name]
+		if obj == nil {
+			continue
+		}
+		iface, ok := obj.Type().Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for i := range iface.NumMethods() {
+			results := iface.Method(i).Signature().Results()
+			for j := range results.Len() {
+				if n := namedTypeOf(results.At(j).Type()); n != nil && n.Obj() != obj {
+					out[n.Obj()] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func typeSpecs(files []*ast.File) []*ast.TypeSpec {
+	var out []*ast.TypeSpec
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
+				for _, spec := range gd.Specs {
+					out = append(out, spec.(*ast.TypeSpec))
+				}
+			}
+		}
+	}
+	return out
+}
+
+var outcomeUnknownBeforeCancel = Rule{
+	ID:        "ddd/outcome-unknown-before-cancel",
+	Kind:      KindDesign,
+	Checks:    "transport error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapTransaction},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("ddd/outcome-unknown-before-cancel", "An unknown commit outcome is matched before a context end.", checkOutcomeOrder),
+}
+
+func checkOutcomeOrder(pass *analysis.Pass, _ *project.Model, role project.Role) {
+	if role.Layer != project.LayerTransport || pass.TypesInfo == nil {
+		return
+	}
+	for _, fd := range funcDecls(productionFiles(pass)) {
+		outcome := token.NoPos
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			for _, target := range matchedErrors(pass.TypesInfo, n) {
+				switch {
+				case isSymbol(target, "transaction.ErrOutcomeUnknown", "idempotency.ErrOutcomeUnknown"):
+					if !outcome.IsValid() {
+						outcome = n.Pos()
+					}
+				case target.Pkg() != nil && target.Pkg().Path() == "context" && (target.Name() == "Canceled" || target.Name() == "DeadlineExceeded"):
+					if !outcome.IsValid() {
+						reportAt(pass, n.Pos(), fd.Name.Name+" matches context."+target.Name()+" before transaction.ErrOutcomeUnknown", Guidance{
+							Design:    "A commit canceled at its end may have committed, and this mapping reports it to the caller as a plain cancellation",
+							Principle: "a transaction's outcome crosses the boundary as it is, known or unknown",
+							Change:    "Match transaction.ErrOutcomeUnknown ahead of the context." + target.Name() + " case, so the caller learns to check before retrying",
+						})
+					}
+				}
+			}
+			return true
+		})
+	}
+}
+
+func matchedErrors(info *types.Info, n ast.Node) []types.Object {
+	var exprs []ast.Expr
+	switch n := n.(type) {
+	case *ast.CallExpr:
+		if fn, ok := calleeOf(info, n).(*types.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == "errors" && fn.Name() == "Is" && len(n.Args) == 2 {
+			exprs = append(exprs, n.Args[1])
+		}
+	case *ast.BinaryExpr:
+		if n.Op == token.EQL {
+			exprs = append(exprs, n.X, n.Y)
+		}
+	}
+	var out []types.Object
+	for _, e := range exprs {
+		var id *ast.Ident
+		switch e := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			id = e
+		case *ast.SelectorExpr:
+			id = e.Sel
+		}
+		if id != nil {
+			if v, ok := info.Uses[id].(*types.Var); ok {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+var noWrapperForAdoptedContracts = Rule{
+	ID:        "ddd/no-wrapper-for-adopted-contracts",
+	Kind:      KindDesign,
+	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them",
+	Severity:  SeverityWarning,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("ddd/no-wrapper-for-adopted-contracts", "Adopted contracts are used as they are.", checkAdoptedWrappers),
+}
+
+var adoptedContracts = map[string]string{
+	"Within(context.Context, func(context.Context) error) error":                                                                   "transaction.Transactor",
+	"Publish(context.Context, github.com/go-jimu/components/message.Message) error":                                                "message.Publisher",
+	"Enqueue(context.Context, github.com/go-jimu/components/task.Task, ...github.com/go-jimu/components/task.EnqueueOption) error": "task.Enqueuer",
+}
+
+func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role) {
+	if pass.TypesInfo == nil || !m.Recognises(project.ComponentsModule) {
+		return
+	}
+	for _, ts := range typeSpecs(productionFiles(pass)) {
+		obj := pass.TypesInfo.Defs[ts.Name]
+		if obj == nil {
+			continue
+		}
+		iface, ok := obj.Type().Underlying().(*types.Interface)
+		if !ok || iface.NumMethods() != 1 {
+			continue
+		}
+		if adopted, ok := adoptedContracts[methodKey(iface.Method(0))]; ok {
+			reportAt(pass, ts.Name.Pos(), ts.Name.Name+" restates "+adopted, Guidance{
+				Design:    "The interface " + ts.Name.Name + " duplicates a contract the service adopted from components",
+				Principle: "an adopted component contract already is the port, shared by every context",
+				Change:    "Depend on " + adopted + " directly and delete " + ts.Name.Name,
+			})
+		}
+	}
+}
+
+func methodKey(f *types.Func) string {
+	sig := f.Signature()
+	qual := func(p *types.Package) string { return p.Path() }
+	var params []string
+	for i := range sig.Params().Len() {
+		t := sig.Params().At(i).Type()
+		if sig.Variadic() && i == sig.Params().Len()-1 {
+			params = append(params, "..."+types.TypeString(t.(*types.Slice).Elem(), qual))
+			continue
+		}
+		params = append(params, types.TypeString(t, qual))
+	}
+	var results []string
+	for i := range sig.Results().Len() {
+		results = append(results, types.TypeString(sig.Results().At(i).Type(), qual))
+	}
+	key := f.Name() + "(" + strings.Join(params, ", ") + ")"
+	switch len(results) {
+	case 0:
+	case 1:
+		key += " " + results[0]
+	default:
+		key += " (" + strings.Join(results, ", ") + ")"
+	}
+	return key
+}

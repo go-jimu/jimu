@@ -1,0 +1,17 @@
+package application
+
+import "[[.Module]]/internal/business/[[.Name]]/domain"
+
+// [[.Aggregate]] is a write use case's result for Transport adapters.
+type [[.Aggregate]] struct {
+	ID   string
+	Name string
+}
+
+// Assemble[[.Aggregate]] maps the [[.Aggregate]] Aggregate to its result; nil stays nil.
+func Assemble[[.Aggregate]](entity *domain.[[.Aggregate]]) *[[.Aggregate]] {
+	if entity == nil {
+		return nil
+	}
+	return &[[.Aggregate]]{ID: entity.ID, Name: entity.Name}
+}

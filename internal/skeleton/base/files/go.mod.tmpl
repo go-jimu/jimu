@@ -1,0 +1,35 @@
+module [[.Module]]
+
+go 1.26.0
+
+require (
+	connectrpc.com/connect/v2 v2.0.2
+	connectrpc.com/grpchealth/v2 v2.0.0
+	connectrpc.com/otelconnect v0.12.0
+	github.com/XSAM/otelsql v0.44.0
+	github.com/go-jimu/components v1.0.6
+	github.com/go-jimu/contrib/observe/otel v1.0.0
+	github.com/go-jimu/contrib/transaction/xorm v1.0.0
+	github.com/go-jimu/jimu [[.Jimu.Version]]
+	github.com/go-sql-driver/mysql v1.11.0
+	github.com/samber/oops v1.23.0
+	github.com/testcontainers/testcontainers-go v0.45.0
+	github.com/testcontainers/testcontainers-go/modules/mysql v0.45.0
+	go.opentelemetry.io/otel v1.48.0
+	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
+	go.opentelemetry.io/otel/sdk v1.48.0
+	go.opentelemetry.io/otel/trace v1.48.0
+	go.uber.org/fx v1.23.0
+	google.golang.org/protobuf v1.36.12
+	xorm.io/xorm v1.4.3
+[[slot "go.require"]])
+
+tool (
+	connectrpc.com/connect/v2/cmd/protoc-gen-connect-go
+	github.com/go-jimu/jimu
+	google.golang.org/protobuf/cmd/protoc-gen-go
+)
+[[- if .Jimu.Replace]]
+
+replace github.com/go-jimu/jimu => [[.Jimu.Replace]]
+[[- end]]

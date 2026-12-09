@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+package user.private.v1;
+
+message Credentials {
+  string password = 1; // allowed
+}

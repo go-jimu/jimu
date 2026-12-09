@@ -1,0 +1,11 @@
+package connectrpc
+
+import (
+	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
+)
+
+// invalidArgument rejects a malformed request, sending err's public message and keeping err as the cause for the log.
+func invalidArgument(err error) *connect.Error {
+	return connect.NewError(connect.CodeInvalidArgument, oops.GetPublic(err, err.Error())).WithCause(err)
+}

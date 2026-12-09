@@ -1,0 +1,346 @@
+# Change log
+
+## v0.1.0
+
+- Changed (breaking): replaced the 2022 interactive prototype, which
+  downloaded the template's master branch and rewrote its module path,
+  with the CLI below; see `docs/architecture.md` for the design and
+  `docs/rules.md` for the rule catalog.
+- Added: `jimu new <module>` creates a service from the embedded base
+  skeleton (ConnectRPC, MySQL, in-memory Domain Event dispatcher; no
+  bounded context, no local proto, no deployment manifests) in a new
+  directory named after the module's last element (`--dir` overrides). It
+  plans every file first (`--dry-run` lists them), writes only into a
+  directory that does not exist yet, runs `go mod tidy` and `go build`,
+  and removes the directory when either fails. `--json` structures the
+  result and the diagnostics. The service pins jimu as a Go tool and ships
+  a Makefile (`make verify`, `make integration`) and a CI workflow running
+  both; jimu writes no `AGENTS.md` or `CLAUDE.md`, and `new` names
+  `go tool jimu explain workflow` among its next steps.
+- Added: the skeleton is layered for the capabilities and contexts to come:
+  a layer creates its own files and fills slots the base opens. A golden
+  txtar file pins the base output. `make e2e` (in CI, within a minute) runs
+  `new` without capabilities and with every capability, then `go build`,
+  `go vet` and `go tool jimu lint` on each; the template's CI runs the
+  service gates (`make verify`, `make integration`, `make vulncheck`) on
+  its infrastructure, which is `new` with every capability.
+- Added: `jimu new --with outbox,idempotency,messaging,tasks` adds
+  capabilities as layers: each brings its `internal/pkg` package
+  (`outbox`, `idempotency`, `messagebus`, `task`) with its tests, its
+  `main.go` module and `Option` field, its `defaults.yml` section and its
+  `schema.sql` tables; a capability not chosen leaves no trace.
+  `messaging` implies `outbox`; an unknown capability exits 2. `--json`
+  reports the resolved capabilities. A golden txtar file pins each of the
+  12 combinations.
+- Added: the skeleton's `make integration` checks the schema: the
+  merge-base `schema.sql` (`SCHEMA_BASE`, set by CI to the pull request's
+  base branch) plus the text the patches gained since must build what
+  `schema.sql` builds, and `information_schema` must show only the allowed
+  physical properties. This ships `schema/mysql-storage-and-collation` and
+  `schema/index-caps`; see `docs/rules.md`. Capabilities with
+  tables test them against the contrib store schema.
+- Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
+  with `go run`, so it stays out of the service's `go.mod`.
+- Added: the skeleton's `make lint` runs golangci-lint after
+  `go tool jimu lint`, through `GOLANGCI_LINT` (by default `go run` at
+  `GOLANGCI_LINT_VERSION`, v2.15.0; set it to an installed binary to skip
+  the build) with `--allow-parallel-runners`, with a `.golangci.yml` carrying the general Go checks jimu
+  leaves to it: `forbidigo` asks for `uuid.NewV7` over `uuid.New` and
+  `uuid.NewString`, `depguard` names the successor of each retired module
+  (`github.com/pkg/errors` and others) and keeps test support packages
+  (`mysqltest`, the components `*test` packages, `net/http/httptest`) in
+  `_test.go` files and other test support packages, and `gosec` checks
+  `http.Server` timeouts only (G112, G114). Integration-tagged files are
+  linted too. Skeleton tests now close what they open with checked or
+  explicitly discarded errors and use `attribute.Value.String`.
+- Added: `jimu new --owner @org/team` (or `@user`) writes
+  `.github/CODEOWNERS` naming that owner for `jimu.lint.json`, the
+  `Makefile`, `.github/` and `migrations/`; without `--owner` no
+  CODEOWNERS is written, and a value in neither form exits 2.
+- Added: for the table it appends to `schema.sql`, `jimu add` also writes
+  `migrations/<db>/patches/<NNNN>_create_<name>.sql`, numbered after the
+  highest existing patch and headed by `Intent`, `Compatibility` and
+  `Reversal`, so the merge-base schema plus the patches still builds
+  `schema.sql` and existing databases gain the table. A failed `add`
+  removes the patch with the rest.
+- Added: `jimu lint` runs the rules on a service. It loads packages with
+  the `integration` build tag and test files, builds the project model
+  (package roles, capabilities, known components symbols, contracts
+  recognised from generated-code headers and embedded descriptors), runs
+  each rule per package in parallel, and on a full run (`./...` from the
+  module root) runs global rules and checks exemptions. Findings print as
+  text or `--json` with a `see` pointer (`go tool jimu explain <rule>`, or
+  `go doc <package> <Symbol>` for a contract rule); `--rules` selects rules
+  or `group/*`; exit codes 0, 1, 2. Lint makes no edits: findings are
+  design decisions, so there is no `--fix`.
+- Added: exemptions in `jimu.lint.json` with rule, scope (package, file,
+  `file:Symbol`, `table:<name>`), count, reason and optional `until`. Full
+  runs fail on stale and over-count entries; an expired entry fails a change
+  touching its scope (compared with `--base`, default
+  `origin/$GITHUB_BASE_REF` or `origin/HEAD`) and warns otherwise;
+  `contract/*` entries are rejected.
+- Added: `jimu explain` lists the documents, judgment topics and rule
+  groups; prints a group's rules, a rule's kind and metadata with its
+  section (or, for a contract rule, the go doc target that states the
+  contract), a whole document, or a topic. The documents are `workflow`,
+  one per DDD principle (layers, aggregates, transactions, events,
+  contexts, persistence, runtime) and `style` for the house conventions,
+  under 6,000 words in all; the
+  judgment topics (aggregate boundaries, best-effort vs must-run, optimistic
+  vs pessimistic locking, ports, read models, polling deadlines,
+  expand/contract) are sections of them.
+- Added: every rule has a kind, recorded in the registry and in
+  `docs/rules.md`: `design` (a DDD principle), `contract` (the correct use
+  of a go-jimu component, whose misuse fails silently at runtime) or
+  `style` (a house convention). A design diagnostic leads from what was
+  found to the abstraction it reveals as missing or misplaced, the DDD
+  principle behind the rule, and the design change, then `See go tool jimu
+  explain <rule>`; a contract diagnostic states the runtime consequence and
+  the change, then `See go doc <package> <Symbol>`; a style diagnostic
+  states the convention and its reason. Tests check every rule's messages
+  against its kind's shape, that every design and style rule has one
+  explain section and no contract rule has one, and that every go doc
+  target exists in the known-symbol index or the skeleton.
+- Added: `arch/context-isolation`,
+  `arch/layer-direction`, `arch/domain-denylist`,
+  `arch/core-no-contrib-or-sdk`, `arch/provider-placement`,
+  `arch/contract-visibility`, `arch/entrypoint-and-pkg-isolation`,
+  and `arch/no-generic-package-names`, all through the import policy
+  table, on production files. Retired modules and test support packages
+  are left to the skeleton's golangci-lint `depguard`.
+- Changed: `arch/contract-visibility` costs `syntax`, since contracts are
+  recognised from generated files without type checking; the rules' Checks
+  texts in `docs/rules.md` state the target layout. `arch/core-no-contrib-or-sdk`
+  also keeps `net/http` out of application, as the template's architecture
+  test did.
+- Changed: `arch/contract-visibility` accepts an unconventionally named
+  external contract in the context root package too, which registers the
+  handler serving it, as `add --contract` writes.
+- Changed: rules, diagnostics and `explain` use the ddd-expert vocabulary
+  (Domain-owned Port, Application Port with the `Port` suffix, Port adapter
+  in infrastructure) and judge contracts and clients by layer, never by
+  file name: `arch/contract-visibility` accepts other contexts' private,
+  public and integration contracts in any infrastructure file,
+  `arch/provider-placement` accepts connect clients anywhere in
+  infrastructure, and `message/publisher-placement` accepts
+  `message.Publisher` anywhere in infrastructure; no rule asks for
+  `<other>_acl.go`. The `port-and-acl` topic is now `ports`.
+- Added: `go tool jimu add <name>` adds a bounded context: a domain
+  Aggregate with a factory, `Validate()`, one Domain Event and a
+  Repository; the `Create<Aggregate>` use case saving and dispatching in
+  one transaction; a query read side; MySQL infrastructure on
+  `DB.Session(ctx)`; a ConnectRPC handler bound through `fx.Invoke` in
+  `<name>.go`; one example test per layer. By default it writes
+  `proto/<name>/private/v1/<name>_api.proto` (and `buf.yaml`,
+  `buf.gen.yaml` when absent) and runs `buf generate --path proto/<name>`;
+  `--contract <import path>` binds a generated contract from a required
+  IDL module instead, with a handler method per contract method (unary and
+  streaming, messages from other packages) returning `CodeUnimplemented`;
+  a message package leads to its connect subpackage, `--service` picks
+  among several services, and a contract generated for another connect
+  major version exits 2. It appends the table to `schema.sql`, inserts
+  `<name>.Module` before `pkg.Lifecycle` in the entry's `main.go`, and
+  requires the modules the context imports with `go get`. `--cmd` and
+  `--db` pick the entry and database when there are several. It exits 2
+  without writing when `main.go`, `schema.sql`, `go.mod` or `go.sum` have
+  uncommitted changes, or when `buf` is missing or older than the
+  Makefile's `BUF_VERSION` (with the install command). It builds only the
+  entry and the new context; on failure it removes what it created and
+  restores every modified file byte for byte. `--dry-run` lists every
+  change and command; `--json` structures the output. `make e2e` runs
+  `new` with every capability, `add order`, `add --contract` against a
+  test IDL module, then `go build`, `go vet` and `go tool jimu lint`.
+- Added: the lint project model reads artifact facts: `schema.sql` and
+  patches (lexical; generated columns, partitions, prefix or descending
+  indexes and escaped quotes read cleanly, unknown clauses are skipped),
+  `-- Owner:` and `-- Role:` annotations, `configs/<entry>/defaults.yml`
+  (with `${VAR:default}` defaults), local `.proto` files, `gen/` headers,
+  `go.mod`, `buf.yaml`, `BUF_VERSION` and `README.md` headings. The
+  `schema`, `MySQL` and `local contracts` capabilities come from them.
+- Added: `schema/table-owner`, `schema/patch-header`,
+  `schema/table-owner-exclusive`, `schema/prohibited-types-and-ddl`, `schema/columns-by-table-role`,
+  `schema/do-ddl-and-capability-sync`, `config/capability-and-topics-sync`,
+  `config/timeout-budgets`, `proto/layout-and-no-internal`,
+  `proto/public-no-secret-fields` and `hygiene/readme-pointers`, as global
+  rules that join artifact facts with facts from Go code (full runs only).
+  Constant-SQL table names in `schema/table-owner-exclusive` are warnings
+  (heuristic) in an error rule.
+- Added: `contract/breaking` runs `buf breaking`
+  against the merge-base of `--base` for local public, integration and task
+  contracts, with `subdir=` for a module below the git root. A missing or
+  older buf than the Makefile's `BUF_VERSION` exits 2 with the install
+  command; without a merge-base it warns on stderr and skips.
+- Changed: `docs/rules.md` Checks of `schema/prohibited-types-and-ddl`,
+  `proto/layout-and-no-internal`, `contract/breaking` and
+  `proto/public-no-secret-fields` state the target; `config/timeout-budgets`
+  is active with `outbox`, `idempotency` or `messaging`.
+- Fixed: the test variant of a `main` package with tests (go/packages leaves
+  its `ForTest` empty) replaces the plain package, so `cmd/*` is analysed
+  once and its diagnostics are not doubled.
+- Added: the symbol policy, tag policy and registered-value mechanisms, each
+  a table of rows: a symbol row names known symbols and the package roles
+  where using them is reported; a tag row names a struct-type predicate and
+  the tag check; a registered value names the call arguments or struct
+  fields that register it, an optional format, and is checked constant per
+  package and unique in the repository in the global phase. A constant
+  returned by a function such as a handler's `Name()` counts as constant.
+- Added: `tx/no-raw-db-in-business`,
+  `tx/app-transactor-only`, `message/publisher-placement`,
+  `task/no-exec-info-in-domain`, `ddd/cqrs-query-read-only`,
+  `ddd/transport-thin-adapter`, `sql/no-orm-autosync` and
+  `log/use-ctx-and-logging-error` through the symbol policy;
+  `outbox/event-json-tags`, `idempotency/snapshot-json-tags`,
+  `ddd/no-infra-tags-in-domain` and
+  `ddd/no-validate-tags-outside-domain` through the tag policy;
+  `outbox/handler-name-unique`, `idempotency/scope-unique`,
+  `inbox/consumer-unique`, `task/kind-unique-and-periodic` and
+  `lifecycle/runtime-name-unique` through registered values, whose
+  duplicates a full run reports at every site.
+- Changed: the Checks texts of these rules in `docs/rules.md` state the
+  target, and `outbox/handler-name-unique` covers `outbox.NewHandler` too.
+- Changed: the skeleton's ConnectRPC server logs its start with
+  `InfoContext`, as `log/use-ctx-and-logging-error` asks.
+- Added: the transaction-region analysis. Built once per package with SSA
+  and shared by every rule that needs it, it finds the callbacks of
+  `Transactor.Within`, `Manager.Within`/`WithinOrJoin`,
+  `idempotency.DoWithin`, `Guard.ExecuteWithin` and `inbox.Within`/`JoinTx`
+  and follows them into the package's private functions, methods and
+  closures, tracking which ctx carries the transaction; a call moved into a
+  helper is still inside the region.
+- Added, on transaction regions:
+  `tx/no-nested-within`, `tx/single-aggregate-per-within`,
+  `tx/no-background-ctx-in-within`, `tx/no-external-io-in-within`,
+  `outbox/dispatch-inside-tx` and `outbox/markdone-tail`.
+- Added, as custom analyzers:
+  `wiring/context-module-shape`, `wiring/handlers-bound-in-module`,
+  `lifecycle/last-in-fx-options`, `lifecycle/no-init`,
+  `ddd/handler-single-delegation`, `ddd/change-through-methods`,
+  `ddd/create-through-factory`, `ddd/pure-mapping`,
+  `ddd/no-stale-aggregate-reuse`, `ddd/convert-copy-mutable-fields`,
+  `ddd/port-no-lifecycle-methods`, `ddd/outcome-unknown-before-cancel`,
+  `ddd/no-wrapper-for-adopted-contracts`, `xorm/do-has-table-name`,
+  `outbox/event-validate-receiver`, `outbox/publish-pure-translation`,
+  `idempotency/fingerprint-no-secret`, `async/middleware-order`,
+  `retry/predicate-safety`, `fsm/contract-rules`, `err/oops-at-origin`,
+  `log/no-pii-in-logs-or-oops` and `log/no-log-and-return-or-silent-drop`.
+  `ddd/change-through-methods` and `ddd/create-through-factory` apply to
+  every domain type with invariants (a `NewXxx` factory or a `Validate()`
+  method), conversions such as `domain.Email(s)` included; infrastructure
+  restores with literals and validates, and test support packages
+  (`*test`) are exempt. `ddd/pure-mapping` and
+  `ddd/convert-copy-mutable-fields` find mappings by signature: inputs,
+  receiver included, only of one representation (a domain type, or a DTO
+  or data object of the package), the result the other plus an optional
+  error; a function taking a ctx, a port, a repository or a plain value is
+  no mapping. Application maps aggregates to DTOs only; it creates value
+  objects from its inputs through their factories. `xorm/do-has-table-name` checks
+  the structs xorm inserts, updates or reads by key, so query result shapes
+  need no `TableName`. `err/oops-at-origin` reports a wrap of an error the
+  module already wrapped, and an error a library outside the module and
+  go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a
+  decoder's error) returned without its first wrap. `fmt.Errorf` with `%w`
+  and `errors.Join` combine errors their operands carry, and a delegating
+  method of the same name, such as `Read`, and `Unwrap` pass an error
+  through; test support packages are exempt. The skeleton's connectrpc server wraps the ctx
+  error it starts with.
+- Added: `ddd/one-port-per-authority` (warning) groups a context's Ports by
+  owning layer (domain, application) and authority, the contract or client
+  module their infrastructure adapters depend on, and reports each Port of
+  a group with more than one, as when one adapter implements several Ports:
+  Ports follow the collaborator and expose its capabilities as methods.
+  Adapters reaching only `net/http`, persistence and go-jimu components are
+  not judged. The project model records the module of each imported
+  package for it.
+- Added: `health/retracted-deps` asks the module
+  proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
+  service selects on every full run: a `[critical]` retraction fails every
+  run, another retraction fails a change to `go.mod` and warns otherwise,
+  and a `Deprecated` notice warns; each finding carries the rationale and
+  the `go get` command. Replaced modules are skipped, `GOPROXY=off` skips
+  the check, an unreachable proxy warns locally and fails with `CI=true`,
+  and partial runs never touch the network.
+- Added: `jimu lint` caches each package's results in
+  `os.UserCacheDir()/jimu` (`JIMU_CACHE` names another directory, `off`
+  disables it), keyed by jimu version, rule set, project model and the hash
+  of the package and its dependencies. An unchanged second run reads no
+  source; editing a package re-analyses it and its dependents. The load
+  mode is the union of the active rules' costs: syntax-only runs never
+  type-check, and packages are parsed only on a cache miss.
+- Added: the skeleton's `make verify` runs `make lint`
+  (`go tool jimu lint ./...`), so a new service checks itself with the jimu
+  version it pins; `make e2e` runs `go tool jimu lint` on the services it
+  generates.
+  The skeleton CI's verify job checks out the full history, so lint's
+  merge-base comparisons (`contract/breaking`, expired exemptions,
+  `go.mod` retractions) run in CI.
+- Added: a rule's severity is fixed and is its only dimension: `error`
+  fails lint, `warning` informs, as `docs/rules.md` lists; there is no
+  experimental stage and `docs/rules.md` Status is `implemented` or
+  `planned`. A renamed rule keeps its old ID in `Rule.Aliases`; `--rules`,
+  `explain` and `jimu.lint.json` accept the alias and print a notice naming
+  the current ID.
+- Fixed: `add` reads go.mod and `BUF_VERSION` through the project model,
+  so a Makefile pinning buf with `?=`, `:=` or `=` is honoured by `add` as
+  by `contract/breaking`; both check buf through one toolchain check, and
+  a skeleton Makefile without `BUF_VERSION` is an error instead of a
+  silently skipped check.
+- Fixed: lint stops on files it cannot read where it used to treat them
+  as empty: a Go file whose generated-code header decides contract
+  recognition, and the context directories `wiring/context-module-shape`
+  looks for a root package in, which the project model now records
+  (`Artifacts.BusinessDirs`) for partial runs too.
+- Fixed: `CI=true` no longer passes what lint could not check. Without a
+  merge-base, `contract/breaking` and an expired `jimu.lint.json` entry
+  are environment errors (exit 2) instead of a warning, and contracts that
+  `buf` cannot compile are an environment error carrying buf's message
+  instead of a `contract/breaking` finding. On a push the default `--base`
+  is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
+  `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
+  of `new`, `add`, external contracts and missing tools for exit 2.
+- Fixed: an environment error in `contract/breaking`, such as contracts
+  that `buf` cannot compile, stops only that rule: `lint` prints every
+  other rule's findings and the summary, then the error on stderr, and
+  exits 2 (`Result.Environment`).
+- Fixed: `health/retracted-deps` treats a retraction as critical only when
+  its own rationale starts with `[critical]`, so a rationale that mentions
+  the word, or another retraction of the same version, no longer fails
+  every run.
+- Fixed: the skeleton's `make integration` runs only the tests declared in
+  files behind `//go:build integration`, passed to `go test -run`, instead
+  of every unit test again.
+- Fixed: `add` with a local contract exits 2 before writing when the
+  service's `buf.gen.yaml` sets `clean: true`, since `buf generate --path`
+  would then delete the code generated for every other contract.
+- Added: `arch/pkg-runtime-modules`: every top-level package of
+  `internal/pkg` exports a `Module` that an entry under `cmd` composes,
+  directly or through another module. The skeleton's `telemetry`,
+  `connectrpc`, `database` and `eventbus` packages now export their own
+  `Module`, which `pkg.Module` composes.
+- Added: `health/components-v1`: a service requiring `go-jimu/components`
+  below v1 gets one error at `go.mod`, and every rule and rule clause keyed
+  on components package paths stays inactive, since it would misread the
+  older layout: no components capability, no dependency category for a
+  components package (the components clause of `arch/domain-denylist`
+  among them), and no known components symbol.
+- Changed: every rule judges a package by its layer and by what its code
+  does, never by a sub-package or file name, except `application/query`:
+  handlers are recognised by the registration interface they implement
+  (connect handler, `event.Handler`, message and task handlers) and bound
+  through `Register*Handler`, `Bind` or `Subscribe` anywhere in the context
+  root package; contracts, connect clients, caches and the database sit in
+  any infrastructure package; transport may import runtime modules;
+  `ddd/handler-single-delegation` accepts calls on what the one use case
+  returned, such as a subscription's `Next` and `Close`;
+  `ddd/port-no-lifecycle-methods` accepts `Close` on a handle a port
+  returns; `tx/app-transactor-only` keeps transaction machinery other than
+  the error values out of transport and domain.
+- Changed: `task/kind-unique-and-periodic` accepts `<ctx>.<segments>.v<N>`
+  and suggests a rename derived from the registered kind;
+  `proto/layout-and-no-internal` reads the generated-code root from
+  `buf.gen.yaml` (such as `gen/go`); `proto/public-no-secret-fields`
+  accepts a credential a `*Response` issues to its own caller;
+  `ddd/no-validate-tags-outside-domain` covers `internal/business` only.
+- Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
+  template, fails when that brings more than three modules into its
+  `go.mod`, and fails when the service's `go` directive or a module jimu
+  requires (`x/tools` among them) needs a Go newer than 1.26.

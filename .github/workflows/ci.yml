@@ -1,0 +1,123 @@
+name: CI
+# A merged pull request is tested and released once, by the push to master it
+# creates. Pull request runs test the change only.
+on:
+  push:
+    branches:
+    - master
+  pull_request:
+    branches:
+    - master
+
+permissions:
+  contents: read
+
+# Master runs queue one at a time, so two releases never pick the same tag.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        # 1.26 is the minimum go.mod requires, and the lowest a service may use.
+        go-version: [1.26.x, 1.27.x]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+      # The contract/breaking tests run buf.
+      - name: Install buf
+        run: make buf
+      - name: Test
+        run: make test
+      - name: Vet
+        run: make vet
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.x
+          cache: false
+      # Bump the version here and in the Makefile together.
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+  # Generates services with jimu new (none and every capability), adds
+  # contexts with jimu add, and builds, vets and lints them with jimu lint,
+  # within a minute; the template's CI runs the full service gates.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+      # jimu add runs buf, which make buf installs into GOPATH/bin (on PATH
+      # through setup-go, as in unittest).
+      - name: Install buf
+        run: make buf
+      - name: End to end
+        run: make e2e
+  # Counts the modules jimu adds to the template's go.mod and fails over
+  # budget or when a dependency needs a newer Go than 1.26.
+  budget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: go-jimu/template
+          path: template
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+      - name: Dependency budget
+        run: make budget
+        env:
+          JIMU_BUDGET_SERVICE: ${{ github.workspace }}/template
+  # Branch protection requires this job alone, so changing the Go matrix or
+  # adding a job never leaves a pull request waiting on a renamed check.
+  ci-ok:
+    if: ${{ always() }}
+    needs: [unittest, lint, e2e, budget]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1
+  # Releases a merged pull request: autotag reads the source branch from the
+  # merge commit message, so major/ and breaking/ bump the major version,
+  # release/ the minor version, and any other branch the patch version.
+  auto_release:
+    needs: [unittest, lint, e2e, budget]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Merge pull request ') }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        token: ${{ secrets.GITHUB_TOKEN }}
+    - name: Auto Tag
+      id: autotag
+      uses: jacexh/action-autotag@v1
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        default_bump: patch
+    - name: Create GitHub Release
+      if: ${{ steps.autotag.outputs.new_tag != '' }}
+      uses: softprops/action-gh-release@v3
+      with:
+        tag_name: ${{ steps.autotag.outputs.new_tag }}
+        name: ${{ steps.autotag.outputs.new_tag }}
+        generate_release_notes: true
+        token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,858 @@
+dirs: 
+generate: 
+get: github.com/go-playground/validator/v10@v10.30.3 github.com/google/uuid@v1.6.0
+build: ./cmd/server ./internal/business/billing/...
+-- internal/business/billing/application/application.go --
+// Package application holds the billing context's write-side use cases
+// as methods of Application; reads live in package query.
+//
+// A use case runs the Aggregate's behavior outside any transaction, so slow
+// work holds no connection. It then saves the Aggregate and dispatches its
+// drained events in one Within, so the events are recorded exactly when the
+// Aggregate commits.
+package application
+
+import (
+	"example.com/acme/shop/internal/business/billing/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+)
+
+// Application is the billing context's write side, called by Transport adapters.
+type Application struct {
+	transactor transaction.Transactor
+	repository domain.Repository
+	dispatcher event.Dispatcher
+}
+
+// NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+func NewApplication(
+	transactor transaction.Transactor,
+	repository domain.Repository,
+	dispatcher event.Dispatcher,
+) *Application {
+	return &Application{
+		transactor: transactor,
+		repository: repository,
+		dispatcher: dispatcher,
+	}
+}
+-- internal/business/billing/application/application_test.go --
+package application_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/billing/application"
+	"example.com/acme/shop/internal/business/billing/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+	"github.com/go-jimu/components/transaction/transactiontest"
+)
+
+type inTransactionProbe struct{}
+
+func inTransaction(ctx context.Context) bool {
+	_, err := transaction.Value(ctx, inTransactionProbe{}, func() bool { return true })
+	return err == nil
+}
+
+type repositoryFake struct {
+	saved         []*domain.InvoiceLine
+	inTransaction []bool
+}
+
+func (r *repositoryFake) Get(context.Context, string) (*domain.InvoiceLine, error) {
+	return nil, domain.ErrInvoiceLineNotFound
+}
+
+func (r *repositoryFake) Save(ctx context.Context, invoiceLine *domain.InvoiceLine) error {
+	r.saved = append(r.saved, invoiceLine)
+	r.inTransaction = append(r.inTransaction, inTransaction(ctx))
+	return nil
+}
+
+type dispatcherFake struct {
+	err           error
+	events        []event.Event
+	inTransaction []bool
+}
+
+func (d *dispatcherFake) Dispatch(ctx context.Context, e event.Event) error {
+	return d.DispatchAll(ctx, []event.Event{e})
+}
+
+func (d *dispatcherFake) DispatchAll(ctx context.Context, events []event.Event) error {
+	d.events = append(d.events, events...)
+	d.inTransaction = append(d.inTransaction, inTransaction(ctx))
+	return d.err
+}
+
+func (*dispatcherFake) Close(context.Context) error { return nil }
+
+func newApplication(t *testing.T, repository domain.Repository, dispatcher event.Dispatcher) (*application.Application, *transactiontest.Driver) {
+	t.Helper()
+	driver := new(transactiontest.Driver)
+	manager, err := transaction.NewManager(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application.NewApplication(manager, repository, dispatcher), driver
+}
+
+// The InvoiceLine and InvoiceLineCreated commit in one transaction.
+func TestCreateInvoiceLineSavesAndDispatchesInOneTransaction(t *testing.T) {
+	repository := &repositoryFake{}
+	dispatcher := &dispatcherFake{}
+	app, driver := newApplication(t, repository, dispatcher)
+
+	result, err := app.CreateInvoiceLine(context.Background(), application.CreateInvoiceLine{Name: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ID == "" || result.Name != "First" {
+		t.Fatalf("result = %#v", result)
+	}
+	if len(repository.saved) != 1 || len(dispatcher.events) != 1 || dispatcher.events[0].Kind() != domain.EventKindInvoiceLineCreated {
+		t.Fatalf("saves/events = %d/%v, want one InvoiceLine and its InvoiceLineCreated", len(repository.saved), dispatcher.events)
+	}
+	if !repository.inTransaction[0] || !dispatcher.inTransaction[0] {
+		t.Fatalf("save/dispatch in transaction = %v/%v, want both", repository.inTransaction, dispatcher.inTransaction)
+	}
+	if len(driver.Transactions()) != 1 || driver.Last().State() != transactiontest.Committed {
+		t.Fatalf("transactions = %d, want one committed", len(driver.Transactions()))
+	}
+}
+
+// Events that cannot be recorded roll the InvoiceLine back with them.
+func TestCreateInvoiceLineRollsBackWhenDispatchFails(t *testing.T) {
+	app, driver := newApplication(t, &repositoryFake{}, &dispatcherFake{err: event.ErrDispatcherClosed})
+
+	_, err := app.CreateInvoiceLine(context.Background(), application.CreateInvoiceLine{Name: "First"})
+	if !errors.Is(err, event.ErrDispatcherClosed) {
+		t.Fatalf("CreateInvoiceLine() error = %v, want %v", err, event.ErrDispatcherClosed)
+	}
+	if driver.Last().State() != transactiontest.RolledBack {
+		t.Fatalf("transaction %s, want rolled back", driver.Last().State())
+	}
+}
+-- internal/business/billing/application/assembler.go --
+package application
+
+import "example.com/acme/shop/internal/business/billing/domain"
+
+// InvoiceLine is a write use case's result for Transport adapters.
+type InvoiceLine struct {
+	ID   string
+	Name string
+}
+
+// AssembleInvoiceLine maps the InvoiceLine Aggregate to its result; nil stays nil.
+func AssembleInvoiceLine(entity *domain.InvoiceLine) *InvoiceLine {
+	if entity == nil {
+		return nil
+	}
+	return &InvoiceLine{ID: entity.ID, Name: entity.Name}
+}
+-- internal/business/billing/application/create.go --
+package application
+
+import (
+	"context"
+
+	"example.com/acme/shop/internal/business/billing/domain"
+)
+
+// CreateInvoiceLine is the command of Application.CreateInvoiceLine.
+type CreateInvoiceLine struct {
+	Name string
+}
+
+// CreateInvoiceLine creates the InvoiceLine Aggregate, saving it and dispatching InvoiceLineCreated in one transaction.
+func (a *Application) CreateInvoiceLine(ctx context.Context, cmd CreateInvoiceLine) (*InvoiceLine, error) {
+	invoiceLine, err := domain.NewInvoiceLine(cmd.Name)
+	if err != nil {
+		return nil, err
+	}
+	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+		if err := a.repository.Save(ctx, invoiceLine); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, invoiceLine.Events.Drain())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return AssembleInvoiceLine(invoiceLine), nil
+}
+-- internal/business/billing/application/query/dto.go --
+package query
+
+// InvoiceLine is the read model of one InvoiceLine.
+type InvoiceLine struct {
+	ID   string
+	Name string
+}
+-- internal/business/billing/application/query/query.go --
+// Package query is the billing context's read side: it serves read
+// models straight from a Repository, without the Aggregate, a transaction,
+// or the write-side Application.
+package query
+
+import "context"
+
+// InvoiceLines serves InvoiceLine reads.
+type InvoiceLines struct {
+	repository Repository
+}
+
+// NewInvoiceLines creates the InvoiceLine read side.
+func NewInvoiceLines(repository Repository) *InvoiceLines {
+	return &InvoiceLines{repository: repository}
+}
+
+// Get returns one InvoiceLine read model, or domain.ErrInvoiceLineNotFound.
+func (q *InvoiceLines) Get(ctx context.Context, id string) (InvoiceLine, error) {
+	return q.repository.Get(ctx, id)
+}
+-- internal/business/billing/application/query/repository.go --
+package query
+
+import "context"
+
+// Repository serves the billing context's read models.
+type Repository interface {
+	// Get returns the InvoiceLine with the ID, or domain.ErrInvoiceLineNotFound.
+	Get(context.Context, string) (InvoiceLine, error)
+}
+-- internal/business/billing/billing.go --
+// Package billing assembles the billing bounded context.
+package billing
+
+import (
+	"example.com/acme/shop/internal/business/billing/application"
+	"example.com/acme/shop/internal/business/billing/application/query"
+	"example.com/acme/shop/internal/business/billing/infrastructure"
+	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
+	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/idl/gen/billing/v1/billingv1connect"
+	"go.uber.org/fx"
+)
+
+// Module provides the billing context and binds its handler to the
+// ConnectRPC server.
+var Module = fx.Module(
+	"business.billing",
+	fx.Provide(
+		infrastructure.NewInvoiceLineRepository,
+		infrastructure.NewInvoiceLineQueryRepository,
+		application.NewApplication,
+		query.NewInvoiceLines,
+		billingconnectrpc.NewHandler,
+	),
+	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+	}),
+)
+-- internal/business/billing/domain/billing.go --
+// Package domain holds the InvoiceLine Aggregate, its Domain Events, and its
+// write Repository.
+//
+// The Outbox stores Domain Events as JSON until the Relay runs them, so an
+// event's json tags are a stored contract: add fields, and keep existing
+// names decodable.
+package domain
+
+import (
+	"strings"
+	"time"
+
+	"github.com/go-jimu/components/event"
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+	"github.com/samber/oops"
+)
+
+var validate = validator.New()
+
+// InvoiceLine is the Aggregate Root of the billing context. Its fields are
+// exported for Infrastructure's conversion; other layers change it through
+// its methods.
+type InvoiceLine struct {
+	ID      string `validate:"required,uuid"`
+	Name    string `validate:"required,max=64"`
+	Version int
+	Events  event.Collection
+}
+
+// NewInvoiceLine creates the InvoiceLine Aggregate with a trimmed name and records InvoiceLineCreated, or returns ErrInvalidInvoiceLine.
+func NewInvoiceLine(name string) (*InvoiceLine, error) {
+	invoiceLine := &InvoiceLine{
+		ID:     uuid.Must(uuid.NewV7()).String(),
+		Name:   strings.TrimSpace(name),
+		Events: event.NewCollection(),
+	}
+	if err := invoiceLine.Validate(); err != nil {
+		return nil, err
+	}
+	invoiceLine.Events.Add(InvoiceLineCreated{
+		InvoiceLineID: invoiceLine.ID,
+		Name:          invoiceLine.Name,
+		OccurredAt:    time.Now().UTC(),
+	})
+	return invoiceLine, nil
+}
+
+// Validate returns ErrInvalidInvoiceLine when the InvoiceLine breaks an invariant.
+func (i *InvoiceLine) Validate() error {
+	if err := validate.Struct(i); err != nil {
+		return oops.Join(ErrInvalidInvoiceLine, err)
+	}
+	return nil
+}
+-- internal/business/billing/domain/billing_test.go --
+package domain_test
+
+import (
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/billing/domain"
+)
+
+func TestNewInvoiceLineCreatesAValidAggregateAndRecordsTheFact(t *testing.T) {
+	invoiceLine, err := domain.NewInvoiceLine("  First  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if invoiceLine.Name != "First" || invoiceLine.Version != 0 {
+		t.Fatalf("new InvoiceLine = %+v, want the trimmed name at Version 0", invoiceLine)
+	}
+	events := invoiceLine.Events.Drain()
+	if len(events) != 1 {
+		t.Fatalf("events = %#v, want one InvoiceLineCreated", events)
+	}
+	created, ok := events[0].(domain.InvoiceLineCreated)
+	if !ok || created.InvoiceLineID != invoiceLine.ID || created.OccurredAt.IsZero() {
+		t.Fatalf("event = %#v, want InvoiceLineCreated of %s", events[0], invoiceLine.ID)
+	}
+}
+
+func TestNewInvoiceLineRejectsAnEmptyName(t *testing.T) {
+	_, err := domain.NewInvoiceLine("   ")
+	if !errors.Is(err, domain.ErrInvalidInvoiceLine) {
+		t.Fatalf("NewInvoiceLine() error = %v, want %v", err, domain.ErrInvalidInvoiceLine)
+	}
+}
+-- internal/business/billing/domain/errors.go --
+package domain
+
+import "errors"
+
+var (
+	// ErrInvoiceLineNotFound means the requested InvoiceLine does not exist.
+	ErrInvoiceLineNotFound = errors.New("invoice line not found")
+	// ErrConcurrentModification means a stale InvoiceLine version was saved.
+	ErrConcurrentModification = errors.New("invoice line was modified concurrently")
+	// ErrInvalidInvoiceLine means InvoiceLine data breaks an invariant.
+	ErrInvalidInvoiceLine = errors.New("invalid invoice line")
+)
+-- internal/business/billing/domain/event.go --
+package domain
+
+import (
+	"time"
+
+	"github.com/go-jimu/components/event"
+)
+
+// EventKindInvoiceLineCreated is the Kind of InvoiceLineCreated.
+const EventKindInvoiceLineCreated event.Kind = "billing.created"
+
+// InvoiceLineCreated records the creation of the InvoiceLine Aggregate.
+type InvoiceLineCreated struct {
+	InvoiceLineID string    `json:"invoice_line_id"`
+	Name          string    `json:"name"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
+// Kind implements event.Event.
+func (InvoiceLineCreated) Kind() event.Kind { return EventKindInvoiceLineCreated }
+
+// Key implements event.Keyed, so the events of one InvoiceLine are handled in order.
+func (e InvoiceLineCreated) Key() string { return e.InvoiceLineID }
+-- internal/business/billing/domain/repository.go --
+package domain
+
+import "context"
+
+// Repository is the write-side collection of InvoiceLine Aggregate Roots.
+type Repository interface {
+	// Get returns the InvoiceLine with the ID, or ErrInvoiceLineNotFound.
+	Get(context.Context, string) (*InvoiceLine, error)
+	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+	Save(context.Context, *InvoiceLine) error
+}
+-- internal/business/billing/infrastructure/convert.go --
+package infrastructure
+
+import (
+	"errors"
+
+	"example.com/acme/shop/internal/business/billing/application/query"
+	"example.com/acme/shop/internal/business/billing/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/samber/oops"
+)
+
+// errCorruptInvoiceLine means a stored row does not restore a valid
+// InvoiceLine: a server fault that reaches the client as an internal error.
+var errCorruptInvoiceLine = errors.New("stored invoice line is invalid")
+
+func invoiceLineToDO(invoiceLine *domain.InvoiceLine) *invoiceLineDO {
+	return &invoiceLineDO{ID: invoiceLine.ID, Name: invoiceLine.Name, Version: invoiceLine.Version}
+}
+
+// invoiceLineFromDO restores the InvoiceLine of a row, reporting an invalid row as errCorruptInvoiceLine rather than domain.ErrInvalidInvoiceLine.
+func invoiceLineFromDO(data *invoiceLineDO) (*domain.InvoiceLine, error) {
+	errs := oops.With("invoice_line_id", data.ID, "version", data.Version)
+	if data.Version < 1 {
+		return nil, errs.Wrap(errCorruptInvoiceLine)
+	}
+	invoiceLine := &domain.InvoiceLine{
+		ID:      data.ID,
+		Name:    data.Name,
+		Version: data.Version,
+		Events:  event.NewCollection(),
+	}
+	if err := invoiceLine.Validate(); err != nil {
+		return nil, errs.With("validation_error", err.Error()).Wrap(errCorruptInvoiceLine)
+	}
+	return invoiceLine, nil
+}
+
+func invoiceLineReadModelFromDO(data *invoiceLineDO) query.InvoiceLine {
+	return query.InvoiceLine{ID: data.ID, Name: data.Name}
+}
+-- internal/business/billing/infrastructure/do.go --
+package infrastructure
+
+import "example.com/acme/shop/internal/pkg/database"
+
+// invoiceLineDO is a row of `billing`; quoted column names keep xorm from
+// reading `version` as its own optimistic lock.
+type invoiceLineDO struct {
+	ID        string             `xorm:"'id' pk"`
+	Name      string             `xorm:"'name'"`
+	Version   int                `xorm:"'version'"`
+	CreatedAt database.Timestamp `xorm:"'created_at'"`
+	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+}
+
+func (invoiceLineDO) TableName() string { return "billing" }
+-- internal/business/billing/infrastructure/mysql_integration_test.go --
+//go:build integration
+
+package infrastructure
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/billing/domain"
+	"example.com/acme/shop/internal/pkg/database/mysqltest"
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+)
+
+// The InvoiceLine Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
+func TestMySQL(t *testing.T) {
+	db, err := jimuxorm.New(mysqltest.NewEngine(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewInvoiceLineRepository(db)
+	ctx := context.Background()
+
+	invoiceLine, err := domain.NewInvoiceLine("First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, invoiceLine); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repository.Get(ctx, invoiceLine.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Version != 1 || loaded.Name != "First" {
+		t.Fatalf("loaded InvoiceLine = %+v, want First at Version 1", loaded)
+	}
+	if err = repository.Save(ctx, loaded); err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, loaded); !errors.Is(err, domain.ErrConcurrentModification) {
+		t.Fatalf("stale Save() error = %v, want %v", err, domain.ErrConcurrentModification)
+	}
+
+	read, err := NewInvoiceLineQueryRepository(db).Get(ctx, invoiceLine.ID)
+	if err != nil || read.Name != "First" {
+		t.Fatalf("query Get() = %+v, %v, want First", read, err)
+	}
+	if _, err = repository.Get(ctx, "missing"); !errors.Is(err, domain.ErrInvoiceLineNotFound) {
+		t.Fatalf("Get(missing) error = %v, want %v", err, domain.ErrInvoiceLineNotFound)
+	}
+}
+-- internal/business/billing/infrastructure/query_repository.go --
+package infrastructure
+
+import (
+	"context"
+
+	"example.com/acme/shop/internal/business/billing/application/query"
+	"example.com/acme/shop/internal/business/billing/domain"
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
+)
+
+type invoiceLineQueryRepository struct {
+	db *jimuxorm.DB
+}
+
+var _ query.Repository = (*invoiceLineQueryRepository)(nil)
+
+// NewInvoiceLineQueryRepository creates the MySQL query.Repository.
+func NewInvoiceLineQueryRepository(db *jimuxorm.DB) query.Repository {
+	return &invoiceLineQueryRepository{db: db}
+}
+
+// Get returns one InvoiceLine read model.
+func (r *invoiceLineQueryRepository) Get(ctx context.Context, id string) (query.InvoiceLine, error) {
+	errs := oops.With("invoice_line_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return query.InvoiceLine{}, errs.Wrap(err)
+	}
+	data := new(invoiceLineDO)
+	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
+	if err != nil {
+		return query.InvoiceLine{}, errs.Wrap(err)
+	}
+	if !found {
+		return query.InvoiceLine{}, errs.Wrap(domain.ErrInvoiceLineNotFound)
+	}
+	return invoiceLineReadModelFromDO(data), nil
+}
+-- internal/business/billing/infrastructure/repository.go --
+// Package infrastructure implements the billing context's ports on
+// MySQL through xorm. Data Objects are separate types, converted explicitly
+// in convert.go. Every statement runs on DB.Session(ctx), so it joins the use
+// case's transaction when there is one.
+package infrastructure
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"example.com/acme/shop/internal/business/billing/domain"
+	"example.com/acme/shop/internal/pkg/database"
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
+)
+
+type invoiceLineRepository struct {
+	db *jimuxorm.DB
+}
+
+var _ domain.Repository = (*invoiceLineRepository)(nil)
+
+// NewInvoiceLineRepository creates the MySQL domain.Repository.
+func NewInvoiceLineRepository(db *jimuxorm.DB) domain.Repository {
+	return &invoiceLineRepository{db: db}
+}
+
+// Get loads one InvoiceLine Aggregate.
+func (r *invoiceLineRepository) Get(ctx context.Context, id string) (*domain.InvoiceLine, error) {
+	errs := oops.With("invoice_line_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	data := new(invoiceLineDO)
+	found, err := session.
+		Cols("id", "name", "version", "created_at", "updated_at").
+		Where("id = ?", id).
+		Get(data)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	if !found {
+		return nil, errs.Wrap(domain.ErrInvoiceLineNotFound)
+	}
+	return invoiceLineFromDO(data)
+}
+
+// Save inserts a new InvoiceLine at version 1, or updates one whose version still matches and increments it.
+func (r *invoiceLineRepository) Save(ctx context.Context, invoiceLine *domain.InvoiceLine) error {
+	if invoiceLine == nil {
+		return oops.New("save invoice line: nil aggregate")
+	}
+	errs := oops.With("invoice_line_id", invoiceLine.ID, "version", invoiceLine.Version)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	data := invoiceLineToDO(invoiceLine)
+	now := database.NewTimestamp(time.Now().UTC())
+	data.UpdatedAt = now
+
+	if invoiceLine.Version == 0 {
+		data.Version = 1
+		data.CreatedAt = now
+		affected, err := session.Insert(data)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		if affected != 1 {
+			return errs.Wrap(sql.ErrNoRows)
+		}
+		return nil
+	}
+
+	affected, err := session.
+		Cols("name", "updated_at").
+		Incr("version").
+		Where("id = ? AND version = ?", invoiceLine.ID, invoiceLine.Version).
+		Update(data)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	if affected != 1 {
+		return errs.Wrap(domain.ErrConcurrentModification)
+	}
+	return nil
+}
+-- internal/business/billing/transport/connectrpc/error.go --
+package connectrpc
+
+import (
+	"context"
+	"errors"
+
+	"connectrpc.com/connect/v2"
+	"example.com/acme/shop/internal/business/billing/domain"
+	"github.com/go-jimu/components/transaction"
+)
+
+// mapError translates an Application error into a Connect error that sends only messages the client can act on, matching an unknown commit outcome before a context end, since a canceled commit may have committed.
+func mapError(err error) error {
+	switch {
+	case errors.Is(err, transaction.ErrOutcomeUnknown):
+		return connect.NewError(connect.CodeUnknown, "outcome unknown; check before retrying").WithCause(err)
+	case errors.Is(err, transaction.ErrConflict):
+		return connect.NewError(connect.CodeAborted, "transaction conflict; retry").WithCause(err)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, "request canceled").WithCause(err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, "request deadline exceeded").WithCause(err)
+	case errors.Is(err, domain.ErrInvoiceLineNotFound):
+		return publicError(connect.CodeNotFound, domain.ErrInvoiceLineNotFound, err)
+	case errors.Is(err, domain.ErrInvalidInvoiceLine):
+		return publicError(connect.CodeInvalidArgument, domain.ErrInvalidInvoiceLine, err)
+	case errors.Is(err, domain.ErrConcurrentModification):
+		return publicError(connect.CodeAborted, domain.ErrConcurrentModification, err)
+	default:
+		return connect.NewError(connect.CodeInternal, "internal server error").WithCause(err)
+	}
+}
+
+// publicError sends the domain error's own message to the client under code, keeping err, which may carry diagnostics, as the cause for the log.
+func publicError(code connect.Code, public, err error) *connect.Error {
+	return connect.NewError(code, public.Error()).WithCause(err)
+}
+-- internal/business/billing/transport/connectrpc/error_test.go --
+package connectrpc
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+	"example.com/acme/shop/internal/business/billing/domain"
+	"github.com/samber/oops"
+)
+
+// An unexpected error reaches the client as Internal without its message, and keeps its cause for the log.
+func TestMapErrorHidesInternalMessageAndPreservesCause(t *testing.T) {
+	cause := oops.With("invoice_line_id", "first").Wrap(errors.New("database credentials rejected"))
+	mapped := mapError(cause)
+
+	if connect.CodeOf(mapped) != connect.CodeInternal {
+		t.Fatalf("Connect code = %s, want %s", connect.CodeOf(mapped), connect.CodeInternal)
+	}
+	if strings.Contains(mapped.Error(), "credentials") {
+		t.Fatalf("public Connect error leaked internal cause: %q", mapped.Error())
+	}
+	if !errors.Is(mapped, cause) {
+		t.Fatalf("mapped error does not preserve diagnostic cause: %v", mapped)
+	}
+}
+
+// A missing InvoiceLine reaches the client as NotFound.
+func TestMapErrorNotFound(t *testing.T) {
+	if code := connect.CodeOf(mapError(domain.ErrInvoiceLineNotFound)); code != connect.CodeNotFound {
+		t.Fatalf("Connect code = %s, want %s", code, connect.CodeNotFound)
+	}
+}
+-- internal/business/billing/transport/connectrpc/handler.go --
+// Package connectrpc adapts the billing context to the external contract
+// InvoiceService of example.com/idl/gen/billing/v1/billingv1connect.
+//
+// A handler validates the request, delegates once (writes to the
+// Application, reads to query.InvoiceLines), and translates errors to Connect
+// codes with mapError.
+package connectrpc
+
+import (
+	connect "connectrpc.com/connect/v2"
+	context "context"
+	"example.com/acme/shop/internal/business/billing/application"
+	"example.com/acme/shop/internal/business/billing/application/query"
+	billingv1 "example.com/idl/gen/billing/v1"
+	billingv1connect "example.com/idl/gen/billing/v1/billingv1connect"
+	commonv1 "example.com/idl/gen/common/v1"
+)
+
+// Handler serves the InvoiceService contract.
+type Handler struct {
+	application *application.Application
+	queries     *query.InvoiceLines
+}
+
+var _ billingv1connect.InvoiceServiceHandler = (*Handler)(nil)
+
+// NewHandler creates the InvoiceService handler.
+func NewHandler(app *application.Application, queries *query.InvoiceLines) billingv1connect.InvoiceServiceHandler {
+	return &Handler{application: app, queries: queries}
+}
+
+// Get reports CodeUnimplemented until it delegates to a use case of h.application or h.queries.
+func (h *Handler) Get(ctx context.Context, request *commonv1.Ref) (*billingv1.Invoice, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Get is not implemented")
+}
+
+// Watch reports CodeUnimplemented until it delegates to a use case of h.application or h.queries.
+func (h *Handler) Watch(ctx context.Context, request *commonv1.Ref, stream billingv1connect.InvoiceServiceWatchServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Watch is not implemented")
+}
+-- migrations/mysql/patches/0001_create_billing.sql --
+-- Intent: create the billing table, which stores the InvoiceLine Aggregate of the billing context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `billing`;
+CREATE TABLE `billing` (
+  `id` varchar(36) NOT NULL COMMENT 'InvoiceLine UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'InvoiceLine name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='InvoiceLine Aggregate persistence';
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/business/billing"
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger   logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	MySQL    database.Option   `json:"mysql" toml:"mysql" yaml:"mysql"`
+	EventBus eventbus.Config   `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect  connectrpc.Option `json:"connect" toml:"connect" yaml:"connect"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		billing.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- migrations/mysql/schema.sql --
+-- The complete current schema of the MySQL database. Each table names its
+-- owner: the bounded context or internal/pkg capability that alone maps it.
+-- A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+
+-- Owner: billing
+-- The InvoiceLine Aggregate.
+CREATE TABLE `billing` (
+  `id` varchar(36) NOT NULL COMMENT 'InvoiceLine UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'InvoiceLine name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='InvoiceLine Aggregate persistence';

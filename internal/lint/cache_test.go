@@ -1,0 +1,220 @@
+package lint_test
+
+import (
+	"go/ast"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/go-jimu/jimu/internal/lint"
+	"github.com/go-jimu/jimu/internal/project"
+	"github.com/go-jimu/jimu/internal/rules"
+)
+
+const (
+	pkgA = "example.com/svc/internal/business/a/domain"
+	pkgB = "example.com/svc/internal/business/b/domain"
+	pkgC = "example.com/svc/internal/business/c/domain"
+)
+
+var funcNames = rules.Rule{
+	ID:        "fake/func-names",
+	Severity:  rules.SeverityWarning,
+	Mechanism: rules.MechRegistry,
+	Cost:      rules.CostSyntax,
+	Scope:     rules.ScopeGlobal,
+	Global: &rules.Global{
+		Facts: func(*project.Model) *analysis.Analyzer {
+			return &analysis.Analyzer{Name: "funcnames", Doc: "Records the function names.", ResultType: reflect.TypeFor[[]string](), Run: func(pass *analysis.Pass) (any, error) {
+				var names []string
+				for _, f := range pass.Files {
+					for _, d := range f.Decls {
+						if fd, ok := d.(*ast.FuncDecl); ok {
+							names = append(names, fd.Name.Name)
+						}
+					}
+				}
+				return names, nil
+			}}
+		},
+		Run: func(m *project.Model, facts []any) []rules.Finding {
+			var names []string
+			for _, f := range facts {
+				names = append(names, f.([]string)...)
+			}
+			slices.Sort(names)
+			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: strings.Join(names, ",")}}
+		},
+	},
+}
+
+func cachedModule(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
+		"internal/business/a/domain/a.go": "package domain\n\nfunc LegacyA() {}\n",
+		"internal/business/b/domain/b.go": "package domain\n\nimport a \"" + pkgA + "\"\n\nfunc B() { a.LegacyA() }\n",
+		"internal/business/c/domain/c.go": "package domain\n\nfunc LegacyC() {}\n",
+	})
+	return dir
+}
+
+func runCached(t *testing.T, dir, cache string, rec *recorder) *lint.Result {
+	t.Helper()
+	selected := []rules.Rule{recordingRule("fake/recorded", rules.CostSyntax, rec), legacyFunc, funcNames}
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, CacheDir: cache, Version: "v0.1.0"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return res
+}
+
+func messages(res *lint.Result) []string {
+	var out []string
+	for _, d := range res.Diagnostics {
+		out = append(out, d.Rule+" "+d.File+" "+d.Message)
+	}
+	return out
+}
+
+func TestAnUnchangedSecondRunIsServedFromTheCache(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	first := &recorder{}
+	cold := runCached(t, dir, cache, first)
+	if got := first.packages(); !slices.Equal(got, []string{pkgA, pkgB, pkgC}) {
+		t.Fatalf("first run analysed %q, want every package", got)
+	}
+	second := &recorder{}
+	warm := runCached(t, dir, cache, second)
+	if got := second.packages(); len(got) != 0 {
+		t.Errorf("second run analysed %q, want every package served from the cache", got)
+	}
+	if !slices.Equal(warm.Cached, []string{pkgA, pkgB, pkgC}) || len(warm.Analysed) != 0 {
+		t.Errorf("second run cached %q and analysed %q, want all cached", warm.Cached, warm.Analysed)
+	}
+	if !slices.Equal(messages(warm), messages(cold)) {
+		t.Errorf("cached diagnostics =\n%s\nwant\n%s", strings.Join(messages(warm), "\n"), strings.Join(messages(cold), "\n"))
+	}
+	if !slices.Contains(messages(warm), "fake/func-names go.mod B,LegacyA,LegacyC") {
+		t.Errorf("global rule did not see the cached facts: %q", messages(warm))
+	}
+}
+
+func TestEveryRegisteredRuleIsServedFromTheCache(t *testing.T) {
+	dir, err := filepath.Abs("testdata/svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := lint.Config{Dir: dir, Patterns: []string{"./..."}, CacheDir: t.TempDir(), Version: "v0.1.0"}
+	cold, err := lint.Run(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := lint.Run(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warm.Analysed) != 0 || len(warm.Cached) != len(cold.Analysed) {
+		t.Errorf("second run analysed %q and cached %q, want every package cached; a Global.Facts analyzer needs a ResultType that round-trips through encoding/json", warm.Analysed, warm.Cached)
+	}
+	if !slices.Equal(messages(warm), messages(cold)) {
+		t.Errorf("cached diagnostics =\n%s\nwant\n%s", strings.Join(messages(warm), "\n"), strings.Join(messages(cold), "\n"))
+	}
+}
+
+func TestEditingAPackageReanalysesItAndItsDependents(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	runCached(t, dir, cache, &recorder{})
+	writeFiles(t, dir, map[string]string{"internal/business/a/domain/a.go": "package domain\n\nfunc LegacyA() {}\n\nfunc LegacyA2() {}\n"})
+	rec := &recorder{}
+	res := runCached(t, dir, cache, rec)
+	if got := rec.packages(); !slices.Equal(got, []string{pkgA, pkgB}) {
+		t.Errorf("after editing a, analysed %q, want a and b, which imports it", got)
+	}
+	if !slices.Equal(res.Cached, []string{pkgC}) {
+		t.Errorf("cached %q, want c", res.Cached)
+	}
+	if !slices.Contains(messages(res), "fake/func-names go.mod B,LegacyA,LegacyA2,LegacyC") {
+		t.Errorf("global rule did not combine fresh and cached facts: %q", messages(res))
+	}
+}
+
+func TestTheCacheKeyCoversTheVersionAndTheRuleSet(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	runCached(t, dir, cache, &recorder{})
+	selected := []rules.Rule{legacyFunc}
+	for _, cfg := range []lint.Config{
+		{Version: "v0.1.1", Rules: []rules.Rule{legacyFunc, funcNames}},
+		{Version: "v0.1.0", Rules: selected},
+	} {
+		cfg.Dir, cfg.Patterns, cfg.Registry, cfg.CacheDir = dir, []string{"./..."}, cfg.Rules, cache
+		res, err := lint.Run(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Cached) != 0 {
+			t.Errorf("version %s with %d rules was served %q from another key's cache", cfg.Version, len(cfg.Rules), res.Cached)
+		}
+	}
+}
+
+func TestPackagesThatFailToLoadAreNeverCached(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
+		"internal/business/a/domain/a.go": illTyped,
+	})
+	typed := recordingRule("fake/types", rules.CostTypes, &recorder{})
+	for range 2 {
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{typed}, Registry: []rules.Rule{typed}, CacheDir: cache, Version: "v0.1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.LoadErrors) == 0 {
+			t.Fatal("the type error went unreported on a repeated run")
+		}
+	}
+}
+
+func TestNoCacheDirectoryMeansNoCache(t *testing.T) {
+	dir := cachedModule(t)
+	for range 2 {
+		rec := &recorder{}
+		selected := []rules.Rule{recordingRule("fake/recorded", rules.CostSyntax, rec)}
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, Version: "v0.1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Cached) != 0 || len(rec.packages()) != 3 {
+			t.Errorf("without a cache directory: cached %q, analysed %q", res.Cached, rec.packages())
+		}
+	}
+}
+
+func TestEntriesUnusedForDaysAreTrimmed(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	runCached(t, dir, cache, &recorder{})
+	old := time.Now().Add(-6 * 24 * time.Hour)
+	err := filepath.WalkDir(cache, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		return os.Chtimes(path, old, old)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	res := runCached(t, dir, cache, rec)
+	if len(res.Cached) != 0 || len(rec.packages()) != 3 {
+		t.Errorf("after six idle days: cached %q, analysed %q; want the entries trimmed", res.Cached, rec.packages())
+	}
+}

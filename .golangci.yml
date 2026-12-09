@@ -1,0 +1,43 @@
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - errorlint
+    - gocritic
+    - godot
+    - gosec
+    - misspell
+    - nolintlint
+    - revive
+    - unconvert
+    - unparam
+    - usetesting
+  settings:
+    errcheck:
+      # The CLI prints to stdout and stderr; a failed write there has no one
+      # left to report to.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Tests write and read fixtures under t.TempDir.
+      - path: _test\.go
+        linters:
+          - gosec
+      # lint reads the source files of the module it checks.
+      - path: internal/(lint|project)/
+        linters:
+          - gosec
+        text: G304
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

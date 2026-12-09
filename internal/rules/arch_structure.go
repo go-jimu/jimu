@@ -1,0 +1,75 @@
+package rules
+
+import (
+	"path"
+
+	"github.com/go-jimu/jimu/internal/project"
+)
+
+var genericNames = map[string]bool{
+	"common": true, "shared": true, "util": true, "utils": true, "helper": true, "helpers": true, "misc": true, "models": true,
+}
+
+var entrypointAndPkgIsolation = Rule{
+	ID:        "arch/entrypoint-and-pkg-isolation",
+	Kind:      KindDesign,
+	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts",
+	Severity:  SeverityError,
+	Mechanism: MechImport,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer: importPolicy("arch/entrypoint-and-pkg-isolation", "Entry points assemble context modules; internal/pkg serves every context.", []importRow{
+		{
+			from: inArea(project.AreaCmd),
+			to: func(_ Source, t Target) bool {
+				return t.Role.Area == project.AreaBusiness && t.Role.Layer != project.LayerRoot
+			},
+			Guidance: Guidance{
+				Design:    "The entry point reaches inside a context, so the context module is bypassed",
+				Principle: "a context exposes itself to the entry point through its module",
+				Change:    "Export what the entry needs from the context's fx.Module and add the module to the entry's module list",
+			},
+		},
+		{
+			from: inArea(project.AreaPkg),
+			to:   func(_ Source, t Target) bool { return t.Role.Area == project.AreaBusiness || t.Contract != nil },
+			Guidance: Guidance{
+				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
+				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",
+				Change:    "Keep the context-specific part in that context and let its module register it with internal/pkg",
+			},
+		},
+	}, nil),
+}
+
+var noGenericPackageNames = Rule{
+	ID:        "arch/no-generic-package-names",
+	Kind:      KindDesign,
+	Checks:    "a context holds its root package and the layer packages `domain`, `application`, `infrastructure`, `transport`; packages below a layer carry the name of what they own rather than `common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`, `models`",
+	Severity:  SeverityError,
+	Mechanism: MechImport,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer: importPolicy("arch/no-generic-package-names", "Every package names the responsibility it owns.", nil, []packageRow{
+		{
+			match: func(s Source) bool { return s.Role.Context != "" && s.Role.Layer == project.LayerUnknown },
+			found: func(s Source) string { return "package " + s.Rel + " sits outside the context's layer packages" },
+			Guidance: Guidance{
+				Design:    "The package sits beside the context's layers, so the responsibility it carries lacks a layer",
+				Principle: "a context is layered as its root package, domain, application, infrastructure and transport",
+				Change:    "Place each type in the layer whose responsibility it carries, in a package below domain, application, infrastructure or transport named after that responsibility",
+			},
+		},
+		{
+			match: func(s Source) bool {
+				return s.Role.Area != project.AreaGen && s.Rel != "" && genericNames[path.Base(s.Rel)]
+			},
+			found: func(s Source) string { return "package " + s.Rel + " has a generic name" },
+			Guidance: Guidance{
+				Design:    "The package is named after a kind of code, so the concept it owns is unnamed",
+				Principle: "packages are named in the ubiquitous language after what they own",
+				Change:    "Name the package after the concept or capability it provides, or merge its code into the packages that use it",
+			},
+		},
+	}),
+}

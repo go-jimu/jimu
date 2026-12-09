@@ -1,0 +1,5 @@
+{
+  "exemptions": [
+    {"rule": "fake/old-func", "scope": "internal/business/order/domain/order.go:Order.LegacyTotal", "count": 1, "reason": "Removed with the v1 API."}
+  ]
+}

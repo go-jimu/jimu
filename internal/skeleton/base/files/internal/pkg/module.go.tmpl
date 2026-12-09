@@ -1,0 +1,30 @@
+// Package pkg composes the process's shared runtime: Module provides what every
+// service has, each capability package under internal/pkg provides its own
+// Module, and Lifecycle runs the runtimes they contribute.
+package pkg
+
+import (
+	"github.com/go-jimu/components/event/inmem"
+	"[[.Module]]/internal/pkg/connectrpc"
+	"[[.Module]]/internal/pkg/database"
+	"[[.Module]]/internal/pkg/eventbus"
+	"[[.Module]]/internal/pkg/telemetry"
+	"go.uber.org/fx"
+)
+
+// Module composes the runtime modules every service has (telemetry, the
+// ConnectRPC server, MySQL with its Transactor, and the Domain Event
+// dispatchers) and runs the event bus and the server in Lifecycle.
+var Module = fx.Module(
+	"internal.pkg",
+	telemetry.Module,
+	connectrpc.Module,
+	database.Module,
+	eventbus.Module,
+	Contribute(func(bestEffort *inmem.Dispatcher) Runtime {
+		return Runtime{Name: "eventbus", Stage: StageDispatch, Service: bestEffort}
+	}),
+	Contribute(func(serving connectrpc.Serving) Runtime {
+		return Runtime{Name: "connectrpc", Stage: StageServe, Service: serving.Service}
+	}),
+)

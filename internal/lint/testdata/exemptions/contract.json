@@ -1,0 +1,5 @@
+{
+  "exemptions": [
+    {"rule": "contract/breaking", "scope": "proto/order/public/v1", "count": 1, "reason": "Field removed on purpose."}
+  ]
+}

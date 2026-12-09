@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+package order.public.v1; // allowed
+
+option go_package = "example.com/svc/gen/go/order/public/v1;orderpublicv1"; // allowed

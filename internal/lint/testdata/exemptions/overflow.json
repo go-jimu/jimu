@@ -1,0 +1,5 @@
+{
+  "exemptions": [
+    {"rule": "arch/context-isolation", "scope": "internal/business/order/application", "count": 1, "reason": "One import accepted while billing splits."}
+  ]
+}

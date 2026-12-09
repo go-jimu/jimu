@@ -1,0 +1,5 @@
+{
+  "exemptions": [
+    {"rule": "arch/provider-placement", "scope": "internal/pkg/clock", "count": 1, "reason": "Redis client left over from the migration."}
+  ]
+}

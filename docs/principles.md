@@ -1,0 +1,172 @@
+# Principles
+
+What jimu asks of a service and why. `new` and `add` generate code that
+already follows it, `lint` checks it, and `explain` teaches it. How jimu
+itself is built is [architecture.md](architecture.md); the rules are
+catalogued in [rules.md](rules.md).
+
+## Rule kinds
+
+Every rule is one of three kinds, recorded in the registry and in
+[rules.md](rules.md):
+
+| Kind | Guards | Authority for the rule's reason |
+|---|---|---|
+| `design` | a Domain-Driven Design principle: layer responsibility, aggregate and transaction boundaries, bounded-context isolation, Ports and their adapters, data ownership | jimu's `explain` principle documents |
+| `contract` | the correct use of a go-jimu component or artifact, whose misuse fails silently at runtime (lost or duplicated messages, a handler never registered, a schema that drifts) | the component's go doc (components, contrib, or the package the skeleton generated); jimu restates none of it |
+| `style` | a house convention with no design abstraction behind it, kept where agents drift from it: logging, error wrapping with `oops`, `init()`, schema patch headers | jimu's `style` document |
+
+General Go checks that golangci-lint already offers stay out of jimu and
+go to the skeleton's `.golangci.yml`.
+
+## Ports and contracts
+
+A design rule's scope follows from what each layer is for. The vocabulary
+follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
+Port (named with the `Port` suffix) in `application`, and each is
+implemented by a Port adapter in `infrastructure`. A context reaches each
+authority (a contract package or client module) through one Port per layer,
+named after the channel, whose methods are that authority's capabilities.
+
+Contracts and clients are judged by layer, never by file name or
+sub-package:
+
+- private and public contracts: the owner's transport serves them and its
+  root package registers the handlers; other contexts call them from
+  infrastructure;
+- integration contracts: the owner publishes them from infrastructure;
+  other contexts consume them in transport and may read them in
+  infrastructure;
+- task contracts: the owner's application enqueues them and its transport
+  handles them;
+- other contexts' contracts and external clients (HTTP, gRPC, connect)
+  belong anywhere in infrastructure and never in domain or application;
+- `cmd` uses any contract.
+
+Where a contract lives is decided per contract, not per service: one only
+this repository uses lives in local `proto/`; one other repositories use
+lives in an IDL repository, and the service depends on the Go module its CI
+generates. `public` and `private` describe audience and compatibility, not
+location.
+
+## Service layout
+
+What lint expects of a service, independent of the directories `new` and
+`add` happen to generate:
+
+- **Contexts.** `internal/business/<ctx>` holds the context's root package
+  (its module, wiring and nothing else) and four layer packages: `domain`,
+  `application`, `infrastructure`, `transport`. A package below a layer
+  takes any name that states its responsibility (`application/command`,
+  `transport/http`, `infrastructure/github`); names that state none
+  (`common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`,
+  `models`) are reported in every layer. Any other top-level package of a
+  context sits in no layer, so no layer rule can place it, and is reported.
+- **Roles by behaviour, not directory.** A handler is recognised by the
+  registration interface its type implements (connect handler,
+  `event.Handler`, message and task handlers); contracts, publishers and
+  connect servers by the layer that uses them. The one directory convention
+  is `application/query`, the read side that `ddd/cqrs-query-read-only`
+  checks: a read service has no type of its own to recognise it by, and a
+  missed renamed directory is preferred to false positives. `add` keeps
+  generating the conventional directories (`application/query`,
+  `transport/connectrpc`, ...); lint does not require them.
+- **Domain objects.** A domain type with invariants has a `NewXxx` factory
+  or a `Validate()` method. Application and transport create such a type
+  through its factory and change it through its methods; infrastructure
+  restores persisted state with literals and returns the object only after
+  `Validate()` passes. A type with neither is plain data, such as a
+  factory's parameter type (`domain.UserDraft`), which any layer builds
+  freely. Application maps entities to DTOs; DTOs are never assembled back
+  into entities.
+- **Transactions.** Application opens transactions; transport and domain
+  call no `Transactor` or `Within`, and transport uses only the
+  `transaction` package's error values to choose protocol codes. A
+  transaction callback holds `Save` and `DispatchAll`; loading and the
+  domain command run before it.
+- **Runtime: `internal/pkg`.** It holds what lets business code run and
+  makes no business decision: initialisation and composition of
+  infrastructure (database, Kafka, Redis, telemetry, the connect server, an
+  authentication interceptor) and capability components built on those
+  (event bus, outbox, task, idempotency). Each top-level package exports a
+  `Module` that an entry composes. Domain and application import none of it;
+  transport, infrastructure and other runtime modules may. A reusable value
+  with no runtime role goes elsewhere: a business concept to the context
+  that owns it (other contexts reach it through that context's contract), a
+  format shared across services to a contract in the IDL repository, a small
+  tool next to its caller or into its own library. There is no shared kernel
+  between contexts.
+- **Identity across services.** The caller's identity travels as a contract
+  (published language) owned by the service that issues it. Inside a
+  service one runtime module (such as `internal/pkg/actor`) verifies it,
+  holds the one Go type for it and puts it in the context; transport reads
+  it there and passes each context's own caller type in the command.
+
+## Rule lifecycle
+
+- Severity is fixed per rule and is the only dimension: `error` fails lint,
+  `warning` informs. A rule ships once its false positives are fixed; a
+  service adopting a new or tightened rule (at least a minor version)
+  records its existing findings as exemptions with a reason and `until`.
+- IDs are a public contract once released and are never removed. A renamed
+  rule keeps its old ID as an alias: `--rules`, `explain` and
+  `jimu.lint.json` accept it and print a notice naming the current ID.
+  Before the first release that ships lint (v0.1.0), IDs change freely.
+- Implementing, changing or deprecating a rule updates its row in
+  `docs/rules.md` and the `CHANGELOG.md` in the same change.
+
+## Wording
+
+Diagnostics, `explain` documents and command output are read by agents,
+which act on the words they see. A violation is a symptom: it shows an
+abstraction that does not fit the design. Every message leads from the
+symptom to the design problem and from there to a design change, so the
+agent fixes the model rather than moving code until the rule goes quiet.
+Each step is stated as the target; a prohibition names the unwanted
+behaviour and makes it more available.
+
+- A design diagnostic reads: rule ID, position, then
+  1. **found**: what the code does, as a plain fact;
+  2. **design**: the abstraction this reveals as missing or misplaced, and
+     the DDD principle behind the rule;
+  3. **change**: the design adjustment that resolves it;
+  4. `go tool jimu explain <rule>`.
+
+  For example: `arch/domain-denylist [error]:
+  internal/business/order/domain/order.go:5:8: internal/business/order/domain
+  imports net/http (net/http). The domain model describes how a capability
+  is reached instead of what the business needs, so a port is missing:
+  domain expresses business capabilities and rules in its own language.
+  Name the capability as a Domain-owned Port in business terms (such as
+  PaymentStatus), implement it with a Port adapter or repository in
+  infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`
+- A contract diagnostic reads found → the runtime consequence → the change
+  → `See go doc <package> <Symbol>`, pointing at the component's own go doc
+  rather than an `explain` section. Where a component's go doc does not yet
+  state a contract a rule enforces, the component's go doc gets it; jimu
+  does not carry the text instead.
+- A style diagnostic reads found → the convention and its reason → the
+  change → `go tool jimu explain <rule>`.
+- `explain` teaches design through a handful of principle documents, one
+  per DDD principle (layers and dependency direction, aggregates,
+  transactions and consistency, events and async reliability, contracts and
+  context boundaries, persistence and schema, runtime), plus `style` for
+  the style rules and `workflow`. Contract rules have no section; `explain`
+  on one prints its metadata and its go doc target.
+  Judgment topics are sections of the principle they belong to, and their
+  names (`aggregate-boundaries`, `ports`, ...) print that section.
+  Each design rule is a short section of one document: the misfit signal, the
+  design question it raises, and the go-jimu shape that answers it.
+  `explain <rule>` prints the rule's metadata, the document's opening and
+  the section; `explain` alone lists the documents, topics and rule groups.
+- The documents hold only what an agent cannot already know: go-jimu's
+  conventions and the reasons behind them. Structure that `new` and `add`
+  generate is taught by the generated code itself; a rule guarding it says
+  which part drifted from the generated shape. The words go to the decisions
+  the generators cannot make. General DDD, Go and SQL knowledge
+  stays out, and an example appears where the go-jimu shape is not obvious.
+  The whole corpus stays under 6,000 words.
+- A prohibition appears only as a hard guardrail with no positive form, and
+  then follows the target it protects.
+- Tests check every registered rule's message and document against this
+  shape.

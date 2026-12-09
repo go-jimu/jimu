@@ -1,0 +1,60 @@
+package connectrpc_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	[[.MessageImport]]
+	[[.ConnectImport]]
+	"[[.Module]]/internal/business/[[.Name]]/application"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	[[.Name]]connectrpc "[[.Module]]/internal/business/[[.Name]]/transport/connectrpc"
+)
+
+type queryRepositoryStub struct {
+	[[.Var]] query.[[.Aggregate]]
+	err   error
+}
+
+func (r *queryRepositoryStub) Get(context.Context, string) (query.[[.Aggregate]], error) {
+	return r.[[.Var]], r.err
+}
+
+func newClient(t *testing.T, repository query.Repository) [[.Contract.ConnectAlias]].[[.Contract.Service]]Client {
+	t.Helper()
+	registry := connect.NewServer()
+	handler := [[.Name]]connectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.New[[.Plural]](repository))
+	[[.Contract.ConnectAlias]].Register[[.Contract.Service]]Handler(registry, handler)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, registry)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return [[.Contract.ConnectAlias]].New[[.Contract.Service]]Client(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
+}
+
+// Get serves the read model through the generated Connect contract.
+func TestGetServesTheReadModel(t *testing.T) {
+	stub := &queryRepositoryStub{[[.Var]]: query.[[.Aggregate]]{ID: "0197e113-98c8-7c96-a6cd-1d1fc868825a", Name: "First"}}
+
+	response, err := newClient(t, stub).Get(context.Background(), &[[.Message.Alias]].GetRequest{Id: stub.[[.Var]].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Get[[.Aggregate]]().GetName() != "First" {
+		t.Fatalf("response = %v, want First", response)
+	}
+}
+
+// A missing [[.Aggregate]] reaches the client as NotFound.
+func TestGetMapsNotFoundToConnectCode(t *testing.T) {
+	_, err := newClient(t, &queryRepositoryStub{err: domain.Err[[.Aggregate]]NotFound}).
+		Get(context.Background(), &[[.Message.Alias]].GetRequest{Id: "missing"})
+	if connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("Connect code = %s, want %s (error: %v)", connect.CodeOf(err), connect.CodeNotFound, err)
+	}
+}

@@ -1,0 +1,92 @@
+# Layers and dependency direction
+
+Each context under `internal/business/<ctx>` has domain, application,
+infrastructure and transport, composed by the `fx.Module` of its root
+package; `internal/pkg` is the runtime every context shares. Dependencies
+point inward: domain states the business, application orchestrates over
+ports, infrastructure and transport adapt providers and protocols.
+Components contracts such as `transaction.Transactor` are the runtime
+ports. Rules judge a package by its layer and by what its code does, so
+packages below a layer are named after what they own.
+
+## arch/layer-direction
+
+An import against the inward direction shows a concept or port in the wrong
+layer. Which layer owns what the import reaches for? A business concept
+becomes a domain type, a capability a port that infrastructure implements.
+
+## arch/domain-denylist
+
+Domain importing a driver, client, logger, contract or `internal/pkg`
+describes how something happens instead of what the business needs. Which
+capability is the import standing in for? Name it as a domain port, translate
+contracts at the edge, and turn log lines into domain errors or events.
+
+## arch/core-no-contrib-or-sdk
+
+Application or transport importing `go-jimu/contrib`, a driver or a cache
+client ties a use case to one provider. Which components contract already
+names this capability? Depend on it; an HTTP call becomes an Application
+Port with its adapter in infrastructure, and an outgoing message becomes a
+domain event that an infrastructure publication translates.
+
+## arch/provider-placement
+
+Each provider has one home (see Checks); an import elsewhere is a second
+adapter forming. Which existing adapter should this code go through?
+
+## arch/entrypoint-and-pkg-isolation
+
+`cmd` reaching into a layer package, or `internal/pkg` importing a context,
+puts context-specific code into shared wiring. Which context owns it? Export
+it from that context's module, which registers it with the runtime.
+
+## arch/no-generic-package-names
+
+A `common`, `shared`, `utils` or `models` package, or a package beside the
+layer packages, collects code without an owning concept. Which concept or
+layer owns each piece? Name the package after that concept, or place each
+piece in its layer.
+
+## ddd/transport-thin-adapter
+
+A handler holding a Repository or the Transactor runs business flow beside the
+use case. Which use case is the request asking for? Give the flow an
+application method or an `application/query` read.
+
+## ddd/handler-single-delegation
+
+A transport method or an event, message or task handler calling a second
+Application or Query method is orchestrating. What single operation does
+the request stand for? Name it as one Application method that also returns
+what the response needs; calls on what that method returned, such as a
+subscription's `Next` and `Close`, belong to it.
+
+## ddd/port-no-lifecycle-methods
+
+`Start`, `Close` or `Shutdown` on a port leaks an adapter's runtime into a
+business capability. Who owns the connection behind the port? The runtime:
+register it in `internal/pkg` with `pkg.Contribute` or an fx hook. A handle
+a port method returns, such as a subscription, may have `Close`.
+
+## ddd/no-wrapper-for-adopted-contracts
+
+A local interface restating `Within`, `Publish` or `Enqueue` duplicates an
+adopted port. Does the use case need more than that method? Use the
+components interface directly when it needs exactly that; fakes and `tx/*`
+rules recognise its symbol.
+
+## wiring/context-module-shape
+
+A context root package without one `fx.Module("business.<ctx>", ...)` has
+lost the single place that composes the context. Which module should own
+these providers? Declare one module in the root package and compose every
+layer's constructors there, as `jimu add` generates it.
+
+## wiring/handlers-bound-in-module
+
+A handler type the module provides and leaves out of every `fx.Invoke`
+registration (`Register*Handler`, `Bind`, `Subscribe`) receives nothing at
+runtime. Which entry point should reach it? Register it with that
+function in an `fx.Invoke` of the context root package, as the generated
+handlers are bound.

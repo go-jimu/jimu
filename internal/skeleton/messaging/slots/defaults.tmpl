@@ -1,0 +1,25 @@
+kafka:
+  brokers:
+    - ${KAFKA_BROKER:localhost:9092}
+  client-id: ${KAFKA_CLIENT_ID:[[.Name]]}
+  consumer-group: ${KAFKA_CONSUMER_GROUP:[[.Name]]}
+  # One topic per Integration Message kind a Message Handler binds with
+  # message.Bind, named after the kind. Replace the placeholder with the first
+  # kind this service consumes.
+  topics:
+    - [[.Name]].integration.v1.Placeholder
+  # retry handles a failed message again in place, after a backoff, for up to
+  # retry-max-elapsed, then drops it; drop commits it and moves on at once.
+  failure-policy: ${KAFKA_FAILURE_POLICY:retry}
+  # How long retry holds a failing message, and its partition, for a
+  # dependency to recover.
+  retry-max-elapsed: ${KAFKA_RETRY_MAX_ELAPSED:10m}
+  # A batch must end within the 60s rebalance timeout:
+  # max-poll-records × handler-timeout stays below it.
+  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:5s}
+  max-poll-records: 10
+inbox:
+  # How long a consumed message is remembered; a redelivery after it is
+  # applied again, so it exceeds the topics' retention.
+  retention: 168h
+  purge-interval: 1h
