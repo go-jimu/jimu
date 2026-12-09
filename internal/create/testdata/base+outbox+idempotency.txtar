@@ -341,10 +341,10 @@ mysql:
   user: ${MYSQL_USER:root}
   password: ${MYSQL_PASSWORD:jimu}
   database: ${MYSQL_DATABASE:jimu}
-  max_open_conns: 12
-  max_idle_conns: 12
-  max_idle_time: ${MYSQL_MAX_IDLE_TIME:5m}
-  max_lifetime: ${MYSQL_MAX_LIFETIME:30m}
+  max-open-conns: 12
+  max-idle-conns: 12
+  max-idle-time: ${MYSQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${MYSQL_MAX_LIFETIME:30m}
 connect:
   # Serves every contract; the gateway's routes decide which leave the
   # deployment.
@@ -601,7 +601,7 @@ func (s *server) Start(ctx context.Context) error {
 	s.started = true
 	s.mu.Unlock()
 
-	s.mount()
+	s.mount(ctx)
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", s.address)
 	if err != nil {
 		return oops.With("address", s.address).
@@ -685,10 +685,10 @@ func (s *server) Registry() *connect.Server {
 
 // mount routes every registered procedure to the connect.Server; other paths get
 // a 404.
-func (s *server) mount() {
+func (s *server) mount(ctx context.Context) {
 	connecthttp.Mount(s.mux, s.registry)
 	for spec := range s.registry.Specs() {
-		s.logger.Info("ConnectRPC procedure mounted", slog.String("procedure", spec.Procedure))
+		s.logger.InfoContext(ctx, "ConnectRPC procedure mounted", slog.String("procedure", spec.Procedure))
 	}
 }
 
@@ -1677,10 +1677,10 @@ type Option struct {
 	User         string `json:"user" yaml:"user" toml:"user"`
 	Password     string `json:"password" yaml:"password" toml:"password"`
 	Database     string `json:"database" yaml:"database" toml:"database"`
-	MaxOpenConns int    `json:"max_open_conns" yaml:"max_open_conns" toml:"max_open_conns"`
-	MaxIdleConns int    `json:"max_idle_conns" yaml:"max_idle_conns" toml:"max_idle_conns"`
-	MaxIdleTime  string `json:"max_idle_time" yaml:"max_idle_time" toml:"max_idle_time"`
-	MaxLifetime  string `json:"max_lifetime" yaml:"max_lifetime" toml:"max_lifetime"`
+	MaxOpenConns int    `json:"max-open-conns" yaml:"max-open-conns" toml:"max-open-conns"`
+	MaxIdleConns int    `json:"max-idle-conns" yaml:"max-idle-conns" toml:"max-idle-conns"`
+	MaxIdleTime  string `json:"max-idle-time" yaml:"max-idle-time" toml:"max-idle-time"`
+	MaxLifetime  string `json:"max-lifetime" yaml:"max-lifetime" toml:"max-lifetime"`
 }
 
 // Validate checks the option before NewMySQLDriver opens the engine.
@@ -1704,15 +1704,15 @@ func (o Option) Validate() error {
 		return oops.New("mysql connection limits cannot be negative")
 	}
 	if o.MaxOpenConns > 0 && o.MaxIdleConns > o.MaxOpenConns {
-		return oops.New("mysql max_idle_conns cannot exceed max_open_conns")
+		return oops.New("mysql max-idle-conns cannot exceed max-open-conns")
 	}
 	if _, err := time.ParseDuration(o.MaxIdleTime); err != nil {
-		return oops.With("option", "max_idle_time").
+		return oops.With("option", "max-idle-time").
 			With("value", o.MaxIdleTime).
 			Wrap(err)
 	}
 	if _, err := time.ParseDuration(o.MaxLifetime); err != nil {
-		return oops.With("option", "max_lifetime").
+		return oops.With("option", "max-lifetime").
 			With("value", o.MaxLifetime).
 			Wrap(err)
 	}
@@ -1721,7 +1721,7 @@ func (o Option) Validate() error {
 
 // DSN returns the option's go-sql-driver/mysql data source name, formatted by
 // the driver's Config.
-func (o Option) DSN() string {
+func (o Option) DSN() (string, error) {
 	cfg := mysql.NewConfig()
 	cfg.User = o.User
 	cfg.Passwd = o.Password
@@ -1730,8 +1730,10 @@ func (o Option) DSN() string {
 	cfg.DBName = o.Database
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
-	_ = cfg.Apply(mysql.Charset("utf8mb4", ""))
-	return cfg.FormatDSN()
+	if err := cfg.Apply(mysql.Charset("utf8mb4", "")); err != nil {
+		return "", oops.With("option", "charset").Wrap(err)
+	}
+	return cfg.FormatDSN(), nil
 }
 
 // NewMySQLDriver creates the shared xorm engine over a pool traced with
@@ -1745,13 +1747,17 @@ func NewMySQLDriver(
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
-	pool, err := otelsql.Open("mysql", option.DSN(), tracing(tracerProvider)...)
+	dsn, err := option.DSN()
+	if err != nil {
+		return nil, err
+	}
+	pool, err := otelsql.Open("mysql", dsn, tracing(tracerProvider)...)
 	if err != nil {
 		return nil, oops.With("host", option.Host).
 			With("database", option.Database).
 			Wrap(err)
 	}
-	engine, err := xorm.NewEngineWithDB("mysql", option.DSN(), core.FromDB(pool))
+	engine, err := xorm.NewEngineWithDB("mysql", dsn, core.FromDB(pool))
 	if err != nil {
 		_ = pool.Close()
 		return nil, oops.With("host", option.Host).
@@ -1766,14 +1772,14 @@ func NewMySQLDriver(
 	maxIdleTime, err := time.ParseDuration(option.MaxIdleTime)
 	if err != nil {
 		_ = engine.Close()
-		return nil, oops.With("option", "max_idle_time").
+		return nil, oops.With("option", "max-idle-time").
 			With("value", option.MaxIdleTime).
 			Wrap(err)
 	}
 	maxLifetime, err := time.ParseDuration(option.MaxLifetime)
 	if err != nil {
 		_ = engine.Close()
-		return nil, oops.With("option", "max_lifetime").
+		return nil, oops.With("option", "max-lifetime").
 			With("value", option.MaxLifetime).
 			Wrap(err)
 	}
@@ -2731,9 +2737,13 @@ func TestOptionDSN(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfg, err := mysql.ParseDSN(c.opt.DSN())
+			dsn, err := c.opt.DSN()
 			if err != nil {
-				t.Fatalf("ParseDSN(%q) = %v", c.opt.DSN(), err)
+				t.Fatalf("DSN() error = %v", err)
+			}
+			cfg, err := mysql.ParseDSN(dsn)
+			if err != nil {
+				t.Fatalf("ParseDSN(%q) = %v", dsn, err)
 			}
 			if cfg.User != c.opt.User || cfg.Passwd != c.opt.Password || cfg.DBName != c.opt.Database ||
 				cfg.Net != "tcp" || cfg.Addr != c.addr {
@@ -3248,6 +3258,26 @@ func TestConfigValidate(t *testing.T) {
 		t.Fatal("Validate() error = nil for a zero handler-timeout")
 	}
 }
+-- internal/pkg/hostname.go --
+package pkg
+
+import (
+	"log/slog"
+	"os"
+
+	"github.com/go-jimu/components/logging"
+)
+
+// Hostname returns the host's name for a lease owner, or "" after a Warn log
+// when the host has none, so the component falls back to a random name.
+func Hostname(logger *slog.Logger) string {
+	name, err := os.Hostname()
+	if err != nil {
+		logger.Warn("hostname unavailable; lease owner falls back to a random name", logging.Error(err))
+		return ""
+	}
+	return name
+}
 -- internal/pkg/idempotency/idempotency.go --
 // Package idempotency builds the idempotency.Guard that write use cases
 // taking a client request ID run through. Its records live in
@@ -3258,7 +3288,6 @@ package idempotency
 
 import (
 	"log/slog"
-	"os"
 	"time"
 
 	"example.com/acme/order/internal/pkg"
@@ -3274,7 +3303,7 @@ import (
 // Config configures the Guard; durations use Go syntax.
 type Config struct {
 	// Owner names this instance in record leases, at most 191 bytes; empty
-	// means the hostname.
+	// means the hostname, or a random name without one.
 	Owner string `json:"owner" toml:"owner" yaml:"owner"`
 	// Lease bounds one execution; a retry after it may run the use case again.
 	Lease string `json:"lease" toml:"lease" yaml:"lease"`
@@ -3345,7 +3374,7 @@ func NewGuard(
 	}
 	owner := config.Owner
 	if owner == "" {
-		owner, _ = os.Hostname()
+		owner = pkg.Hostname(logger)
 	}
 	return idempotency.New(store,
 		idempotency.WithTransactor(transactor),
@@ -3755,7 +3784,6 @@ package outbox
 
 import (
 	"log/slog"
-	"os"
 	"time"
 
 	"example.com/acme/order/internal/pkg"
@@ -3773,7 +3801,7 @@ import (
 // Config configures the Relay; durations use Go syntax.
 type Config struct {
 	// Owner names this instance in record leases, at most 191 bytes; empty
-	// means the hostname.
+	// means the hostname, or a random name without one.
 	Owner        string `json:"owner" toml:"owner" yaml:"owner"`
 	Lease        string `json:"lease" toml:"lease" yaml:"lease"`
 	PollInterval string `json:"poll-interval" toml:"poll-interval" yaml:"poll-interval"`
@@ -3850,7 +3878,7 @@ func NewOutbox(
 	}
 	owner := config.Owner
 	if owner == "" {
-		owner, _ = os.Hostname()
+		owner = pkg.Hostname(logger)
 	}
 	o, err := eventoutbox.New(store, registry,
 		eventoutbox.WithLogger(logger.With(slog.String("component", "outbox"))),

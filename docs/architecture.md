@@ -20,16 +20,24 @@ flowchart LR
     end
     jimu -- "new / add write" --> service["Service repository"]
     jimu -- "lint checks" --> service
-    jimu -- "new generates infrastructure,<br/>lint checks examples" --> template["go-jimu/template"]
+    template["go-jimu/template"] -- "infrastructure carried into the skeleton,<br/>make follow checks it" --> jimu
+    jimu -- "lint checks" --> template
     idl["IDL module<br/>(external contracts)"] -- "add --contract, lint read" --> jimu
     jimu -- "tidy, build, packages" --> gotool["go"]
     jimu -. "local contracts only" .-> buf["buf on PATH"]
 ```
 
-- jimu never reads the template. The template's infrastructure (`cmd`,
-  `internal/pkg`, configs, Makefile, CI) is the output of `jimu new` with
-  every capability; template CI regenerates it and fails on a diff. Its
-  example contexts and Kubernetes manifests are hand-written on top.
+- The template leads and the skeleton follows. The template's
+  infrastructure (`cmd`, `internal/pkg`, configs, Makefile, CI) is where
+  runtime code is written, tested and fixed first; a go-jimu/jimu issue then
+  carries the change into the skeleton, so the skeleton with every capability
+  renders that infrastructure. The reason is where the code can be proven:
+  the template runs it against a real MySQL and with its example contexts,
+  and the skeleton holds only text. `make follow` checks it
+  ([Following the template](#following-the-template)). The running binary
+  still never reads the template: `new` and `add` render the embedded
+  skeleton. The template's example contexts and Kubernetes manifests are its
+  own and must pass `jimu lint`.
 - The only configuration is the optional exemption file. The network is used
   only to ask the module proxy whether a go-jimu dependency was retracted or
   deprecated.
@@ -132,7 +140,10 @@ a comma-separated subset; an unknown name exits 2, and implied capabilities
 are added. The packages keep the template's names: `internal/pkg/outbox`,
 `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
 package that maps it. Each capability with a table tests that `schema.sql`
-builds it as the contrib store's own schema does.
+builds it as the contrib store's own schema does. Two layers cannot create
+one path, so a file that several capabilities share lives in the base:
+`internal/pkg/hostname.go`, the lease owner of `outbox` and `idempotency`,
+is there, as in the template.
 
 The base carries the schema checks every service runs in `make
 integration` (`internal/pkg/database/mysqltest`): `schema.sql` at the
@@ -345,14 +356,36 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 | Golden | `new` output for every capability combination, stored as txtar |
 | End to end | `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
 | add | `new` with every capability → `add` (local proto) and `add --contract` against a test IDL module → the same checks; `add` exit codes on a service that does not build and on an unsupported contract |
-| Cross-repository | template CI regenerates its infrastructure with `jimu new` and every capability, runs `go tool jimu lint`, and runs the service gates: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
+| Follow | `make follow`: the skeleton with every capability against the template commit `TEMPLATE_REF` pins, on every pull request; daily against the template's `master` |
+| Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
 
 jimu's CI end-to-end job (`make e2e`) has a budget of one minute with a
 warm module and build cache: it runs no tests of the generated services, no
 containers, no golangci-lint and no govulncheck. The service gates belong
-to the template's CI, whose infrastructure is the output of `jimu new` with
-every capability, and only there; a check that does not fit the minute
-moves there, not into a slower jimu job.
+to the template's CI, which runs them on the infrastructure the skeleton
+follows, and only there; a check that does not fit the minute moves there,
+not into a slower jimu job.
+
+### Following the template
+
+`TestSkeletonFollowsTemplate` renders the skeleton with every capability
+as `github.com/go-jimu/template` and compares it with a template checkout:
+
+| Generated file | Must hold |
+|---|---|
+| `go.mod` | the same `go` directive, and every module the skeleton requires, jimu aside, at the template's version |
+| `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/mysql/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
+| every other file | byte for byte the template's |
+
+Every file under the template's `internal/pkg` must also come from the
+skeleton. `make follow` fetches the commit `TEMPLATE_REF` names in the
+Makefile, so a merge to the template never breaks a jimu pull request; the
+change that carries a template fix into the skeleton bumps `TEMPLATE_REF`
+to the commit it carries. `make follow TEMPLATE_DIR=../template` checks a
+local checkout. The `Follow` workflow runs the same check daily against
+the template's `master`: its failure is the notice that the template moved
+and the skeleton has not followed. The check needs the network, so `make
+verify` leaves it out.
 
 ## Out of scope
 

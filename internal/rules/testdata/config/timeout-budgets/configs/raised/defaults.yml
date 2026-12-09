@@ -1,0 +1,4 @@
+kafka:
+  max-poll-records: 20
+  handler-timeout: 5s # allowed
+  rebalance-timeout: ${KAFKA_REBALANCE_TIMEOUT:120s}

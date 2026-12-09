@@ -1,5 +1,8 @@
 GOLANGCI_LINT_VERSION ?= v2.15.0
 BUF_VERSION ?= v1.67.0
+# The go-jimu/template commit the skeleton follows; bump it with the change
+# that carries the template's infrastructure into the skeleton.
+TEMPLATE_REF ?= f25c597ab3d4f4d9aa3581d131114312472478d1
 
 .PHONY: test
 test:
@@ -21,6 +24,21 @@ lint:
 .PHONY: e2e
 e2e:
 	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates' ./internal/cli/
+
+# follow checks that the skeleton with every capability is the template's
+# infrastructure at TEMPLATE_REF; it needs the network, so verify leaves it
+# out. TEMPLATE_DIR=<checkout> checks a local template instead.
+.PHONY: follow
+follow:
+ifdef TEMPLATE_DIR
+	JIMU_TEMPLATE="$(abspath $(TEMPLATE_DIR))" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
+else
+	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && \
+		git -C "$$dir" init -q && \
+		git -C "$$dir" fetch -q --depth 1 https://github.com/go-jimu/template $(TEMPLATE_REF) && \
+		git -C "$$dir" checkout -q FETCH_HEAD && \
+		JIMU_TEMPLATE="$$dir" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
+endif
 
 # verify is the definition of done for a change.
 .PHONY: verify

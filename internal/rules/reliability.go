@@ -211,11 +211,11 @@ var middlewareOrder = Rule{
 	ID:        "async/middleware-order",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/task", Symbol: "Chain"},
-	Checks:    "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
+	Checks:    "in `task.Chain`, `task.ChainFunc`, `task.WithMiddleware` and `[]task.Middleware` literals, `Logging` and `Observing` come before `Recover`; the rule covers tasks alone, as the Kafka consumer recovers a Message Handler's panic itself",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
-	When:      []project.Capability{project.CapMessaging, project.CapTasks},
+	When:      []project.Capability{project.CapTasks},
 	Scope:     ScopePackage,
 	Analyzer:  customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
 }
@@ -226,39 +226,54 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 	}
 	for _, f := range productionFiles(pass) {
 		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			callee := calleeOf(pass.TypesInfo, call)
-			var mws []ast.Expr
-			switch {
-			case isSymbol(callee, "task.Chain", "message.Chain", "task.ChainFunc") && len(call.Args) > 1:
-				mws = call.Args[1:]
-			case isSymbol(callee, "task.WithMiddleware", "message.WithMiddleware"):
-				mws = call.Args
-			default:
-				return true
-			}
-			recovered := false
-			for _, mw := range mws {
-				inner, ok := ast.Unparen(mw).(*ast.CallExpr)
-				if !ok {
-					continue
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				switch callee := calleeOf(pass.TypesInfo, n); {
+				case isSymbol(callee, "task.Chain", "task.ChainFunc") && len(n.Args) > 1:
+					reportInsideRecover(pass, n.Args[1:])
+				case isSymbol(callee, "task.WithMiddleware"):
+					reportInsideRecover(pass, n.Args)
 				}
-				switch c := calleeOf(pass.TypesInfo, inner); {
-				case isSymbol(c, "task.Recover"):
-					recovered = true
-				case recovered && isSymbol(c, "task.Logging", "task.Observing", "message.Logging", "message.Observing"):
-					reportAt(pass, mw.Pos(), callName(c.(*types.Func))+" runs inside task.Recover", Guidance{
-						Design: "The first middleware is the outermost, so with Recover ahead of Logging and Observing a recovered panic reaches neither the log nor the trace",
-						Change: "Put " + callName(c.(*types.Func)) + " ahead of task.Recover()",
-					})
+			case *ast.CompositeLit:
+				if isTaskMiddlewareSlice(pass.TypesInfo.TypeOf(n)) {
+					reportInsideRecover(pass, n.Elts)
 				}
 			}
 			return true
 		})
 	}
+}
+
+func reportInsideRecover(pass *analysis.Pass, middleware []ast.Expr) {
+	recovered := false
+	for _, mw := range middleware {
+		inner, ok := ast.Unparen(mw).(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		switch c := calleeOf(pass.TypesInfo, inner); {
+		case isSymbol(c, "task.Recover"):
+			recovered = true
+		case recovered && isSymbol(c, "task.Logging", "task.Observing"):
+			reportAt(pass, mw.Pos(), callName(c.(*types.Func))+" runs inside task.Recover", Guidance{
+				Design: "The first middleware is the outermost, so with Recover ahead of Logging and Observing a recovered panic reaches neither the log nor the trace",
+				Change: "Put " + callName(c.(*types.Func)) + " ahead of task.Recover()",
+			})
+		}
+	}
+}
+
+func isTaskMiddlewareSlice(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	slice, ok := types.Unalias(t).Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	elem := namedTypeOf(slice.Elem())
+	return elem != nil && elem.Obj().Name() == "Middleware" && elem.Obj().Pkg() != nil &&
+		elem.Obj().Pkg().Path() == project.ComponentsModule+"/task"
 }
 
 var retryPredicateSafety = Rule{
