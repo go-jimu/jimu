@@ -24,7 +24,7 @@ var pureMapping = Rule{
 
 var ioPackages = map[string]bool{"net": true, "net/http": true, "os": true, "database/sql": true}
 
-// mapping is a function whose signature joins a domain type of its context with a type its own package declares.
+// mapping is a function whose signature joins a concrete domain type of its context with a concrete type its own package declares; ports and repositories are interfaces, so constructors taking them are no mappings.
 type mapping struct {
 	decl     *ast.FuncDecl
 	toDomain types.Type
@@ -148,7 +148,7 @@ func anyType(ts []types.Type, pred func(types.Type) bool) bool {
 
 func isDomainType(m *project.Model, t types.Type, context string) bool {
 	n := namedTypeOf(elemType(t))
-	if n == nil || n.Obj().Pkg() == nil {
+	if n == nil || n.Obj().Pkg() == nil || types.IsInterface(n) {
 		return false
 	}
 	r := m.Role(n.Obj().Pkg().Path())
@@ -157,7 +157,7 @@ func isDomainType(m *project.Model, t types.Type, context string) bool {
 
 func isLocalType(t types.Type, pkg *types.Package) bool {
 	n := namedTypeOf(elemType(t))
-	return n != nil && n.Obj().Pkg() == pkg
+	return n != nil && n.Obj().Pkg() == pkg && !types.IsInterface(n)
 }
 
 var convertCopyMutableFields = Rule{

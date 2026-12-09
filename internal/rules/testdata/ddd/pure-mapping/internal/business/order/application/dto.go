@@ -17,3 +17,13 @@ func fromDTO(d OrderDTO) *domain.Order { // want `fromDTO assembles domain.Order
 	o, _ := domain.NewOrder(d.ID)
 	return o
 }
+
+// Application runs the order use cases.
+type Application struct {
+	orders domain.Repository
+}
+
+// NewApplication takes the ports the use cases need.
+func NewApplication(orders domain.Repository) *Application { // allowed: a constructor taking a port maps no model
+	return &Application{orders: orders}
+}

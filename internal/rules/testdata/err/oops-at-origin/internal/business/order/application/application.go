@@ -68,3 +68,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	c.n += n
 	return n, err // allowed: a delegating Read keeps io.EOF comparable
 }
+
+func unwrapCause(err error) error {
+	if u, ok := err.(interface{ Unwrap() error }); ok {
+		return u.Unwrap() // allowed: unwrapping passes an error through
+	}
+	return err
+}

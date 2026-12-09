@@ -15,7 +15,7 @@ import (
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
 	Kind:      KindStyle,
-	Checks:    "an error becomes an `oops` error once, where it starts: an error from outside the module is wrapped where the module first takes it over, and errors returned by the module's own functions pass up unchanged",
+	Checks:    "an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -49,7 +49,7 @@ func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
 }
 
 func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
-	if fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
+	if strings.HasSuffix(fn.Pkg.Pkg.Name(), "test") || fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
 		return
 	}
 	for _, b := range fn.Blocks {
@@ -66,6 +66,10 @@ func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
 	}
 }
 
+func goJimu(path string) bool {
+	return path == "github.com/samber/oops" || strings.HasPrefix(path, "github.com/go-jimu/")
+}
+
 func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[ssa.Value]bool) []*types.Func {
 	if seen[v] {
 		return nil
@@ -79,7 +83,7 @@ func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[s
 		return out
 	}
 	origin := errorOrigin(v)
-	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || origin.Pkg().Path() == "github.com/samber/oops" || origin.Name() == fn.Name() {
+	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || origin.Name() == fn.Name() || origin.Name() == "Unwrap" {
 		return nil
 	}
 	return []*types.Func{origin}
