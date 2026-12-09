@@ -42,6 +42,7 @@ const (
 	CapRetry       Capability = "retry"
 	CapFSM         Capability = "fsm"
 	CapXorm        Capability = "xorm"
+	CapSchema      Capability = "schema"
 )
 
 // Symbol is a qualified package-level identifier of components or contrib that rules refer to.
@@ -53,6 +54,8 @@ type Symbol struct {
 const (
 	components = "github.com/go-jimu/components"
 	contrib    = "github.com/go-jimu/contrib"
+	oops       = "github.com/samber/oops"
+	fx         = "go.uber.org/fx"
 )
 
 type knownPackages struct {
@@ -106,30 +109,68 @@ var capabilityIndex = []struct {
 }
 
 var symbolIndex = map[string]Symbol{
-	"transaction.Transactor":        {components + "/transaction", "Transactor"},
-	"transaction.Manager":           {components + "/transaction", "Manager"},
-	"transaction.Detach":            {components + "/transaction", "Detach"},
-	"event.Event":                   {components + "/event", "Event"},
-	"outbox.Bind":                   {components + "/event/outbox", "Bind"},
-	"outbox.MarkDone":               {components + "/event/outbox", "MarkDone"},
-	"publish.Bind":                  {components + "/event/outbox/publish", "Bind"},
-	"idempotency.Do":                {components + "/idempotency", "Do"},
-	"idempotency.DoWithin":          {components + "/idempotency", "DoWithin"},
-	"idempotency.Fingerprint":       {components + "/idempotency", "Fingerprint"},
-	"idempotency.Request":           {components + "/idempotency", "Request"},
-	"inbox.Inbox":                   {components + "/message/inbox", "Inbox"},
-	"message.Publisher":             {components + "/message", "Publisher"},
-	"message.Bind":                  {components + "/message", "Bind"},
-	"message.Chain":                 {components + "/message", "Chain"},
-	"task.Definition":               {components + "/task", "Definition"},
-	"task.Enqueuer":                 {components + "/task", "Enqueuer"},
-	"task.NewPeriodic":              {components + "/task", "NewPeriodic"},
-	"task.ExecutionInfoFromContext": {components + "/task", "ExecutionInfoFromContext"},
-	"task.Chain":                    {components + "/task", "Chain"},
-	"retry.Do":                      {components + "/retry", "Do"},
-	"retry.DoValue":                 {components + "/retry", "DoValue"},
-	"fsm.MustFreeze":                {components + "/fsm", "MustFreeze"},
-	"jimuxorm.DB":                   {contrib + "/transaction/xorm", "DB"},
+	"transaction.Transactor":                {components + "/transaction", "Transactor"},
+	"transaction.Manager":                   {components + "/transaction", "Manager"},
+	"transaction.Detach":                    {components + "/transaction", "Detach"},
+	"event.Event":                           {components + "/event", "Event"},
+	"outbox.Bind":                           {components + "/event/outbox", "Bind"},
+	"outbox.MarkDone":                       {components + "/event/outbox", "MarkDone"},
+	"publish.Bind":                          {components + "/event/outbox/publish", "Bind"},
+	"idempotency.Do":                        {components + "/idempotency", "Do"},
+	"idempotency.DoWithin":                  {components + "/idempotency", "DoWithin"},
+	"idempotency.Fingerprint":               {components + "/idempotency", "Fingerprint"},
+	"idempotency.Request":                   {components + "/idempotency", "Request"},
+	"inbox.Inbox":                           {components + "/message/inbox", "Inbox"},
+	"message.Publisher":                     {components + "/message", "Publisher"},
+	"message.Bind":                          {components + "/message", "Bind"},
+	"message.Chain":                         {components + "/message", "Chain"},
+	"task.Definition":                       {components + "/task", "Definition"},
+	"task.Enqueuer":                         {components + "/task", "Enqueuer"},
+	"task.NewPeriodic":                      {components + "/task", "NewPeriodic"},
+	"task.ExecutionInfoFromContext":         {components + "/task", "ExecutionInfoFromContext"},
+	"task.Chain":                            {components + "/task", "Chain"},
+	"retry.Do":                              {components + "/retry", "Do"},
+	"retry.DoValue":                         {components + "/retry", "DoValue"},
+	"fsm.MustFreeze":                        {components + "/fsm", "MustFreeze"},
+	"jimuxorm.DB":                           {contrib + "/transaction/xorm", "DB"},
+	"transaction.Transactor.Within":         {components + "/transaction", "Transactor.Within"},
+	"transaction.Manager.Within":            {components + "/transaction", "Manager.Within"},
+	"transaction.Manager.WithinOrJoin":      {components + "/transaction", "Manager.WithinOrJoin"},
+	"transaction.ErrOutcomeUnknown":         {components + "/transaction", "ErrOutcomeUnknown"},
+	"idempotency.Guard.ExecuteWithin":       {components + "/idempotency", "Guard.ExecuteWithin"},
+	"idempotency.ErrOutcomeUnknown":         {components + "/idempotency", "ErrOutcomeUnknown"},
+	"inbox.Inbox.Within":                    {components + "/message/inbox", "Inbox.Within"},
+	"inbox.Inbox.JoinTx":                    {components + "/message/inbox", "Inbox.JoinTx"},
+	"event.Dispatcher.Dispatch":             {components + "/event", "Dispatcher.Dispatch"},
+	"event.Dispatcher.DispatchAll":          {components + "/event", "Dispatcher.DispatchAll"},
+	"event.Events":                          {components + "/event", "Events"},
+	"event.Collection":                      {components + "/event", "Collection"},
+	"event.Bind":                            {components + "/event", "Bind"},
+	"publish.Outgoing":                      {components + "/event/outbox/publish", "Outgoing"},
+	"message.Publisher.Publish":             {components + "/message", "Publisher.Publish"},
+	"message.Logging":                       {components + "/message", "Logging"},
+	"message.Observing":                     {components + "/message", "Observing"},
+	"message.WithMiddleware":                {components + "/message", "WithMiddleware"},
+	"task.Enqueuer.Enqueue":                 {components + "/task", "Enqueuer.Enqueue"},
+	"task.ChainFunc":                        {components + "/task", "ChainFunc"},
+	"task.Logging":                          {components + "/task", "Logging"},
+	"task.Observing":                        {components + "/task", "Observing"},
+	"task.Recover":                          {components + "/task", "Recover"},
+	"task.WithMiddleware":                   {components + "/task", "WithMiddleware"},
+	"retry.WithIf":                          {components + "/retry", "WithIf"},
+	"retry.WithErrors":                      {components + "/retry", "WithErrors"},
+	"fsm.StateLabel":                        {components + "/fsm", "StateLabel"},
+	"fsm.StateMachine.AddTransition":        {components + "/fsm", "StateMachine.AddTransition"},
+	"fsm.StateMachine.RegisterStateBuilder": {components + "/fsm", "StateMachine.RegisterStateBuilder"},
+	"logging.Error":                         {components + "/logging", "Error"},
+	"oops.Wrap":                             {oops, "Wrap"},
+	"oops.Wrapf":                            {oops, "Wrapf"},
+	"oops.OopsErrorBuilder.Wrap":            {oops, "OopsErrorBuilder.Wrap"},
+	"oops.OopsErrorBuilder.Wrapf":           {oops, "OopsErrorBuilder.Wrapf"},
+	"otelconnect.NewServerInterceptor":      {"connectrpc.com/otelconnect", "NewServerInterceptor"},
+	"fx.Module":                             {fx, "Module"},
+	"fx.Provide":                            {fx, "Provide"},
+	"fx.Invoke":                             {fx, "Invoke"},
 }
 
 // Categorize returns the dependency categories of the package at importPath.

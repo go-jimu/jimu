@@ -71,6 +71,7 @@ func run(t *testing.T, patterns []string, exemptions string, changes []string) *
 		Dir:      dir,
 		Patterns: patterns,
 		Registry: append(rules.All(), legacyFunc, packageCount),
+		Rules:    append(append(rules.InGroup("arch"), rules.InGroup("test")...), legacyFunc, packageCount),
 		Now:      time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC),
 	}
 	if exemptions != "" {

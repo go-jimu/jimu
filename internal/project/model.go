@@ -54,7 +54,7 @@ var ErrNoModule = errors.New("not inside a Go module; run jimu from the service'
 // Load reads the packages matching cfg.Patterns and builds the service model.
 func Load(ctx context.Context, cfg Config) (*Project, error) {
 	mode := packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-		packages.NeedSyntax | packages.NeedModule
+		packages.NeedSyntax | packages.NeedModule | packages.NeedForTest
 	if cfg.Mode >= ModeTypes {
 		mode |= packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes
 	}

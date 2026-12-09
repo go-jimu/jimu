@@ -64,6 +64,38 @@
   texts in `docs/rules.md` state the target layout. `arch/core-no-contrib-or-sdk`
   also keeps `net/http` out of application, as the template's architecture
   test did.
+- Added: the transaction-region analysis. Built once per package with SSA
+  and shared by every rule that needs it, it finds the callbacks of
+  `Transactor.Within`, `Manager.Within`/`WithinOrJoin`,
+  `idempotency.DoWithin`, `Guard.ExecuteWithin` and `inbox.Within`/`JoinTx`
+  and follows them into the package's private functions, methods and
+  closures, tracking which ctx carries the transaction; a call moved into a
+  helper is still inside the region.
+- Added (experimental, warns), on transaction regions:
+  `tx/no-nested-within`, `tx/single-aggregate-per-within`,
+  `tx/no-background-ctx-in-within`, `tx/no-external-io-in-within`,
+  `outbox/dispatch-inside-tx` and `outbox/markdone-tail`.
+- Added (experimental, warns), as custom analyzers:
+  `wiring/context-module-shape`, `wiring/handlers-bound-in-module`,
+  `lifecycle/last-in-fx-options`, `ddd/handler-single-delegation`,
+  `ddd/aggregate-mutate-via-methods`, `ddd/no-literal-aggregate-new`,
+  `ddd/pure-mapping`, `ddd/no-stale-aggregate-reuse`,
+  `ddd/convert-copy-mutable-fields`, `ddd/port-no-lifecycle-methods`,
+  `ddd/outcome-unknown-before-cancel`, `ddd/interface-compile-assertion`,
+  `ddd/no-wrapper-for-adopted-contracts`, `outbox/event-validate-receiver`,
+  `outbox/publish-pure-translation`, `idempotency/fingerprint-no-secret`,
+  `async/middleware-order`, `retry/predicate-safety`, `fsm/contract-rules`,
+  `err/oops-no-double-wrap`, `log/no-pii-in-logs-or-oops`,
+  `log/no-log-and-return-or-silent-drop`,
+  `runtime/connect-server-hardening`, `runtime/no-log-full-option` and
+  `sql/query-shape`. The DDD model rules apply to aggregates, domain structs
+  holding `event.Events` or `event.Collection`; `err/oops-no-double-wrap`
+  reports a wrap of an error the module already wrapped at its origin, and
+  accepts the first wrap of a library error a private helper passes through.
+  `sql/query-shape` activates with the `schema` capability.
+- Fixed: `jimu lint` analysed a package with in-package tests twice (once
+  as itself, once as its test variant), so its findings printed twice; it
+  now analyses the test variant alone.
 
 ## v0.1.0
 

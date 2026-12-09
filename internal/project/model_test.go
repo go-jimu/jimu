@@ -62,6 +62,19 @@ func TestLoadDescribesTheService(t *testing.T) {
 	}
 }
 
+func TestLoadAnalysesAPackageWithTestsOnce(t *testing.T) {
+	p := load(t, "./internal/business/order/application")
+	var units []string
+	for _, pkg := range p.Packages {
+		if pkg.PkgPath == "example.com/svc/internal/business/order/application" {
+			units = append(units, pkg.ID)
+		}
+	}
+	if len(units) != 1 {
+		t.Errorf("analysis units for the application package = %q, want only its test variant", units)
+	}
+}
+
 func load(t *testing.T, patterns ...string) *project.Project {
 	t.Helper()
 	dir, err := filepath.Abs("testdata/svc")

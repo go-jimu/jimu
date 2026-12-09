@@ -1,0 +1,64 @@
+// Package application holds the order use cases.
+package application
+
+import (
+	"context"
+
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/outbox"
+	"github.com/go-jimu/components/transaction"
+
+	"example.com/svc/internal/business/order/domain"
+)
+
+var _ = outbox.MarkDone
+
+// Application runs the order use cases.
+type Application struct {
+	tx         transaction.Transactor
+	orders     domain.Repository
+	dispatcher event.Dispatcher
+}
+
+// Pay saves and dispatches in one transaction.
+func (a *Application) Pay(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := order.Pay(); err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.orders.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // allowed
+	})
+}
+
+// Place dispatches after the transaction commits.
+func (a *Application) Place(ctx context.Context, id string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
+		return err
+	}
+	return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+}
+
+// Cancel saves before the transaction that dispatches.
+func (a *Application) Cancel(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := a.orders.Save(ctx, order); err != nil { // want `Save runs outside the transaction that dispatches the aggregate's events`
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+	})
+}
