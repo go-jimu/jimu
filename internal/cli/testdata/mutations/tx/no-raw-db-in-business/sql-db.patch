@@ -1,0 +1,120 @@
+want: internal/business/order/infrastructure uses sql\.DB
+
+diff --git a/internal/business/order/infrastructure/mysql_integration_test.go b/internal/business/order/infrastructure/mysql_integration_test.go
+index 7c2b163..2246777 100644
+--- a/internal/business/order/infrastructure/mysql_integration_test.go
++++ b/internal/business/order/infrastructure/mysql_integration_test.go
+@@ -14,7 +14,8 @@ import (
+ 
+ // The Order Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
+ func TestMySQL(t *testing.T) {
+-	db, err := jimuxorm.New(mysqltest.NewEngine(t))
++	engine := mysqltest.NewEngine(t)
++	db, err := jimuxorm.New(engine)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -42,7 +43,7 @@ func TestMySQL(t *testing.T) {
+ 		t.Fatalf("stale Save() error = %v, want %v", err, domain.ErrConcurrentModification)
+ 	}
+ 
+-	read, err := NewOrderQueryRepository(db).Get(ctx, order.ID)
++	read, err := NewOrderQueryRepository(engine.DB().DB).Get(ctx, order.ID)
+ 	if err != nil || read.Name != "First" {
+ 		t.Fatalf("query Get() = %+v, %v, want First", read, err)
+ 	}
+diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
+index 6e7f160..d874103 100644
+--- a/internal/business/order/infrastructure/query_repository.go
++++ b/internal/business/order/infrastructure/query_repository.go
+@@ -2,38 +2,35 @@ package infrastructure
+ 
+ import (
+ 	"context"
++	"database/sql"
++	"errors"
+ 
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/domain"
+-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"github.com/samber/oops"
+ )
+ 
+ type orderQueryRepository struct {
+-	db *jimuxorm.DB
++	pool *sql.DB
+ }
+ 
+ var _ query.Repository = (*orderQueryRepository)(nil)
+ 
+ // NewOrderQueryRepository creates the MySQL query.Repository.
+-func NewOrderQueryRepository(db *jimuxorm.DB) query.Repository {
+-	return &orderQueryRepository{db: db}
++func NewOrderQueryRepository(pool *sql.DB) query.Repository {
++	return &orderQueryRepository{pool: pool}
+ }
+ 
+ // Get returns one Order read model.
+ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order, error) {
+ 	errs := oops.With("order_id", id)
+-	session, err := r.db.Session(ctx)
+-	if err != nil {
+-		return query.Order{}, errs.Wrap(err)
+-	}
+ 	data := new(orderDO)
+-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
++	err := r.pool.QueryRowContext(ctx, "SELECT `id`, `name` FROM `order` WHERE `id` = ?", id).Scan(&data.ID, &data.Name)
++	if errors.Is(err, sql.ErrNoRows) {
++		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
++	}
+ 	if err != nil {
+ 		return query.Order{}, errs.Wrap(err)
+ 	}
+-	if !found {
+-		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
+-	}
+ 	return orderReadModelFromDO(data), nil
+ }
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..e5395c2 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -26,6 +26,7 @@ package database
+ 
+ import (
+ 	"context"
++	"database/sql"
+ 	"log/slog"
+ 	"net"
+ 	"strconv"
+@@ -189,6 +190,12 @@ func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
+ 	return jimuxorm.New(engine)
+ }
+ 
++// NewSQLDB returns the engine's database/sql pool, for reads that need no
++// mapping.
++func NewSQLDB(engine *xorm.Engine) *sql.DB {
++	return engine.DB().DB
++}
++
+ // NewTransactor returns db's transaction Manager, whose Within use cases run
+ // their writes in.
+ func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
+diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+index 2cc3967..b768e15 100644
+--- a/internal/pkg/database/module.go
++++ b/internal/pkg/database/module.go
+@@ -2,10 +2,12 @@ package database
+ 
+ import "go.uber.org/fx"
+ 
+-// Module provides the MySQL driver, the database handle and its Transactor.
++// Module provides the MySQL driver, the database handle, its database/sql
++// pool and its Transactor.
+ var Module = fx.Module(
+ 	"internal.database",
+ 	fx.Provide(NewMySQLDriver),
+ 	fx.Provide(NewDB),
++	fx.Provide(NewSQLDB),
+ 	fx.Provide(NewTransactor),
+ )

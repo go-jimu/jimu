@@ -124,6 +124,22 @@ func (h *Invoicing) HandleThenNotify(ctx context.Context, placed domain.OrderPla
 	return h.notify(ctx, placed.OrderID) // want `eventhandler.Invoicing.notify runs after the transaction that calls outbox.MarkDone`
 }
 
+// HandleValueThenSend passes MarkDone itself as the callback and mails the receipt afterwards.
+func (h *Invoicing) HandleValueThenSend(ctx context.Context, placed domain.OrderPlaced) error {
+	if err := h.tx.Within(ctx, outbox.MarkDone); err != nil {
+		return err
+	}
+	return h.receipts.Send(ctx, placed.OrderID) // want `eventhandler.ReceiptPort.Send runs after the transaction that calls outbox.MarkDone`
+}
+
+// HandleSendThenValue mails the receipt and then passes MarkDone itself as the completing callback.
+func (h *Invoicing) HandleSendThenValue(ctx context.Context, placed domain.OrderPlaced) error {
+	if err := h.receipts.Send(ctx, placed.OrderID); err != nil { // allowed: effects run before the completing transaction
+		return err
+	}
+	return h.tx.Within(ctx, outbox.MarkDone)
+}
+
 func (h *Invoicing) notify(ctx context.Context, orderID string) error {
 	return h.receipts.Send(ctx, orderID)
 }

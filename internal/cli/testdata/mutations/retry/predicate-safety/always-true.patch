@@ -1,0 +1,36 @@
+want: retry\.WithIf gets a predicate that is always true
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..27d7668 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/retry"
+ )
+ 
+ // CreateOrder is the command of Application.CreateOrder.
+@@ -17,12 +18,15 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+-		if err := a.repository.Save(ctx, order); err != nil {
+-			return err
+-		}
+-		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+-	})
++	events := order.Events.Drain()
++	err = retry.Do(ctx, func(ctx context.Context) error {
++		return a.transactor.Within(ctx, func(ctx context.Context) error {
++			if err := a.repository.Save(ctx, order); err != nil {
++				return err
++			}
++			return a.dispatcher.DispatchAll(ctx, events)
++		})
++	}, retry.WithIf(func(err error) bool { return err != nil }))
+ 	if err != nil {
+ 		return nil, err
+ 	}

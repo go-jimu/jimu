@@ -1,0 +1,39 @@
+want: table billing_currency declares -- Role: reference
+
+diff --git a/migrations/mysql/patches/0003_create_billing_currency.sql b/migrations/mysql/patches/0003_create_billing_currency.sql
+new file mode 100644
+index 0000000..3c5fd5c
+--- /dev/null
++++ b/migrations/mysql/patches/0003_create_billing_currency.sql
+@@ -0,0 +1,11 @@
++-- Intent: create the billing_currency table, which lists the currencies billings use.
++-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
++-- Reversal: DROP TABLE `billing_currency`;
++CREATE TABLE `billing_currency` (
++  `code` char(3) NOT NULL COMMENT 'ISO 4217 currency code',
++  `minor_units` tinyint unsigned NOT NULL COMMENT 'Digits after the decimal point',
++  PRIMARY KEY (`code`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Currencies of billings';
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..d211155 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -89,3 +89,15 @@ CREATE TABLE `billing` (
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+   COMMENT='Billing Aggregate persistence';
++
++-- Owner: billing
++-- Role: reference
++-- The currencies a Billing may be issued in.
++CREATE TABLE `billing_currency` (
++  `code` char(3) NOT NULL COMMENT 'ISO 4217 currency code',
++  `minor_units` tinyint unsigned NOT NULL COMMENT 'Digits after the decimal point',
++  PRIMARY KEY (`code`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Currencies of billings';

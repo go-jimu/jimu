@@ -1,0 +1,71 @@
+want: order/domain imports example\.com/acme/shop/internal/pkg/database\. Domain depends on a runtime implementation
+
+diff --git a/internal/business/order/domain/order.go b/internal/business/order/domain/order.go
+index 30fd5fd..506e5c0 100644
+--- a/internal/business/order/domain/order.go
++++ b/internal/business/order/domain/order.go
+@@ -10,6 +10,7 @@ import (
+ 	"strings"
+ 	"time"
+ 
++	"example.com/acme/shop/internal/pkg/database"
+ 	"github.com/go-jimu/components/event"
+ 	"github.com/go-playground/validator/v10"
+ 	"github.com/google/uuid"
+@@ -22,18 +23,20 @@ var validate = validator.New()
+ // exported for Infrastructure's conversion; other layers change it through
+ // its methods.
+ type Order struct {
+-	ID      string `validate:"required,uuid"`
+-	Name    string `validate:"required,max=64"`
+-	Version int
+-	Events  event.Collection
++	ID        string `validate:"required,uuid"`
++	Name      string `validate:"required,max=64"`
++	Version   int
++	CreatedAt database.Timestamp
++	Events    event.Collection
+ }
+ 
+ // NewOrder creates the Order Aggregate with a trimmed name and records OrderCreated, or returns ErrInvalidOrder.
+ func NewOrder(name string) (*Order, error) {
+ 	order := &Order{
+-		ID:     uuid.Must(uuid.NewV7()).String(),
+-		Name:   strings.TrimSpace(name),
+-		Events: event.NewCollection(),
++		ID:        uuid.Must(uuid.NewV7()).String(),
++		Name:      strings.TrimSpace(name),
++		CreatedAt: database.NewTimestamp(time.Now().UTC()),
++		Events:    event.NewCollection(),
+ 	}
+ 	if err := order.Validate(); err != nil {
+ 		return nil, err
+diff --git a/internal/business/order/infrastructure/convert.go b/internal/business/order/infrastructure/convert.go
+index cf1af5b..b9b8d9b 100644
+--- a/internal/business/order/infrastructure/convert.go
++++ b/internal/business/order/infrastructure/convert.go
+@@ -14,7 +14,7 @@ import (
+ var errCorruptOrder = errors.New("stored order is invalid")
+ 
+ func orderToDO(order *domain.Order) *orderDO {
+-	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
++	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version, CreatedAt: order.CreatedAt}
+ }
+ 
+ // orderFromDO restores the Order of a row, reporting an invalid row as errCorruptOrder rather than domain.ErrInvalidOrder.
+@@ -24,10 +24,11 @@ func orderFromDO(data *orderDO) (*domain.Order, error) {
+ 		return nil, errs.Wrap(errCorruptOrder)
+ 	}
+ 	order := &domain.Order{
+-		ID:      data.ID,
+-		Name:    data.Name,
+-		Version: data.Version,
+-		Events:  event.NewCollection(),
++		ID:        data.ID,
++		Name:      data.Name,
++		Version:   data.Version,
++		CreatedAt: data.CreatedAt,
++		Events:    event.NewCollection(),
+ 	}
+ 	if err := order.Validate(); err != nil {
+ 		return nil, errs.With("validation_error", err.Error()).Wrap(errCorruptOrder)

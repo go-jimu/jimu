@@ -1,0 +1,57 @@
+want: internal/business/billing/infrastructure calls xorm\.Session\.Sync
+
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index 8bb392f..694fa30 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -2,12 +2,15 @@
+ package billing
+ 
+ import (
++	"context"
++
+ 	"example.com/acme/shop/internal/business/billing/application"
+ 	"example.com/acme/shop/internal/business/billing/application/query"
+ 	"example.com/acme/shop/internal/business/billing/infrastructure"
+ 	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	"example.com/idl/gen/billing/v1/billingv1connect"
++	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -22,6 +25,11 @@ var Module = fx.Module(
+ 		query.NewBillings,
+ 		billingconnectrpc.NewHandler,
+ 	),
++	fx.Invoke(func(lifecycle fx.Lifecycle, db *jimuxorm.DB) {
++		lifecycle.Append(fx.StartHook(func(ctx context.Context) error {
++			return infrastructure.SyncSchema(ctx, db)
++		}))
++	}),
+ 	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+ 		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+ 	}),
+diff --git a/internal/business/billing/infrastructure/schema.go b/internal/business/billing/infrastructure/schema.go
+new file mode 100644
+index 0000000..ec5d38a
+--- /dev/null
++++ b/internal/business/billing/infrastructure/schema.go
+@@ -0,0 +1,17 @@
++package infrastructure
++
++import (
++	"context"
++
++	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
++	"github.com/samber/oops"
++)
++
++// SyncSchema creates the billing table, or adds the columns billingDO maps and it lacks.
++func SyncSchema(ctx context.Context, db *jimuxorm.DB) error {
++	session, err := db.Session(ctx)
++	if err != nil {
++		return oops.Wrap(err)
++	}
++	return oops.Wrap(session.Sync(new(billingDO)))
++}

@@ -1,0 +1,15 @@
+want: domain\.Repository\.Save inside a transaction callback gets context\.Background\(\) or TODO\(\)
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..6d09a41 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -18,7 +18,7 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		return nil, err
+ 	}
+ 	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+-		if err := a.repository.Save(ctx, order); err != nil {
++		if err := a.repository.Save(context.Background(), order); err != nil {
+ 			return err
+ 		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())

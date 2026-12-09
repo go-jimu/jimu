@@ -1,0 +1,41 @@
+want: the Port call domain\.Notifier\.NotifyCreated runs inside a transaction callback
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..db6cf98 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -18,6 +18,7 @@ type Application struct {
+ 	transactor transaction.Transactor
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
++	notifier   domain.Notifier
+ }
+ 
+ // NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..56119bc 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -21,6 +21,9 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		if err := a.repository.Save(ctx, order); err != nil {
+ 			return err
+ 		}
++		if err := a.notifier.NotifyCreated(ctx, order.ID); err != nil {
++			return err
++		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+ 	})
+ 	if err != nil {
+diff --git a/internal/business/order/domain/repository.go b/internal/business/order/domain/repository.go
+index 642e948..a42ab49 100644
+--- a/internal/business/order/domain/repository.go
++++ b/internal/business/order/domain/repository.go
+@@ -9,3 +9,8 @@ type Repository interface {
+ 	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+ 	Save(context.Context, *Order) error
+ }
++
++// Notifier is the Port to the notification service.
++type Notifier interface {
++	NotifyCreated(ctx context.Context, id string) error
++}

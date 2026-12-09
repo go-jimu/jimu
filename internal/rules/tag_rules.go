@@ -31,7 +31,10 @@ var eventJSONTags = Rule{
 	Analyzer: tagPolicy("outbox/event-json-tags", "Stored and published events keep a stable JSON shape.", []tagRow{
 		{
 			where: inDomain,
-			owner: func(pass *analysis.Pass, spec *ast.TypeSpec) bool { return eventPayloadRole(pass, spec) != "" },
+			owner: func(pass *analysis.Pass, spec *ast.TypeSpec) bool {
+				role := eventPayloadRole(pass, spec)
+				return role != "" && role != marshalledPayload
+			},
 			wholeType: func(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
 				role := eventPayloadRole(pass, spec)
 				var out []tagFinding
@@ -61,7 +64,7 @@ var eventJSONTags = Rule{
 var noInfraTagsInDomain = Rule{
 	ID:        "ddd/no-infra-tags-in-domain",
 	Kind:      KindDesign,
-	Checks:    "domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events and their payload types (as `outbox/event-json-tags` defines them)",
+	Checks:    "domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events and their payload types (as `outbox/event-json-tags` defines them), and the types such a walk reaches through a type with its own `MarshalJSON` or `MarshalText`, whose tags may shape what it writes",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
@@ -88,7 +91,9 @@ var noInfraTagsInDomain = Rule{
 	}),
 }
 
-// eventPayloadRole names spec "event" when it implements event.Event, "event payload" when an event's fields reach it within the package, and "" otherwise.
+const marshalledPayload = "marshalled event payload"
+
+// eventPayloadRole names spec "event" when it implements event.Event, "event payload" when an event's fields reach it within the package, "marshalled event payload" when they reach it only at or beyond a type with its own MarshalJSON or MarshalText, and "" otherwise.
 func eventPayloadRole(pass *analysis.Pass, spec *ast.TypeSpec) string {
 	obj, ok := pass.TypesInfo.Defs[spec.Name].(*types.TypeName)
 	if !ok {
@@ -114,38 +119,45 @@ func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
 		}
 	}
 	seen := map[string]bool{}
-	var reach func(types.Type)
-	reach = func(t types.Type) {
+	var reach func(t types.Type, marshalled bool)
+	reach = func(t types.Type, marshalled bool) {
 		switch u := types.Unalias(t).(type) {
 		case *types.Pointer:
-			reach(u.Elem())
+			reach(u.Elem(), marshalled)
 		case *types.Slice:
-			reach(u.Elem())
+			reach(u.Elem(), marshalled)
 		case *types.Array:
-			reach(u.Elem())
+			reach(u.Elem(), marshalled)
 		case *types.Map:
-			reach(u.Elem())
+			reach(u.Elem(), marshalled)
 		case *types.Struct:
 			for i := range u.NumFields() {
 				if f := u.Field(i); jsonEncodes(f, reflect.StructTag(u.Tag(i))) {
-					reach(f.Type())
+					reach(f.Type(), marshalled)
 				}
 			}
 		case *types.Named:
 			obj := u.Origin().Obj()
+			marshalled = marshalled || marshalsItself(u)
 			key := types.TypeString(u, nil)
-			if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg || marshalsItself(u) {
+			if marshalled {
+				key += " " + marshalledPayload
+			}
+			if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg {
 				return
 			}
 			seen[key] = true
-			if _, ok := u.Underlying().(*types.Struct); ok {
+			if _, ok := u.Underlying().(*types.Struct); ok && (!marshalled || out[obj] == "") {
 				out[obj] = "event payload"
+				if marshalled {
+					out[obj] = marshalledPayload
+				}
 			}
-			reach(u.Underlying())
+			reach(u.Underlying(), marshalled)
 		}
 	}
 	for _, tn := range events {
-		reach(tn.Type().Underlying())
+		reach(tn.Type().Underlying(), false)
 	}
 	return out
 }

@@ -1,0 +1,34 @@
+want: orderRow\.TableName in billing maps table order, whose -- Owner: is order
+
+diff --git a/internal/business/billing/infrastructure/do.go b/internal/business/billing/infrastructure/do.go
+index 4ab9516..2e3145b 100644
+--- a/internal/business/billing/infrastructure/do.go
++++ b/internal/business/billing/infrastructure/do.go
+@@ -13,3 +13,10 @@ type billingDO struct {
+ }
+ 
+ func (billingDO) TableName() string { return "billing" }
++
++// orderRow is the part of an `order` row billing reads.
++type orderRow struct {
++	ID string `xorm:"'id' pk"`
++}
++
++func (orderRow) TableName() string { return "order" }
+diff --git a/internal/business/billing/infrastructure/query_repository.go b/internal/business/billing/infrastructure/query_repository.go
+index 7f5971e..04b89a7 100644
+--- a/internal/business/billing/infrastructure/query_repository.go
++++ b/internal/business/billing/infrastructure/query_repository.go
+@@ -35,5 +35,12 @@ func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Bill
+ 	if !found {
+ 		return query.Billing{}, errs.Wrap(domain.ErrBillingNotFound)
+ 	}
++	billed, err := session.Exist(&orderRow{ID: id})
++	if err != nil {
++		return query.Billing{}, errs.Wrap(err)
++	}
++	if !billed {
++		return query.Billing{}, errs.Wrap(domain.ErrBillingNotFound)
++	}
+ 	return billingReadModelFromDO(data), nil
+ }

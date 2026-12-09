@@ -1,0 +1,15 @@
+want: the root package of context billing declares no fx\.Module named business\.billing
+
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index 8bb392f..c766cc4 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -14,7 +14,7 @@ import (
+ // Module provides the billing context and binds its handler to the
+ // ConnectRPC server.
+ var Module = fx.Module(
+-	"business.billing",
++	"billing",
+ 	fx.Provide(
+ 		infrastructure.NewBillingRepository,
+ 		infrastructure.NewBillingQueryRepository,

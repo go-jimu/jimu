@@ -1,0 +1,17 @@
+want: gen/order/private/v1/order_api_ext\.go has no generated-code header
+
+diff --git a/gen/order/private/v1/order_api_ext.go b/gen/order/private/v1/order_api_ext.go
+new file mode 100644
+index 0000000..f624d18
+--- /dev/null
++++ b/gen/order/private/v1/order_api_ext.go
+@@ -0,0 +1,9 @@
++package orderv1
++
++// DisplayName returns the order's name, or its ID when the name is empty.
++func (x *Order) DisplayName() string {
++	if x.GetName() != "" {
++		return x.GetName()
++	}
++	return x.GetId()
++}

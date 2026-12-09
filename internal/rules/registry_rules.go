@@ -192,7 +192,7 @@ func periodicFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFindin
 
 var (
 	taskScheduleOpts = knownName("task.WithProcessAt", "task.WithDeadline")
-	taskNew          = knownName("task.New")
+	taskNew          = knownName("task.New", "task.NewJSON", "task.NewProto", "task.NewEncoded", "task.SchemaRegistry.New", "task.SchemaRegistry.NewJSON", "task.SchemaRegistry.NewProto")
 	taskWithID       = knownName("task.WithID")
 )
 

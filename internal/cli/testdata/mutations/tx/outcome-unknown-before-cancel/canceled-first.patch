@@ -1,0 +1,23 @@
+want: mapError matches context\.Canceled before transaction\.ErrOutcomeUnknown
+
+diff --git a/internal/business/order/transport/connectrpc/error.go b/internal/business/order/transport/connectrpc/error.go
+index 4b71675..9bf3d22 100644
+--- a/internal/business/order/transport/connectrpc/error.go
++++ b/internal/business/order/transport/connectrpc/error.go
+@@ -12,12 +12,12 @@ import (
+ // mapError translates an Application error into a Connect error that sends only messages the client can act on, matching an unknown commit outcome before a context end, since a canceled commit may have committed.
+ func mapError(err error) error {
+ 	switch {
+-	case errors.Is(err, transaction.ErrOutcomeUnknown):
+-		return connect.NewError(connect.CodeUnknown, "outcome unknown; check before retrying").WithCause(err)
+-	case errors.Is(err, transaction.ErrConflict):
+-		return connect.NewError(connect.CodeAborted, "transaction conflict; retry").WithCause(err)
+ 	case errors.Is(err, context.Canceled):
+ 		return connect.NewError(connect.CodeCanceled, "request canceled").WithCause(err)
++	case errors.Is(err, transaction.ErrConflict):
++		return connect.NewError(connect.CodeAborted, "transaction conflict; retry").WithCause(err)
++	case errors.Is(err, transaction.ErrOutcomeUnknown):
++		return connect.NewError(connect.CodeUnknown, "outcome unknown; check before retrying").WithCause(err)
+ 	case errors.Is(err, context.DeadlineExceeded):
+ 		return connect.NewError(connect.CodeDeadlineExceeded, "request deadline exceeded").WithCause(err)
+ 	case errors.Is(err, domain.ErrOrderNotFound):

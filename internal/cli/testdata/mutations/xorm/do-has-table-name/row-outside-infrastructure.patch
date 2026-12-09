@@ -1,0 +1,43 @@
+want: xorm Get takes query\.Billing, a table row declared outside infrastructure
+
+diff --git a/internal/business/billing/infrastructure/convert.go b/internal/business/billing/infrastructure/convert.go
+index 973cdd5..0baa2fd 100644
+--- a/internal/business/billing/infrastructure/convert.go
++++ b/internal/business/billing/infrastructure/convert.go
+@@ -3,7 +3,6 @@ package infrastructure
+ import (
+ 	"errors"
+ 
+-	"example.com/acme/shop/internal/business/billing/application/query"
+ 	"example.com/acme/shop/internal/business/billing/domain"
+ 	"github.com/go-jimu/components/event"
+ 	"github.com/samber/oops"
+@@ -34,7 +33,3 @@ func billingFromDO(data *billingDO) (*domain.Billing, error) {
+ 	}
+ 	return billing, nil
+ }
+-
+-func billingReadModelFromDO(data *billingDO) query.Billing {
+-	return query.Billing{ID: data.ID, Name: data.Name}
+-}
+diff --git a/internal/business/billing/infrastructure/query_repository.go b/internal/business/billing/infrastructure/query_repository.go
+index 7f5971e..27c5686 100644
+--- a/internal/business/billing/infrastructure/query_repository.go
++++ b/internal/business/billing/infrastructure/query_repository.go
+@@ -27,13 +27,13 @@ func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Bill
+ 	if err != nil {
+ 		return query.Billing{}, errs.Wrap(err)
+ 	}
+-	data := new(billingDO)
+-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
++	var billing query.Billing
++	found, err := session.Table("billing").Cols("id", "name").ID(id).Get(&billing)
+ 	if err != nil {
+ 		return query.Billing{}, errs.Wrap(err)
+ 	}
+ 	if !found {
+ 		return query.Billing{}, errs.Wrap(domain.ErrBillingNotFound)
+ 	}
+-	return billingReadModelFromDO(data), nil
++	return billing, nil
+ }

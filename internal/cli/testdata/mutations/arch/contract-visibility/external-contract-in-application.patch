@@ -1,0 +1,16 @@
+want: billing/application \(proto\.go\) imports example\.com/idl/gen/billing/v1, contract billing\.v1\. Application speaks an external contract
+
+diff --git a/internal/business/billing/application/proto.go b/internal/business/billing/application/proto.go
+new file mode 100644
+index 0000000..945ad70
+--- /dev/null
++++ b/internal/business/billing/application/proto.go
+@@ -0,0 +1,8 @@
++package application
++
++import billingv1 "example.com/idl/gen/billing/v1"
++
++// Invoice returns the result as the InvoiceService contract carries it.
++func (b *Billing) Invoice() *billingv1.Invoice {
++	return &billingv1.Invoice{Id: b.ID}
++}

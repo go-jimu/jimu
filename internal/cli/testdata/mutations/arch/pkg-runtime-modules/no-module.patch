@@ -1,0 +1,17 @@
+want: internal/pkg/clock exports no Module\. The package sits in the shared runtime without a module
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..6168a36
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,9 @@
++// Package clock tells the time in UTC, so every context stamps times alike.
++package clock
++
++import "time"
++
++// Now returns the current time in UTC.
++func Now() time.Time {
++	return time.Now().UTC()
++}

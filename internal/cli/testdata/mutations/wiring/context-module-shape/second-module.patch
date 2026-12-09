@@ -1,0 +1,43 @@
+want: the root package of context billing declares a second fx\.Module named business\.billing
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..9d04c58 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -57,6 +57,7 @@ func application(option Option) fx.Option {
+ 		task.Module,
+ 		order.Module,
+ 		billing.Module,
++		billing.Transport,
+ 		pkg.Lifecycle,
+ 		fx.StartTimeout(15*time.Second),
+ 		fx.StopTimeout(30*time.Second),
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index 8bb392f..4330770 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -11,8 +11,7 @@ import (
+ 	"go.uber.org/fx"
+ )
+ 
+-// Module provides the billing context and binds its handler to the
+-// ConnectRPC server.
++// Module provides the billing context's use cases and their repositories.
+ var Module = fx.Module(
+ 	"business.billing",
+ 	fx.Provide(
+@@ -20,8 +19,13 @@ var Module = fx.Module(
+ 		infrastructure.NewBillingQueryRepository,
+ 		application.NewApplication,
+ 		query.NewBillings,
+-		billingconnectrpc.NewHandler,
+ 	),
++)
++
++// Transport provides the billing handler and binds it to the ConnectRPC server.
++var Transport = fx.Module(
++	"business.billing",
++	fx.Provide(billingconnectrpc.NewHandler),
+ 	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+ 		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+ 	}),

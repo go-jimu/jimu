@@ -1,0 +1,22 @@
+want: patch statements start before an Intent header in migrations/mysql/patches/0003_add_billing_note\.sql
+
+diff --git a/migrations/mysql/patches/0003_add_billing_note.sql b/migrations/mysql/patches/0003_add_billing_note.sql
+new file mode 100644
+index 0000000..6be4fa8
+--- /dev/null
++++ b/migrations/mysql/patches/0003_add_billing_note.sql
+@@ -0,0 +1,2 @@
++-- Add a free-text note to billings.
++ALTER TABLE `billing` ADD COLUMN `note` varchar(255) NOT NULL DEFAULT '' COMMENT 'Free-text note on the billing' AFTER `name`;
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..f106847 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -81,6 +81,7 @@ CREATE TABLE `order` (
+ CREATE TABLE `billing` (
+   `id` varchar(36) NOT NULL COMMENT 'Billing UUIDv7; sorts in creation order',
+   `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'Billing name',
++  `note` varchar(255) NOT NULL DEFAULT '' COMMENT 'Free-text note on the billing',
+   `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+   `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+   `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',

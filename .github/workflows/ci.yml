@@ -64,7 +64,8 @@ jobs:
           version: v2.15.0
   # Generates services with jimu new (none and every capability), adds
   # contexts with jimu add, and builds, vets and lints them with jimu lint,
-  # within a minute; the template's CI runs the full service gates.
+  # within a minute; the template's CI runs the full service gates. Then
+  # applies every rule mutation to the service with both contexts.
   e2e:
     runs-on: ubuntu-latest
     steps:

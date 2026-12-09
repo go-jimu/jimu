@@ -1,0 +1,12 @@
+want: table row infrastructure\.billingDO lacks a TableName method
+
+diff --git a/internal/business/billing/infrastructure/do.go b/internal/business/billing/infrastructure/do.go
+index 4ab9516..b96dd31 100644
+--- a/internal/business/billing/infrastructure/do.go
++++ b/internal/business/billing/infrastructure/do.go
+@@ -11,5 +11,3 @@ type billingDO struct {
+ 	CreatedAt database.Timestamp `xorm:"'created_at'"`
+ 	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+ }
+-
+-func (billingDO) TableName() string { return "billing" }

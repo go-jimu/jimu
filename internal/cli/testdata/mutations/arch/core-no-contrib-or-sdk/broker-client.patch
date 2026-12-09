@@ -1,0 +1,40 @@
+want: order/application imports github\.com/twmb/franz-go/pkg/kgo\. .*message\.Publisher and message\.Bind for Kafka, task\.Enqueuer and task\.Bind for the task queue
+
+diff --git a/internal/business/order/application/announce.go b/internal/business/order/application/announce.go
+new file mode 100644
+index 0000000..c0bdc1a
+--- /dev/null
++++ b/internal/business/order/application/announce.go
+@@ -0,0 +1,32 @@
++package application
++
++import (
++	"context"
++
++	"github.com/samber/oops"
++	"github.com/twmb/franz-go/pkg/kgo"
++)
++
++// AnnounceOrder is the command of Announcer.AnnounceOrder.
++type AnnounceOrder struct {
++	OrderID string
++}
++
++// Announcer tells other services about an Order.
++type Announcer struct {
++	client *kgo.Client
++}
++
++// NewAnnouncer creates the Announcer on a Kafka client.
++func NewAnnouncer(client *kgo.Client) *Announcer {
++	return &Announcer{client: client}
++}
++
++// AnnounceOrder publishes the Order's ID to the order.announced topic.
++func (a *Announcer) AnnounceOrder(ctx context.Context, cmd AnnounceOrder) error {
++	record := &kgo.Record{Topic: "order.announced", Key: []byte(cmd.OrderID), Value: []byte(cmd.OrderID)}
++	if err := a.client.ProduceSync(ctx, record).FirstErr(); err != nil {
++		return oops.With("order_id", cmd.OrderID).Wrap(err)
++	}
++	return nil
++}

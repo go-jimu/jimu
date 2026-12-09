@@ -1,0 +1,25 @@
+want: cmd/server imports github\.com/go-sql-driver/mysql\. A storage client is used outside the repositories and runtime modules that adapt it
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..9053dbf 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -21,6 +21,7 @@ import (
+ 	"github.com/go-jimu/components/config/loader"
+ 	"github.com/go-jimu/components/logging"
+ 	otelobs "github.com/go-jimu/contrib/observe/otel"
++	"github.com/go-sql-driver/mysql"
+ 	"github.com/samber/oops"
+ 	"go.uber.org/fx"
+ 	"go.uber.org/fx/fxevent"
+@@ -72,6 +73,10 @@ func fxLogger(logger *slog.Logger) fxevent.Logger {
+ 
+ func main() {
+ 	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
++	if err := mysql.SetLogger(slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)); err != nil {
++		slog.Error("failed to route MySQL driver logs", logging.Error(oops.Wrap(err)))
++		os.Exit(1)
++	}
+ 	var option Option
+ 	if err := loader.Load(
+ 		&option,

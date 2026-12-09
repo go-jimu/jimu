@@ -1,0 +1,37 @@
+want: order/domain imports net/http \(net/http\)\. The domain model describes how a capability is reached instead of what the business needs, so a port is missing
+
+diff --git a/internal/business/order/domain/stock.go b/internal/business/order/domain/stock.go
+new file mode 100644
+index 0000000..1fcdd42
+--- /dev/null
++++ b/internal/business/order/domain/stock.go
+@@ -0,0 +1,29 @@
++package domain
++
++import (
++	"context"
++	"errors"
++	"net/http"
++
++	"github.com/samber/oops"
++)
++
++// ErrOutOfStock means the inventory service holds no stock for the Order.
++var ErrOutOfStock = errors.New("out of stock")
++
++// CheckStock asks the inventory service at url whether the Order can be filled, or returns ErrOutOfStock.
++func (o *Order) CheckStock(ctx context.Context, client *http.Client, url string) error {
++	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/stock/"+o.ID, nil)
++	if err != nil {
++		return oops.Wrap(err)
++	}
++	response, err := client.Do(request)
++	if err != nil {
++		return oops.Wrap(err)
++	}
++	defer func() { _ = response.Body.Close() }()
++	if response.StatusCode == http.StatusNotFound {
++		return ErrOutOfStock
++	}
++	return nil
++}

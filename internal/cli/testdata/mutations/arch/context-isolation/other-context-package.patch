@@ -1,0 +1,19 @@
+want: billing/domain imports example\.com/acme/shop/internal/business/order/domain\. This context borrows the other context's model
+
+diff --git a/internal/business/billing/domain/source.go b/internal/business/billing/domain/source.go
+new file mode 100644
+index 0000000..1856e03
+--- /dev/null
++++ b/internal/business/billing/domain/source.go
+@@ -0,0 +1,11 @@
++package domain
++
++import (
++	orderdomain "example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event"
++)
++
++// OpensBilling reports whether an event of kind opens a Billing: the order context's OrderCreated does.
++func OpensBilling(kind event.Kind) bool {
++	return kind == orderdomain.EventKindOrderCreated
++}

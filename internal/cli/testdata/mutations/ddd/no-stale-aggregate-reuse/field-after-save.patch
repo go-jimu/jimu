@@ -1,0 +1,42 @@
+want: domain\.Order changes a field after Save
+
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..53b6191 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -23,7 +23,7 @@ var _ domain.Repository = (*orderRepository)(nil)
+ 
+ // NewOrderRepository creates the MySQL domain.Repository.
+ func NewOrderRepository(db *jimuxorm.DB) domain.Repository {
+-	return &orderRepository{db: db}
++	return versionedRepository{Repository: &orderRepository{db: db}}
+ }
+ 
+ // Get loads one Order Aggregate.
+diff --git a/internal/business/order/infrastructure/versioned.go b/internal/business/order/infrastructure/versioned.go
+new file mode 100644
+index 0000000..f3c6a89
+--- /dev/null
++++ b/internal/business/order/infrastructure/versioned.go
+@@ -0,0 +1,21 @@
++package infrastructure
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// versionedRepository advances a saved Order's Version to the stored one, so the caller can change and save the same instance again.
++type versionedRepository struct {
++	domain.Repository
++}
++
++// Save saves the Order and advances its Version.
++func (r versionedRepository) Save(ctx context.Context, order *domain.Order) error {
++	if err := r.Repository.Save(ctx, order); err != nil {
++		return err
++	}
++	order.Version++
++	return nil
++}

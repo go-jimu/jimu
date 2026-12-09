@@ -1,0 +1,74 @@
+want: Port application\.Invoices shares contract billing\.v1 with application\.Refunds.*one Application Port
+
+diff --git a/internal/business/order/application/billing.go b/internal/business/order/application/billing.go
+new file mode 100644
+index 0000000..eb02a9a
+--- /dev/null
++++ b/internal/business/order/application/billing.go
+@@ -0,0 +1,15 @@
++package application
++
++import "context"
++
++// Invoices reads the invoices billing keeps for Orders.
++type Invoices interface {
++	// Total returns the invoice's total in the smallest currency unit.
++	Total(ctx context.Context, invoiceID string) (int64, error)
++}
++
++// Refunds asks billing to refund invoices.
++type Refunds interface {
++	// Refund refunds the invoice.
++	Refund(ctx context.Context, invoiceID string) error
++}
+diff --git a/internal/business/order/infrastructure/billing.go b/internal/business/order/infrastructure/billing.go
+new file mode 100644
+index 0000000..87c65bc
+--- /dev/null
++++ b/internal/business/order/infrastructure/billing.go
+@@ -0,0 +1,45 @@
++package infrastructure
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/application"
++	"example.com/idl/gen/billing/v1/billingv1connect"
++	commonv1 "example.com/idl/gen/common/v1"
++	"github.com/samber/oops"
++)
++
++type invoices struct {
++	client billingv1connect.InvoiceServiceClient
++}
++
++// NewInvoices creates the application.Invoices of the billing InvoiceService.
++func NewInvoices(client billingv1connect.InvoiceServiceClient) application.Invoices {
++	return invoices{client: client}
++}
++
++// Total returns the invoice's total units.
++func (i invoices) Total(ctx context.Context, invoiceID string) (int64, error) {
++	invoice, err := i.client.Get(ctx, &commonv1.Ref{Id: invoiceID})
++	if err != nil {
++		return 0, oops.With("invoice_id", invoiceID).Wrap(err)
++	}
++	return invoice.GetTotal().GetUnits(), nil
++}
++
++type refunds struct {
++	client billingv1connect.RefundServiceClient
++}
++
++// NewRefunds creates the application.Refunds of the billing RefundService.
++func NewRefunds(client billingv1connect.RefundServiceClient) application.Refunds {
++	return refunds{client: client}
++}
++
++// Refund refunds the invoice.
++func (r refunds) Refund(ctx context.Context, invoiceID string) error {
++	if _, err := r.client.Refund(ctx, &commonv1.Ref{Id: invoiceID}); err != nil {
++		return oops.With("invoice_id", invoiceID).Wrap(err)
++	}
++	return nil
++}

@@ -1,0 +1,12 @@
+want: billingDO maps table billings, which no schema\.sql creates
+
+diff --git a/internal/business/billing/infrastructure/do.go b/internal/business/billing/infrastructure/do.go
+index 4ab9516..e460288 100644
+--- a/internal/business/billing/infrastructure/do.go
++++ b/internal/business/billing/infrastructure/do.go
+@@ -12,4 +12,4 @@ type billingDO struct {
+ 	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+ }
+ 
+-func (billingDO) TableName() string { return "billing" }
++func (billingDO) TableName() string { return "billings" }

@@ -27,3 +27,21 @@ func Machine() fsm.RuntimeStateMachine {
 func RefundMachine() fsm.RuntimeStateMachine {
 	return fsm.MustFreeze(newOrderMachine()) // want `fsm.MustFreeze runs inside a function`
 }
+
+var lazyMachine = func() fsm.RuntimeStateMachine {
+	return fsm.MustFreeze(newOrderMachine()) // want `fsm.MustFreeze runs inside a function`
+}
+
+var onceMachine = func() fsm.RuntimeStateMachine {
+	return fsm.MustFreeze(newOrderMachine()) // allowed: the literal runs once, at package initialisation
+}()
+
+// LazyMachine returns a machine frozen on each call.
+func LazyMachine() fsm.RuntimeStateMachine {
+	return lazyMachine()
+}
+
+// OnceMachine returns the machine frozen at package initialisation.
+func OnceMachine() fsm.RuntimeStateMachine {
+	return onceMachine
+}

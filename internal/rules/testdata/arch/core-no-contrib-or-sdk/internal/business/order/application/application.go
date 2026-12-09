@@ -9,6 +9,7 @@ import (
 	_ "github.com/go-jimu/components/task"                 // allowed
 	_ "github.com/go-jimu/components/transaction"          // allowed
 	_ "github.com/go-jimu/contrib/transaction/xorm"        // want "the contract between them is missing"
+	_ "github.com/go-sql-driver/mysql"                     // allowed: arch/provider-placement reports a blank driver import
 	_ "github.com/hibiken/asynq"                           // want "let a runtime module in internal/pkg supply the adapter"
 	_ "net/http"                                           // want "Port adapter in infrastructure that makes the HTTP call"
 )

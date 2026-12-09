@@ -1,0 +1,35 @@
+want: task\.Module runs in cmd/server and Option has no field of a type from example\.com/acme/shop/internal/pkg/task
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..05addd2 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -36,7 +36,6 @@ type Option struct {
+ 	Idempotency idempotency.Config     `json:"idempotency" toml:"idempotency" yaml:"idempotency"`
+ 	Kafka       messagebus.Option      `json:"kafka" toml:"kafka" yaml:"kafka"`
+ 	Inbox       messagebus.InboxConfig `json:"inbox" toml:"inbox" yaml:"inbox"`
+-	Task        task.Config            `json:"task" toml:"task" yaml:"task"`
+ 	Connect     connectrpc.Option      `json:"connect" toml:"connect" yaml:"connect"`
+ }
+ 
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..81c6e21 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -57,16 +57,6 @@ inbox:
+   # applied again, so it exceeds the topics' retention.
+   retention: 168h
+   purge-interval: 1h
+-task:
+-  redis:
+-    addr: ${REDIS_ADDR:localhost:6379}
+-    password: ${REDIS_PASSWORD:}
+-    db: ${REDIS_DB:0}
+-  # How many tasks the worker runs at once.
+-  concurrency: 4
+-  # How long shutdown waits for running tasks; one still running returns to
+-  # its queue and runs again.
+-  shutdown-timeout: 8s
+ mysql:
+   host: ${MYSQL_HOST:localhost}
+   port: ${MYSQL_PORT:3306}

@@ -1,0 +1,19 @@
+want: package internal/business/order/pricing sits outside the context's layer packages
+
+diff --git a/internal/business/order/pricing/pricing.go b/internal/business/order/pricing/pricing.go
+new file mode 100644
+index 0000000..a0f12b1
+--- /dev/null
++++ b/internal/business/order/pricing/pricing.go
+@@ -0,0 +1,11 @@
++// Package pricing computes what an Order costs.
++package pricing
++
++// Total returns the total of unit prices in minor units, each times its quantity.
++func Total(unitPrices, quantities []int64) int64 {
++	var total int64
++	for i, price := range unitPrices {
++		total += price * quantities[i]
++	}
++	return total
++}

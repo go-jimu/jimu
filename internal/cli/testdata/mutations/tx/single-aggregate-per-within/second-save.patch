@@ -1,0 +1,46 @@
+want: a second Repository Save runs on the same path of the transaction
+
+diff --git a/internal/business/order/application/create_pair.go b/internal/business/order/application/create_pair.go
+new file mode 100644
+index 0000000..b85ed98
+--- /dev/null
++++ b/internal/business/order/application/create_pair.go
+@@ -0,0 +1,38 @@
++package application
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// CreateOrderPair is the command of Application.CreateOrderPair.
++type CreateOrderPair struct {
++	First  string
++	Second string
++}
++
++// CreateOrderPair creates two Order Aggregates that exist together or not at all, saving both and dispatching their OrderCreated in one transaction.
++func (a *Application) CreateOrderPair(ctx context.Context, cmd CreateOrderPair) ([]*Order, error) {
++	first, err := domain.NewOrder(cmd.First)
++	if err != nil {
++		return nil, err
++	}
++	second, err := domain.NewOrder(cmd.Second)
++	if err != nil {
++		return nil, err
++	}
++	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++		if err := a.repository.Save(ctx, first); err != nil {
++			return err
++		}
++		if err := a.repository.Save(ctx, second); err != nil {
++			return err
++		}
++		return a.dispatcher.DispatchAll(ctx, append(first.Events.Drain(), second.Events.Drain()...))
++	})
++	if err != nil {
++		return nil, err
++	}
++	return []*Order{AssembleOrder(first), AssembleOrder(second)}, nil
++}

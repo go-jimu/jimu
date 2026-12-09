@@ -1,0 +1,25 @@
+want: schema\.sql has CREATE VIEW
+
+diff --git a/migrations/mysql/patches/0003_create_billing_named.sql b/migrations/mysql/patches/0003_create_billing_named.sql
+new file mode 100644
+index 0000000..929ddb1
+--- /dev/null
++++ b/migrations/mysql/patches/0003_create_billing_named.sql
+@@ -0,0 +1,5 @@
++-- Intent: add the billing_named view for reports.
++-- Compatibility: a new view that running versions never read.
++-- Reversal: DROP VIEW `billing_named`;
++CREATE VIEW `billing_named` AS
++  SELECT `id`, `name`, `created_at` FROM `billing` WHERE `name` <> '';
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..ab76f5d 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -89,3 +89,7 @@ CREATE TABLE `billing` (
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+   COMMENT='Billing Aggregate persistence';
++
++-- The billings that carry a name, for reports.
++CREATE VIEW `billing_named` AS
++  SELECT `id`, `name`, `created_at` FROM `billing` WHERE `name` <> '';

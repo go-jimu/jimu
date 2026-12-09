@@ -1,0 +1,28 @@
+want: calls slog\.Logger\.Info with ctx in scope
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..0474bf9 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -6,11 +6,13 @@ package connectrpc
+ 
+ import (
+ 	"context"
++	"log/slog"
+ 
+ 	orderv1 "example.com/acme/shop/gen/order/private/v1"
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"github.com/go-jimu/components/logging"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -33,6 +35,7 @@ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
++	logging.FromContext(ctx).Info("order created", slog.String("order_id", result.ID))
+ 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
+ }
+ 

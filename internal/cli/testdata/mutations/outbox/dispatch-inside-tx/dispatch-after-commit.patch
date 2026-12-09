@@ -1,0 +1,24 @@
+want: DispatchAll runs outside the transaction that saves the aggregate
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..fa52404 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -18,13 +18,13 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		return nil, err
+ 	}
+ 	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+-		if err := a.repository.Save(ctx, order); err != nil {
+-			return err
+-		}
+-		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
++		return a.repository.Save(ctx, order)
+ 	})
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if err := a.dispatcher.DispatchAll(ctx, order.Events.Drain()); err != nil {
++		return nil, err
++	}
+ 	return AssembleOrder(order), nil
+ }

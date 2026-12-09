@@ -1,0 +1,20 @@
+want: uses xorm\.Engine
+
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..c063288 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -13,10 +13,12 @@ import (
+ 	"example.com/acme/shop/internal/pkg/database"
+ 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"github.com/samber/oops"
++	"xorm.io/xorm"
+ )
+ 
+ type orderRepository struct {
+-	db *jimuxorm.DB
++	db     *jimuxorm.DB
++	engine *xorm.Engine
+ }
+ 
+ var _ domain.Repository = (*orderRepository)(nil)

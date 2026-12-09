@@ -1,0 +1,55 @@
+want: internal/business/order/application uses transaction\.Manager
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..0180f18 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -15,14 +15,14 @@ import (
+ 
+ // Application is the order context's write side, called by Transport adapters.
+ type Application struct {
+-	transactor transaction.Transactor
++	transactor *transaction.Manager
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
+ }
+ 
+ // NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+ func NewApplication(
+-	transactor transaction.Transactor,
++	transactor *transaction.Manager,
+ 	repository domain.Repository,
+ 	dispatcher event.Dispatcher,
+ ) *Application {
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..466a571 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -194,3 +194,9 @@ func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
+ func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
+ 	return db.Manager()
+ }
++
++// NewManager returns db's transaction Manager itself, for code that needs
++// more than Within.
++func NewManager(db *jimuxorm.DB) *transaction.Manager {
++	return db.Manager()
++}
+diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+index 2cc3967..7fb8739 100644
+--- a/internal/pkg/database/module.go
++++ b/internal/pkg/database/module.go
+@@ -2,10 +2,12 @@ package database
+ 
+ import "go.uber.org/fx"
+ 
+-// Module provides the MySQL driver, the database handle and its Transactor.
++// Module provides the MySQL driver, the database handle, its Transactor and
++// its Manager.
+ var Module = fx.Module(
+ 	"internal.database",
+ 	fx.Provide(NewMySQLDriver),
+ 	fx.Provide(NewDB),
+ 	fx.Provide(NewTransactor),
++	fx.Provide(NewManager),
+ )

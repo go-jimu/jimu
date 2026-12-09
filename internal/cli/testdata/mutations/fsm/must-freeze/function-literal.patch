@@ -1,0 +1,40 @@
+want: fsm\.MustFreeze runs inside a function
+
+diff --git a/internal/business/order/domain/status.go b/internal/business/order/domain/status.go
+new file mode 100644
+index 0000000..6ce8858
+--- /dev/null
++++ b/internal/business/order/domain/status.go
+@@ -0,0 +1,32 @@
++package domain
++
++import (
++	"errors"
++
++	"github.com/go-jimu/components/fsm"
++)
++
++const (
++	// StatusPending is the state of an Order that is placed and not yet cancelled.
++	StatusPending fsm.StateLabel = "order.pending"
++	// StatusCancelled is the state of a cancelled Order.
++	StatusCancelled fsm.StateLabel = "order.cancelled"
++
++	actionCancel fsm.Action = "cancel"
++)
++
++var orderMachine = func() fsm.RuntimeStateMachine {
++	return fsm.MustFreeze(newOrderMachine())
++}
++
++func newOrderMachine() fsm.StateMachine {
++	sm := fsm.NewStateMachine("order")
++	if err := errors.Join(
++		sm.RegisterStateBuilder(StatusPending, func() fsm.State { return fsm.NewSimpleState(StatusPending) }),
++		sm.RegisterStateBuilder(StatusCancelled, func() fsm.State { return fsm.NewSimpleState(StatusCancelled) }),
++		sm.AddTransition(StatusPending, StatusCancelled, actionCancel, nil),
++	); err != nil {
++		panic(err)
++	}
++	return sm
++}

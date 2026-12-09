@@ -1,0 +1,16 @@
+want: cmd/server declares func init
+
+diff --git a/cmd/server/timezone.go b/cmd/server/timezone.go
+new file mode 100644
+index 0000000..0977b94
+--- /dev/null
++++ b/cmd/server/timezone.go
+@@ -0,0 +1,8 @@
++package main
++
++import "time"
++
++// init runs the process in UTC, so timestamps read the same on every host.
++func init() {
++	time.Local = time.UTC
++}

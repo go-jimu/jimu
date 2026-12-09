@@ -1,0 +1,29 @@
+want: connectrpc\.NewHandler is provided, and no fx\.Invoke passes its handler
+
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index 8bb392f..74fe7d8 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -6,13 +6,10 @@ import (
+ 	"example.com/acme/shop/internal/business/billing/application/query"
+ 	"example.com/acme/shop/internal/business/billing/infrastructure"
+ 	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
+-	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+-	"example.com/idl/gen/billing/v1/billingv1connect"
+ 	"go.uber.org/fx"
+ )
+ 
+-// Module provides the billing context and binds its handler to the
+-// ConnectRPC server.
++// Module provides the billing context.
+ var Module = fx.Module(
+ 	"business.billing",
+ 	fx.Provide(
+@@ -22,7 +19,4 @@ var Module = fx.Module(
+ 		query.NewBillings,
+ 		billingconnectrpc.NewHandler,
+ 	),
+-	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+-		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+-	}),
+ )

@@ -1,0 +1,16 @@
+want: order/domain imports example\.com/acme/shop/internal/business/order/application/query\. Domain depends on how it is used or stored
+
+diff --git a/internal/business/order/domain/view.go b/internal/business/order/domain/view.go
+new file mode 100644
+index 0000000..8b6db79
+--- /dev/null
++++ b/internal/business/order/domain/view.go
+@@ -0,0 +1,8 @@
++package domain
++
++import "example.com/acme/shop/internal/business/order/application/query"
++
++// View returns the read model of the Order, as the read side serves it.
++func (o *Order) View() query.Order {
++	return query.Order{ID: o.ID, Name: o.Name}
++}

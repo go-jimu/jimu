@@ -3,6 +3,7 @@ package rules
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
@@ -13,7 +14,7 @@ import (
 var noStaleAggregateReuse = Rule{
 	ID:        "ddd/no-stale-aggregate-reuse",
 	Kind:      KindDesign,
-	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, `agg` is only read, assembled or drained",
+	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, or the call that runs a callback saving it such as `transactor.Within`, `agg` is only read, assembled or drained; a change is a field assignment or a call of a pointer-receiver method returning nothing or only an `error`, the invariant check `Validate()` excepted",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -32,34 +33,91 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 		Principle: "a use case runs one command on one aggregate and saves it as its last step",
 		Change:    "Make every change before Save, or give the later change its own use case that loads the aggregate again",
 	}
-	for _, fn := range s.SrcFuncs {
+	sites := saveSites(m, s.SrcFuncs)
+	runs := map[ssa.Instruction][]saveSite{}
+	for _, st := range sites {
+		if st.at != st.save {
+			runs[st.at] = append(runs[st.at], st)
+		}
+	}
+	for _, st := range sites {
+		name := typeName(st.save.Common().Args[st.arg].Type())
+		eachAfter(st.at, func(instr ssa.Instruction) {
+			switch instr := instr.(type) {
+			case ssa.CallInstruction:
+				callee := calleeFunc(instr.Common())
+				switch {
+				case isRepositorySave(instr.Common()) && aggregateArg(m, instr.Common()) == st.agg:
+					rep.report(instr.Pos(), name+" is saved a second time after Save", g)
+				case mutatesReceiver(m, callee) && receiverOf(instr.Common()) == st.agg:
+					rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate after Save", g)
+				}
+				for _, later := range runs[instr] {
+					if later.agg == st.agg {
+						rep.report(later.save.Pos(), name+" is saved a second time after Save", g)
+					}
+				}
+			case *ssa.Store:
+				if fa, ok := instr.Addr.(*ssa.FieldAddr); ok && canonical(fa.X) == st.agg {
+					rep.report(storePos(instr, fa), name+" changes a field after Save", g)
+				}
+			}
+		})
+	}
+}
+
+// saveSite is a point after which an aggregate counts as saved: the Save call itself, or a call in an enclosing function that runs the closure making that Save.
+type saveSite struct {
+	save ssa.CallInstruction
+	arg  int
+	at   ssa.Instruction
+	agg  ssa.Value
+}
+
+func saveSites(m *project.Model, funcs []*ssa.Function) []saveSite {
+	var out []saveSite
+	for _, fn := range funcs {
 		eachCall(fn, func(save ssa.CallInstruction) {
 			if !isRepositorySave(save.Common()) {
 				return
 			}
-			agg := aggregateArg(m, save.Common())
-			if agg == nil {
-				return
-			}
-			name := typeName(agg.Type())
-			eachAfter(save, func(instr ssa.Instruction) {
-				switch instr := instr.(type) {
-				case ssa.CallInstruction:
-					callee := calleeFunc(instr.Common())
-					switch {
-					case isRepositorySave(instr.Common()) && aggregateArg(m, instr.Common()) == agg:
-						rep.report(instr.Pos(), name+" is saved a second time after Save", g)
-					case mutatesReceiver(m, callee) && receiverOf(instr.Common()) == agg:
-						rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate after Save", g)
-					}
-				case *ssa.Store:
-					if fa, ok := instr.Addr.(*ssa.FieldAddr); ok && canonical(fa.X) == agg {
-						rep.report(storePos(instr, fa), name+" changes a field after Save", g)
-					}
+			for i, arg := range save.Common().Args {
+				if isAggregate(m, arg.Type()) {
+					out = liftSave(out, saveSite{save: save, arg: i, at: save, agg: canonical(arg)})
+					return
 				}
-			})
+			}
 		})
 	}
+	return out
+}
+
+// liftSave appends st and, when st's aggregate is a variable its closure captures, the site of each call in the enclosing function that runs the closure.
+func liftSave(out []saveSite, st saveSite) []saveSite {
+	out = append(out, st)
+	fv, ok := st.agg.(*ssa.FreeVar)
+	if !ok {
+		return out
+	}
+	fn := st.at.Parent()
+	i := slices.Index(fn.FreeVars, fv)
+	if i < 0 || fn.Parent() == nil {
+		return out
+	}
+	for _, b := range fn.Parent().Blocks {
+		for _, instr := range b.Instrs {
+			mc, ok := instr.(*ssa.MakeClosure)
+			if !ok || mc.Fn != fn {
+				continue
+			}
+			for _, ref := range *mc.Referrers() {
+				if call, ok := ref.(ssa.CallInstruction); ok {
+					out = liftSave(out, saveSite{save: st.save, arg: st.arg, at: call, agg: canonical(mc.Bindings[i])})
+				}
+			}
+		}
+	}
+	return out
 }
 
 func storePos(st *ssa.Store, fa *ssa.FieldAddr) token.Pos {
@@ -86,7 +144,10 @@ func receiverOf(common *ssa.CallCommon) ssa.Value {
 }
 
 func mutatesReceiver(m *project.Model, f *types.Func) bool {
-	if f == nil || !isAggregate(m, recvType(f)) {
+	if f == nil || f.Name() == "Validate" || !isAggregate(m, recvType(f)) {
+		return false
+	}
+	if _, ok := types.Unalias(recvType(f)).(*types.Pointer); !ok {
 		return false
 	}
 	res := f.Signature().Results()

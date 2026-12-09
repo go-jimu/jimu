@@ -1,0 +1,12 @@
+want: schema\.sql stops parsing: line 91: unterminated ' quote
+
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..d8f55db 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -88,4 +88,4 @@ CREATE TABLE `billing` (
+ ) ENGINE=InnoDB
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+-  COMMENT='Billing Aggregate persistence';
++  COMMENT='Billing Aggregate's persistence';

@@ -2,7 +2,9 @@ package domain
 
 import (
 	_ "database/sql"                                // want "so a port is missing"
+	_ "example.com/svc/gen/billing/task/v1"         // allowed: arch/context-isolation reports another context's task contract
 	_ "example.com/svc/gen/order/private/v1"        // want "translate the contract into it in transport or a Port adapter in infrastructure"
+	_ "example.com/svc/gen/order/task/v1"           // want "Domain speaks a contract's published language"
 	_ "example.com/svc/internal/money"              // want "Model the concept as a domain value type"
 	_ "example.com/svc/internal/pkg/clock"          // want "Declare a Domain-owned Port named after the collaborator, with a method for each capability the domain needs, and implement it with the runtime"
 	_ "github.com/go-jimu/components/event"         // allowed

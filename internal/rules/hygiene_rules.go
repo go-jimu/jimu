@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"reflect"
 	"regexp"
@@ -42,14 +43,52 @@ var pointerAnalyzer = &analysis.Analyzer{
 		var out []readmePointer
 		for _, file := range pass.Files {
 			for _, cg := range file.Comments {
-				text := whitespace.ReplaceAllString(cg.Text(), " ")
-				for _, m := range readmeCitation.FindAllStringSubmatch(text, -1) {
-					out = append(out, readmePointer{Heading: m[1], Pos: pass.Fset.Position(cg.Pos())})
+				text, lines := commentLines(cg)
+				for _, m := range readmeCitation.FindAllStringSubmatchIndex(text, -1) {
+					heading := strings.TrimSpace(whitespace.ReplaceAllString(text[m[2]:m[3]], " "))
+					out = append(out, readmePointer{Heading: heading, Pos: pass.Fset.Position(lineAt(lines, m[0]))})
 				}
 			}
 		}
 		return out, nil
 	},
+}
+
+// commentLine is where one source line of a comment group starts, in the group's text and in the file.
+type commentLine struct {
+	at  int
+	pos token.Pos
+}
+
+// commentLines joins the lines of cg without comment markers and records where each line starts.
+func commentLines(cg *ast.CommentGroup) (string, []commentLine) {
+	var b strings.Builder
+	var lines []commentLine
+	for _, c := range cg.List {
+		body, pos := c.Text[2:], c.Pos()
+		if strings.HasPrefix(c.Text, "/*") {
+			body = strings.TrimSuffix(body, "*/")
+		}
+		for line := range strings.SplitSeq(body, "\n") {
+			lines = append(lines, commentLine{at: b.Len(), pos: pos})
+			b.WriteString(line)
+			b.WriteByte('\n')
+			pos += token.Pos(len(line) + 1)
+		}
+	}
+	return b.String(), lines
+}
+
+// lineAt returns the file position of the comment line holding offset at of the group's text.
+func lineAt(lines []commentLine, at int) token.Pos {
+	pos := lines[0].pos
+	for _, l := range lines {
+		if l.at > at {
+			break
+		}
+		pos = l.pos
+	}
+	return pos
 }
 
 func checkReadmePointers(m *project.Model, facts []any) []Finding {

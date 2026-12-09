@@ -1,0 +1,42 @@
+want: domain\.Order is built outside domain without its factory.*\(NewOrder\)
+
+diff --git a/internal/business/order/application/import.go b/internal/business/order/application/import.go
+new file mode 100644
+index 0000000..75cdedd
+--- /dev/null
++++ b/internal/business/order/application/import.go
+@@ -0,0 +1,34 @@
++package application
++
++import (
++	"context"
++	"strings"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event"
++)
++
++// ImportOrder is the command of Application.ImportOrder; ID is the Order's ID in the legacy system.
++type ImportOrder struct {
++	ID   string
++	Name string
++}
++
++// ImportOrder saves an Order carried over from the legacy system under its legacy ID.
++func (a *Application) ImportOrder(ctx context.Context, cmd ImportOrder) (*Order, error) {
++	order := &domain.Order{
++		ID:     cmd.ID,
++		Name:   strings.TrimSpace(cmd.Name),
++		Events: event.NewCollection(),
++	}
++	if err := order.Validate(); err != nil {
++		return nil, err
++	}
++	err := a.transactor.Within(ctx, func(ctx context.Context) error {
++		return a.repository.Save(ctx, order)
++	})
++	if err != nil {
++		return nil, err
++	}
++	return AssembleOrder(order), nil
++}

@@ -1,0 +1,21 @@
+want: order_events\.proto declares package "shop\.order\.integration\.v1"
+
+diff --git a/proto/order/integration/v1/order_events.proto b/proto/order/integration/v1/order_events.proto
+new file mode 100644
+index 0000000..2203b2c
+--- /dev/null
++++ b/proto/order/integration/v1/order_events.proto
+@@ -0,0 +1,13 @@
++syntax = "proto3";
++
++package shop.order.integration.v1;
++
++option go_package = "example.com/acme/shop/gen/order/integration/v1;orderv1";
++
++// OrderCreated tells other services that an order was created.
++message OrderCreated {
++  // id is the order identifier.
++  string id = 1;
++  // name is the order's name.
++  string name = 2;
++}

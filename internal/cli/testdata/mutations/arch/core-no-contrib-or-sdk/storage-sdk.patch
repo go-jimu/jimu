@@ -1,0 +1,25 @@
+want: order/application imports database/sql\. The use case or handler depends on a provider, so the contract between them is missing
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..9f63285 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -2,6 +2,8 @@ package application
+ 
+ import (
+ 	"context"
++	"database/sql"
++	"errors"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
+ )
+@@ -23,6 +25,9 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+ 	})
++	if errors.Is(err, sql.ErrNoRows) {
++		return nil, domain.ErrConcurrentModification
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}

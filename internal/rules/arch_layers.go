@@ -66,6 +66,10 @@ func toContract(_ Source, t Target) bool {
 	return t.Contract != nil
 }
 
+func otherTask(s Source, t Target) bool {
+	return t.Contract != nil && t.Contract.Audience == project.AudienceTask && t.Contract.Context != s.Role.Context
+}
+
 const (
 	contextPrinciple = "bounded contexts keep their models private and meet through published contracts"
 	inwardPrinciple  = "dependencies point inward, towards the domain model"
@@ -94,9 +98,7 @@ var contextIsolation = Rule{
 		},
 		{
 			from: inContext,
-			to: func(s Source, t Target) bool {
-				return t.Contract != nil && t.Contract.Audience == project.AudienceTask && t.Contract.Context != s.Role.Context
-			},
+			to:   otherTask,
 			Guidance: Guidance{
 				Design:    "This context schedules work the other context owns, so a request through the owner's contract is missing",
 				Principle: contextPrinciple + "; a task contract is internal to the context that enqueues and handles it",
@@ -109,7 +111,7 @@ var contextIsolation = Rule{
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
 	Kind:      KindDesign,
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`",
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -117,7 +119,7 @@ var layerDirection = Rule{
 	Analyzer: importPolicy("arch/layer-direction", "Dependencies inside a context point inward, towards domain.", []importRow{
 		{
 			from: inLayer(project.LayerDomain),
-			to:   sameContextLayer(project.LayerRoot, project.LayerApplication, project.LayerInfrastructure, project.LayerTransport, project.LayerUnknown),
+			to:   sameContextLayer(project.LayerRoot, project.LayerApplication, project.LayerInfrastructure, project.LayerTransport),
 			Guidance: Guidance{
 				Design:    "Domain depends on how it is used or stored, so a domain type or port is missing",
 				Principle: inwardPrinciple,
@@ -170,7 +172,7 @@ var domainPort = Guidance{
 }
 
 var domainUseCase = Guidance{
-	Design:    "The domain model coordinates a transaction, outbox or message, so the use case that orchestrates it is missing",
+	Design:    "The domain model coordinates go-jimu runtime, such as a transaction, a task or a message, so the use case that orchestrates it is missing",
 	Principle: domainPrinciple + "; application orchestrates",
 	Change:    "Let an application use case coordinate the runtime around the domain calls, and keep the domain decisions in domain methods",
 }
@@ -178,7 +180,7 @@ var domainUseCase = Guidance{
 var domainDenylist = Rule{
 	ID:        "arch/domain-denylist",
 	Kind:      KindDesign,
-	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers",
+	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; `arch/context-isolation` reports another context's task contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -189,12 +191,14 @@ var domainDenylist = Rule{
 			Principle: domainPrinciple,
 			Change:    "Declare a Domain-owned Port named after the collaborator, with a method for each capability the domain needs, and implement it with the runtime in infrastructure",
 		}},
-		{from: inLayer(project.LayerDomain), to: toContract, Guidance: Guidance{
+		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool { return toContract(s, t) && !otherTask(s, t) }, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",
 			Principle: domainPrinciple,
 			Change:    "Model the concept as a domain type and translate the contract into it in transport or a Port adapter in infrastructure",
 		}},
-		{from: inLayer(project.LayerDomain), to: toArea(project.AreaOther, project.AreaCmd, project.AreaGen), Guidance: Guidance{
+		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool {
+			return toArea(project.AreaOther, project.AreaCmd, project.AreaGen)(s, t) && !otherTask(s, t)
+		}, Guidance: Guidance{
 			Design:    "Domain borrows a concept from code outside the model, so that concept is missing from the domain",
 			Principle: domainPrinciple,
 			Change:    "Model the concept as a domain value type, or name the capability as a Domain-owned Port implemented in infrastructure",

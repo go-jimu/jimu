@@ -16,7 +16,7 @@ var capabilityAndTopicsSync = Rule{
 	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
+	Cost:      CostTypes,
 	Scope:     ScopeGlobal,
 	Global:    joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
 }
@@ -117,6 +117,9 @@ func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defa
 }
 
 func topicFindings(m *project.Model, all []*entryFacts) []Finding {
+	if !m.Recognises(messagePackage) {
+		return nil
+	}
 	var out []Finding
 	for _, d := range m.Artifacts.Defaults {
 		if !hasSection(d, "kafka") {
@@ -128,19 +131,12 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 		}
 		for _, e := range all {
 			for _, c := range e.Consumers {
-				if c.Message.resolve(m) != messagePackage || !m.Recognises(messagePackage) {
+				kind, ok := consumedKind(m, c)
+				if !ok || topics[kind] {
 					continue
 				}
-				contract, ok := m.Contract(c.Payload.resolve(m))
-				if !ok {
-					continue
-				}
-				kind := contract.ProtoPackage + "." + c.Payload.Name
-				if topics[kind] {
-					continue
-				}
-				out = append(out, Finding{Position: c.Payload.Pos, Message: Message(
-					fmt.Sprintf("message handler %s consumes %s, which kafka.topics in %s lacks", c.Handler, kind, d.Path),
+				out = append(out, Finding{Position: c.Pos, Message: Message(
+					fmt.Sprintf("message.Bind binds %s to %s, which kafka.topics in %s lacks", c.Handler, kind, d.Path),
 					Guidance{
 						Design: "The consumer subscribes to kafka.topics alone, so a bound kind outside the list leaves its handler idle and its messages unconsumed",
 						Change: fmt.Sprintf("Add - %s to kafka.topics in %s", kind, d.Path),
@@ -149,6 +145,18 @@ func topicFindings(m *project.Model, all []*entryFacts) []Finding {
 		}
 	}
 	return out
+}
+
+// consumedKind returns the kind a message.Bind subscribes: its WithKind constant, or the protobuf name of its payload contract.
+func consumedKind(m *project.Model, c consumer) (string, bool) {
+	if c.Kind != "" {
+		return c.Kind, true
+	}
+	contract, ok := m.Contract(c.PayloadPath)
+	if !ok {
+		return "", false
+	}
+	return contract.ProtoPackage + "." + c.PayloadName, true
 }
 
 func hasSection(d project.Defaults, name string) bool {

@@ -1,0 +1,15 @@
+want: order_api\.proto stops parsing: line 16: unterminated /\* comment
+
+diff --git a/proto/order/private/v1/order_api.proto b/proto/order/private/v1/order_api.proto
+index 3c14c8b..e6536c7 100644
+--- a/proto/order/private/v1/order_api.proto
++++ b/proto/order/private/v1/order_api.proto
+@@ -13,7 +13,7 @@ service OrderService {
+   rpc Get(GetRequest) returns (GetResponse) {}
+ }
+ 
+-// Order is the read model OrderService returns.
++/* Order is the read model OrderService returns.
+ message Order {
+   // id is the stable order identifier.
+   string id = 1;

@@ -1,0 +1,62 @@
+want: message\.Bind binds handler\.HandleInvoice to billing\.v1\.Invoice, which kafka\.topics in configs/server/defaults\.yml lacks
+
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index 8bb392f..c4b3e09 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -6,8 +6,10 @@ import (
+ 	"example.com/acme/shop/internal/business/billing/application/query"
+ 	"example.com/acme/shop/internal/business/billing/infrastructure"
+ 	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
++	"example.com/acme/shop/internal/business/billing/transport/messagehandler"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	"example.com/idl/gen/billing/v1/billingv1connect"
++	"github.com/go-jimu/components/message"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -21,7 +23,11 @@ var Module = fx.Module(
+ 		application.NewApplication,
+ 		query.NewBillings,
+ 		billingconnectrpc.NewHandler,
++		messagehandler.NewHandler,
+ 	),
++	fx.Invoke(func(registry *message.PayloadRegistry, subscriber message.Subscriber, handler *messagehandler.Handler) error {
++		return message.Bind(registry, subscriber, handler.HandleInvoice)
++	}),
+ 	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+ 		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+ 	}),
+diff --git a/internal/business/billing/transport/messagehandler/handler.go b/internal/business/billing/transport/messagehandler/handler.go
+new file mode 100644
+index 0000000..9f64492
+--- /dev/null
++++ b/internal/business/billing/transport/messagehandler/handler.go
+@@ -0,0 +1,27 @@
++// Package messagehandler adapts the Integration Messages the billing context
++// consumes to its use cases.
++package messagehandler
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/billing/application"
++	billingv1 "example.com/idl/gen/billing/v1"
++	"github.com/go-jimu/components/message"
++)
++
++// Handler creates a Billing for each Invoice the invoicing service issues.
++type Handler struct {
++	application *application.Application
++}
++
++// NewHandler creates the Invoice handler.
++func NewHandler(app *application.Application) *Handler {
++	return &Handler{application: app}
++}
++
++// HandleInvoice creates the Billing of an issued Invoice.
++func (h *Handler) HandleInvoice(ctx context.Context, _ message.Message, invoice *billingv1.Invoice) error {
++	_, err := h.application.CreateBilling(ctx, application.CreateBilling{Name: invoice.GetId()})
++	return err
++}

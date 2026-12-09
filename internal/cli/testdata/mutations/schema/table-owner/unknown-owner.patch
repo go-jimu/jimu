@@ -1,0 +1,41 @@
+want: table billing_line names owner invoicing, which is neither a bounded context nor an internal/pkg package
+
+diff --git a/migrations/mysql/patches/0003_create_billing_line.sql b/migrations/mysql/patches/0003_create_billing_line.sql
+new file mode 100644
+index 0000000..e37958c
+--- /dev/null
++++ b/migrations/mysql/patches/0003_create_billing_line.sql
+@@ -0,0 +1,12 @@
++-- Intent: create the billing_line table, which stores the lines of the Billing Aggregate.
++-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
++-- Reversal: DROP TABLE `billing_line`;
++CREATE TABLE `billing_line` (
++  `billing_id` varchar(36) NOT NULL COMMENT 'Billing the line belongs to',
++  `seq` int unsigned NOT NULL COMMENT 'Line number within the billing',
++  `amount` bigint NOT NULL COMMENT 'Line amount in minor units',
++  PRIMARY KEY (`billing_id`, `seq`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Billing lines, saved with the Billing Aggregate';
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..250e338 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -89,3 +89,16 @@ CREATE TABLE `billing` (
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+   COMMENT='Billing Aggregate persistence';
++
++-- Owner: invoicing
++-- Role: child
++-- The lines of a Billing, saved with the Billing Aggregate.
++CREATE TABLE `billing_line` (
++  `billing_id` varchar(36) NOT NULL COMMENT 'Billing the line belongs to',
++  `seq` int unsigned NOT NULL COMMENT 'Line number within the billing',
++  `amount` bigint NOT NULL COMMENT 'Line amount in minor units',
++  PRIMARY KEY (`billing_id`, `seq`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Billing lines, saved with the Billing Aggregate';

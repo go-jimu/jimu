@@ -1,0 +1,22 @@
+want: 0003_billing_comment\.sql stops parsing: line 4: unterminated ' quote
+
+diff --git a/migrations/mysql/patches/0003_billing_comment.sql b/migrations/mysql/patches/0003_billing_comment.sql
+new file mode 100644
+index 0000000..6083a57
+--- /dev/null
++++ b/migrations/mysql/patches/0003_billing_comment.sql
+@@ -0,0 +1,4 @@
++-- Intent: describe the billing table's role in its comment.
++-- Compatibility: a comment change that running versions never read.
++-- Reversal: ALTER TABLE `billing` COMMENT='Billing Aggregate persistence';
++ALTER TABLE `billing` COMMENT='Billing Aggregate's persistence';
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..7b7d87d 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -88,4 +88,4 @@ CREATE TABLE `billing` (
+ ) ENGINE=InnoDB
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+-  COMMENT='Billing Aggregate persistence';
++  COMMENT='Persistence of the Billing Aggregate';

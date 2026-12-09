@@ -1,0 +1,48 @@
+want: new\(domain\.Order\) creates a zero domain\.Order outside domain without its factory.*where its inputs are known
+
+diff --git a/internal/business/order/application/ensure.go b/internal/business/order/application/ensure.go
+new file mode 100644
+index 0000000..2fbef6f
+--- /dev/null
++++ b/internal/business/order/application/ensure.go
+@@ -0,0 +1,40 @@
++package application
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// EnsureOrder is the command of Application.EnsureOrder; an empty ID asks for a new Order.
++type EnsureOrder struct {
++	ID   string
++	Name string
++}
++
++// EnsureOrder returns the Order with the command's ID, or creates one named Name when the ID is empty.
++func (a *Application) EnsureOrder(ctx context.Context, cmd EnsureOrder) (*Order, error) {
++	order := new(domain.Order)
++	var err error
++	if cmd.ID != "" {
++		order, err = a.repository.Get(ctx, cmd.ID)
++		if err != nil {
++			return nil, err
++		}
++		return AssembleOrder(order), nil
++	}
++	order, err = domain.NewOrder(cmd.Name)
++	if err != nil {
++		return nil, err
++	}
++	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++		if err := a.repository.Save(ctx, order); err != nil {
++			return err
++		}
++		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
++	})
++	if err != nil {
++		return nil, err
++	}
++	return AssembleOrder(order), nil
++}

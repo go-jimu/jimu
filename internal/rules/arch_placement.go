@@ -25,9 +25,12 @@ func anyOf(preds ...func(Source) bool) func(Source) bool {
 
 func outside(allowed func(Source) bool) func(Source) bool {
 	return func(s Source) bool {
-		placed := s.Role.Area == project.AreaBusiness || s.Role.Area == project.AreaPkg || s.Role.Area == project.AreaCmd
-		return placed && s.Role.Layer != project.LayerDomain && !allowed(s)
+		return s.Role.Area != project.AreaExternal && s.Role.Layer != project.LayerDomain && !allowed(s)
 	}
+}
+
+func blankDriver(t Target) bool {
+	return t.Blank && t.Is(project.CatDriver)
 }
 
 func inSub(layer project.Layer, sub string) func(Source) bool {
@@ -57,15 +60,17 @@ func coreGuidance(_ Source, t Target) Guidance {
 var coreNoContribOrSDK = Rule{
 	ID:        "arch/core-no-contrib-or-sdk",
 	Kind:      KindDesign,
-	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg` alone (`arch/provider-placement`); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
+	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg` alone (`arch/provider-placement`, which also reports a database driver's blank import); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/core-no-contrib-or-sdk", "Application and transport stay on component contracts.", []importRow{
 		{
-			from:  inLayer(project.LayerApplication, project.LayerTransport),
-			to:    toCategory(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker),
+			from: inLayer(project.LayerApplication, project.LayerTransport),
+			to: func(_ Source, t Target) bool {
+				return !blankDriver(t) && t.Is(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker)
+			},
 			guide: coreGuidance,
 		},
 		{
@@ -127,7 +132,7 @@ var providerPlacement = Rule{
 			from: func(s Source) bool {
 				return s.Role.Area != project.AreaExternal && (s.Role.Area != project.AreaPkg || !within(s.Role.Sub, "database")) && s.Role.Layer != project.LayerDomain
 			},
-			to: func(_ Source, t Target) bool { return t.Blank && t.Is(project.CatDriver) },
+			to: func(_ Source, t Target) bool { return blankDriver(t) },
 			Guidance: Guidance{
 				Design:    "A database driver registers itself outside internal/pkg/database, so a second place opens the database",
 				Principle: placementPrinciple + "; internal/pkg/database opens the database the service runs on",
@@ -140,9 +145,9 @@ var providerPlacement = Rule{
 			},
 			to: toCategory(project.CatDatabase, project.CatCache),
 			Guidance: Guidance{
-				Design:    "Data access happens outside a repository, so the repository port for it is missing",
+				Design:    "A storage client is used outside the repositories and runtime modules that adapt it, so a second adapter for the store is forming",
 				Principle: placementPrinciple + "; storage is adapted in infrastructure repositories and internal/pkg",
-				Change:    "Name the data the code needs as a domain repository or query port and implement it in an infrastructure repository",
+				Change:    "Configure and open the client in the internal/pkg runtime module of the store, such as internal/pkg/database, and reach its data through a domain repository or query port that an infrastructure repository implements",
 			},
 		},
 		{

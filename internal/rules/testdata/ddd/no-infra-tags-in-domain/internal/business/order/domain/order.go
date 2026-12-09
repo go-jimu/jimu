@@ -1,6 +1,11 @@
 package domain
 
-import "github.com/go-jimu/components/event"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/go-jimu/components/event"
+)
 
 // Order is the aggregate.
 type Order struct {
@@ -75,4 +80,31 @@ type Audit struct {
 // Draft is held only by an unexported field.
 type Draft struct {
 	Body string `json:"body"` // want `field Draft\.Body has a json tag`
+}
+
+// OrderRouted is a Domain Event naming the channel it was routed through.
+type OrderRouted struct {
+	OrderID string  `json:"order_id"` // allowed
+	Channel Channel `json:"channel"`  // allowed
+}
+
+// Kind names the event.
+func (OrderRouted) Kind() event.Kind { return "order.routed" }
+
+// Channel encodes its own fields through a plain copy of itself.
+type Channel struct {
+	Name string `json:"name"` // allowed: its MarshalJSON encodes these fields into the event
+	Hops []Hop  `json:"hops"` // allowed
+}
+
+// MarshalJSON lower-cases the name before the plain encoding.
+func (c Channel) MarshalJSON() ([]byte, error) {
+	type plain Channel
+	c.Name = strings.ToLower(c.Name)
+	return json.Marshal(plain(c))
+}
+
+// Hop is reached from an event through Channel.
+type Hop struct {
+	Via string `json:"via"` // allowed: an event payload type beyond a MarshalJSON
 }

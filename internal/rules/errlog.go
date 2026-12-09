@@ -16,7 +16,7 @@ import (
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
 	Kind:      KindStyle,
-	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, and errors combined with `fmt.Errorf` `%w` or `errors.Join`, pass up unchanged; test support packages are exempt",
+	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, errors combined with `fmt.Errorf` `%w` or `errors.Join`, and the error a method returns from the same-named method it delegates to (a `Read` over an `io.Reader`, so `io.EOF` stays comparable) pass up unchanged; test support packages are exempt",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -84,10 +84,15 @@ func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[s
 		return out
 	}
 	origin := errorOrigin(v)
-	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || origin.Name() == fn.Name() || origin.Name() == "Unwrap" || combinesErrors(origin, v) {
+	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || delegates(fn, origin) || origin.Name() == "Unwrap" || combinesErrors(origin, v) {
 		return nil
 	}
 	return []*types.Func{origin}
+}
+
+// delegates reports whether fn is a method returning the error of origin, the method of the same name on what fn wraps.
+func delegates(fn *ssa.Function, origin *types.Func) bool {
+	return fn.Signature.Recv() != nil && origin.Signature().Recv() != nil && origin.Name() == fn.Name()
 }
 
 func combinesErrors(origin *types.Func, v ssa.Value) bool {

@@ -52,6 +52,9 @@ type handlerConfig struct{}
 // HandlerOption mirrors the components type.
 type HandlerOption func(*handlerConfig)
 
+// WithKind mirrors the components function.
+func WithKind(kind Kind) HandlerOption { return nil }
+
 // WithMiddleware mirrors the components function.
 func WithMiddleware(middleware ...Middleware) HandlerOption { return nil }
 

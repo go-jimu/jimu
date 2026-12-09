@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"regexp"
 
@@ -112,14 +113,30 @@ func checkTranslator(pass *analysis.Pass, body *ast.BlockStmt) {
 			if !isNamedSymbol(pass.TypesInfo.TypeOf(n), "publish.Outgoing") {
 				return true
 			}
-			for _, field := range []string{"Payload", "OccurredAt"} {
-				if !hasKey(n, field) {
-					reportAt(pass, n.Pos(), "the publish.Bind translator leaves Outgoing."+field+" unset", g)
+			for _, field := range outgoingRequired {
+				if !hasKey(n, field.name) {
+					reportAt(pass, n.Pos(), "the publish.Bind translator leaves Outgoing."+field.name+" unset", field.guidance)
 				}
 			}
 		}
 		return true
 	})
+}
+
+var outgoingRequired = []struct {
+	name     string
+	guidance Guidance
+}{
+	{"Payload", Guidance{
+		Design:    "Publishing fails the record on a nil Payload, so the event stays unpublished until a fixed translator is deployed",
+		Principle: "the published message carries the published contract translated from its Domain Event",
+		Change:    "Set Payload to the contract message built from the event's fields",
+	}},
+	{"OccurredAt", Guidance{
+		Design:    "Publishing fails the record on a zero OccurredAt, so the event stays unpublished until a fixed translator is deployed",
+		Principle: "the published message carries the time its Domain Event occurred",
+		Change:    "Set OccurredAt from the time the event records",
+	}},
 }
 
 func hasKey(lit *ast.CompositeLit, key string) bool {
@@ -319,7 +336,7 @@ func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role)
 					}
 				case isSymbol(c, "retry.WithIf"):
 					selective = true
-					if len(inner.Args) == 1 && alwaysTrue(inner.Args[0]) {
+					if len(inner.Args) == 1 && alwaysTrue(pass.TypesInfo, inner.Args[0]) {
 						reportAt(pass, inner.Pos(), "retry.WithIf gets a predicate that is always true", g)
 					}
 				}
@@ -342,7 +359,8 @@ func objectOf(info *types.Info, e ast.Expr) types.Object {
 	return nil
 }
 
-func alwaysTrue(e ast.Expr) bool {
+// alwaysTrue reports whether a WithIf predicate returns true or compares its error with nil, both true for every error retry passes it.
+func alwaysTrue(info *types.Info, e ast.Expr) bool {
 	lit, ok := ast.Unparen(e).(*ast.FuncLit)
 	if !ok || len(lit.Body.List) != 1 {
 		return false
@@ -351,6 +369,24 @@ func alwaysTrue(e ast.Expr) bool {
 	if !ok || len(ret.Results) != 1 {
 		return false
 	}
-	id, ok := ast.Unparen(ret.Results[0]).(*ast.Ident)
-	return ok && id.Name == "true"
+	switch r := ast.Unparen(ret.Results[0]).(type) {
+	case *ast.Ident:
+		return r.Name == "true"
+	case *ast.BinaryExpr:
+		return r.Op == token.NEQ && (isParamNotNil(info, lit, r.X, r.Y) || isParamNotNil(info, lit, r.Y, r.X))
+	}
+	return false
+}
+
+// isParamNotNil reports whether operand is the predicate's only parameter and other is nil.
+func isParamNotNil(info *types.Info, lit *ast.FuncLit, operand, other ast.Expr) bool {
+	param, ok := ast.Unparen(operand).(*ast.Ident)
+	if !ok || info.Uses[param] == nil {
+		return false
+	}
+	if _, isNil := objectOf(info, other).(*types.Nil); !isNil {
+		return false
+	}
+	params := lit.Type.Params.List
+	return len(params) == 1 && len(params[0].Names) == 1 && info.Uses[param] == info.Defs[params[0].Names[0]]
 }

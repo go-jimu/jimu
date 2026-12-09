@@ -14,3 +14,6 @@ func Error(err error) slog.Attr { return slog.Any("error", err) }
 
 // FromContext mirrors the components function.
 func FromContext(ctx context.Context) *slog.Logger { return slog.Default() }
+
+// Options mirrors the components type.
+type Options struct{}

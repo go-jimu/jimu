@@ -1,0 +1,40 @@
+want: cmd/dbcheck has an Option struct and no configs/dbcheck/defaults\.yml
+
+diff --git a/cmd/dbcheck/main.go b/cmd/dbcheck/main.go
+new file mode 100644
+index 0000000..090c90d
+--- /dev/null
++++ b/cmd/dbcheck/main.go
+@@ -0,0 +1,32 @@
++// Command dbcheck validates the database configuration of a deployment, for
++// a pre-rollout step that fails before the server would.
++package main
++
++import (
++	"log/slog"
++	"os"
++
++	"example.com/acme/shop/internal/pkg/database"
++	"github.com/go-jimu/components/config/loader"
++	"github.com/go-jimu/components/logging"
++	"github.com/samber/oops"
++)
++
++// Option is the configuration dbcheck validates, loaded from configs/dbcheck.
++type Option struct {
++	Logger logging.Options `json:"logger" toml:"logger" yaml:"logger"`
++	MySQL  database.Option `json:"mysql" toml:"mysql" yaml:"mysql"`
++}
++
++func main() {
++	var option Option
++	if err := loader.Load(&option, loader.WithConfigurationDirectory("./configs/dbcheck", "defaults")); err != nil {
++		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
++		os.Exit(1)
++	}
++	if err := option.MySQL.Validate(); err != nil {
++		slog.Error("invalid database configuration", logging.Error(err))
++		os.Exit(1)
++	}
++	slog.Info("database configuration is valid", slog.String("database", option.MySQL.Database))
++}

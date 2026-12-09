@@ -1,0 +1,27 @@
+want: internal/kafkaadmin imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/pkg
+
+diff --git a/internal/kafkaadmin/kafkaadmin.go b/internal/kafkaadmin/kafkaadmin.go
+new file mode 100644
+index 0000000..f5ea849
+--- /dev/null
++++ b/internal/kafkaadmin/kafkaadmin.go
+@@ -0,0 +1,19 @@
++// Package kafkaadmin checks that the Kafka brokers the service uses are reachable.
++package kafkaadmin
++
++import (
++	"context"
++
++	"github.com/samber/oops"
++	"github.com/twmb/franz-go/pkg/kgo"
++)
++
++// Ping connects to brokers and reports whether one of them answers.
++func Ping(ctx context.Context, brokers []string) error {
++	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
++	if err != nil {
++		return oops.Wrap(err)
++	}
++	defer client.Close()
++	return oops.Wrap(client.Ping(ctx))
++}

@@ -1,0 +1,51 @@
+want: Repository Save runs in a loop inside the transaction
+
+diff --git a/internal/business/order/application/create_batch.go b/internal/business/order/application/create_batch.go
+new file mode 100644
+index 0000000..5358f4e
+--- /dev/null
++++ b/internal/business/order/application/create_batch.go
+@@ -0,0 +1,43 @@
++package application
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event"
++)
++
++// CreateOrders is the command of Application.CreateOrders.
++type CreateOrders struct {
++	Names []string
++}
++
++// CreateOrders creates an Order Aggregate for each name, saving them all and dispatching their OrderCreated in one transaction.
++func (a *Application) CreateOrders(ctx context.Context, cmd CreateOrders) ([]*Order, error) {
++	orders := make([]*domain.Order, 0, len(cmd.Names))
++	for _, name := range cmd.Names {
++		order, err := domain.NewOrder(name)
++		if err != nil {
++			return nil, err
++		}
++		orders = append(orders, order)
++	}
++	err := a.transactor.Within(ctx, func(ctx context.Context) error {
++		var events []event.Event
++		for _, order := range orders {
++			if err := a.repository.Save(ctx, order); err != nil {
++				return err
++			}
++			events = append(events, order.Events.Drain()...)
++		}
++		return a.dispatcher.DispatchAll(ctx, events)
++	})
++	if err != nil {
++		return nil, err
++	}
++	results := make([]*Order, 0, len(orders))
++	for _, order := range orders {
++		results = append(results, AssembleOrder(order))
++	}
++	return results, nil
++}

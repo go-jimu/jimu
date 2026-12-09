@@ -43,6 +43,9 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
+			if !r.Active(p.Model) {
+				t.Errorf("rule %s is inactive on its fixture: the fixture uses none of %s, so a full run never reaches the rule", r.ID, r.WhenText())
+			}
 			reported := 0
 			var facts []any
 			for _, res := range analysistest.Run(t, dir, analyzer(p.Model), "./...") {
