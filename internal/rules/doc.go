@@ -33,6 +33,15 @@
 // go-jimu modules go.mod selects (tested in internal/lint against a local
 // proxy).
 //
+// The transaction-region mechanism (txregion.go) is one shared analyzer,
+// required by every tx-mechanism rule, so the driver builds SSA and regions
+// once per package. A region is a Within/DoWithin/inbox callback plus every
+// package function, method and closure it reaches statically, with the
+// origin of each call's ctx (the callback's, detached, background, other).
+// regionRule (tx.go) turns a check over regions into a rule. Custom rules use
+// customRule or ssaRule (custom.go); symbols resolve through
+// project.LookupSymbol via isSymbol (symbols.go).
+//
 // Every diagnostic is built with Message: what was found, the target state,
 // then the change that reaches it. Tests reject guidance that names what to
 // avoid instead of the target.

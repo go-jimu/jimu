@@ -9,8 +9,8 @@ import (
 // Stub keeps the package non-empty.
 const Stub = 1
 
-// Error returns the attr that logs err.
+// Error mirrors the components function.
 func Error(err error) slog.Attr { return slog.Any("error", err) }
 
-// FromContext returns the logger in ctx.
+// FromContext mirrors the components function.
 func FromContext(ctx context.Context) *slog.Logger { return slog.Default() }

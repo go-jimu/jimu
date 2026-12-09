@@ -10,18 +10,18 @@ import (
 // Stub keeps the package non-empty.
 const Stub = 1
 
-// Inbox is a stub inbox.
+// Inbox mirrors the components type.
 type Inbox struct{}
 
-// Within runs fn once per consumer and message.
+// Within mirrors the components method.
 func (i *Inbox) Within(ctx context.Context, consumer, messageID string, fn func(context.Context) error) (bool, error) {
 	return false, fn(ctx)
 }
 
-// JoinTx records the message in the caller's transaction.
+// JoinTx mirrors the components method.
 func (i *Inbox) JoinTx(ctx context.Context, consumer, messageID string, fn func(context.Context) error) (bool, error) {
 	return false, fn(ctx)
 }
 
-// Middleware deduplicates messages for consumer.
+// Middleware mirrors the components method.
 func (i *Inbox) Middleware(consumer string) message.Middleware { return nil }
