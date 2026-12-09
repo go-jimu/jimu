@@ -56,7 +56,7 @@ func healthModule(t *testing.T, p *proxy) string {
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("CI", "")
 	dir := t.TempDir()
-	writeModule(t, dir, map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":                          healthGoMod,
 		"internal/business/a/domain/a.go": "package domain\n",
 	})
@@ -212,12 +212,12 @@ func TestReplacedModulesAreSkipped(t *testing.T) {
 	p := startProxy(t)
 	dir := healthModule(t, p)
 	stub := t.TempDir()
-	writeModule(t, stub, map[string]string{"go.mod": "module github.com/go-jimu/critical\n\ngo 1.26.0\n"})
+	writeFiles(t, stub, map[string]string{"go.mod": "module github.com/go-jimu/critical\n\ngo 1.26.0\n"})
 	data, err := os.ReadFile(dir + "/go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeModule(t, dir, map[string]string{"go.mod": string(data) + "\nreplace github.com/go-jimu/critical => " + stub + "\n"})
+	writeFiles(t, dir, map[string]string{"go.mod": string(data) + "\nreplace github.com/go-jimu/critical => " + stub + "\n"})
 	got := findings(runHealth(t, dir, []string{"./..."}, nil))
 	if _, ok := got["critical"]; ok {
 		t.Errorf("a replaced module was checked: %+v", got["critical"])

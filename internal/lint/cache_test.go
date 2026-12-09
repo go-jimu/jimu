@@ -51,7 +51,7 @@ var funcNames = rules.Rule{
 				names = append(names, f.([]string)...)
 			}
 			slices.Sort(names)
-			return []rules.Finding{{Position: goModPosition(m.Root), Message: strings.Join(names, ",")}}
+			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: strings.Join(names, ",")}}
 		},
 	},
 }
@@ -59,7 +59,7 @@ var funcNames = rules.Rule{
 func cachedModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	writeModule(t, dir, map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
 		"internal/business/a/domain/a.go": "package domain\n\nfunc LegacyA() {}\n",
 		"internal/business/b/domain/b.go": "package domain\n\nimport a \"" + pkgA + "\"\n\nfunc B() { a.LegacyA() }\n",
@@ -131,10 +131,35 @@ func TestEveryRegisteredRuleIsServedFromTheCache(t *testing.T) {
 	}
 }
 
+func TestFixAppliesFixesTheCacheHolds(t *testing.T) {
+	stub, err := filepath.Abs("../testdata/stubs/uuid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module example.com/fix\n\ngo 1.26.0\n\nrequire github.com/google/uuid v0.0.0\n\nreplace github.com/google/uuid => " + stub + "\n",
+		"internal/business/order/domain/order.go": "package domain\n\nimport \"github.com/google/uuid\"\n\n// NewID returns a new ID.\nfunc NewID() uuid.UUID { return uuid.New() }\n",
+	})
+	uuidRule, _ := rules.Lookup("ddd/uuid-v7-only")
+	cfg := lint.Config{Dir: dir, Patterns: []string{"./..."}, Registry: []rules.Rule{uuidRule}, CacheDir: cache, Version: "v0.2.0"}
+	if _, err := lint.Run(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Fix = true
+	res, err := lint.Run(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Fixed != 1 {
+		t.Errorf("Fixed = %d after a cached run, want 1: the fixes live in the source, so --fix analyses it", res.Fixed)
+	}
+}
+
 func TestEditingAPackageReanalysesItAndItsDependents(t *testing.T) {
 	dir, cache := cachedModule(t), t.TempDir()
 	runCached(t, dir, cache, &recorder{})
-	writeModule(t, dir, map[string]string{"internal/business/a/domain/a.go": "package domain\n\nfunc LegacyA() {}\n\nfunc LegacyA2() {}\n"})
+	writeFiles(t, dir, map[string]string{"internal/business/a/domain/a.go": "package domain\n\nfunc LegacyA() {}\n\nfunc LegacyA2() {}\n"})
 	rec := &recorder{}
 	res := runCached(t, dir, cache, rec)
 	if got := rec.packages(); !slices.Equal(got, []string{pkgA, pkgB}) {
@@ -169,7 +194,7 @@ func TestTheCacheKeyCoversTheVersionAndTheRuleSet(t *testing.T) {
 
 func TestPackagesThatFailToLoadAreNeverCached(t *testing.T) {
 	dir, cache := t.TempDir(), t.TempDir()
-	writeModule(t, dir, map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
 		"internal/business/a/domain/a.go": illTyped,
 	})

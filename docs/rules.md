@@ -48,32 +48,32 @@ change as the rule.
 
 | ID | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|
-| `tx/no-raw-db-in-business` | business infrastructure holds no raw `*xorm.Engine`, `*sql.DB` or `*pgxpool.Pool`; reads and writes go through `DB.Session(ctx)` | error | symbol | types | transaction | planned |
-| `tx/app-transactor-only` | application depends on `transaction.Transactor`, never `*transaction.Manager` | error | symbol | types | transaction | planned |
+| `tx/no-raw-db-in-business` | business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database` | error | symbol | types | transaction | experimental |
+| `tx/app-transactor-only` | application depends on the `transaction.Transactor` port; the module provides `*transaction.Manager` behind it | error | symbol | types | transaction | experimental |
 | `tx/no-nested-within` | a use case opens one `Within`/`DoWithin`; no nested `Within` without `transaction.Detach(ctx)` | error | tx | ssa | transaction | planned |
 | `tx/single-aggregate-per-within` | at most one Repository `Save` per `Within` | error | tx | ssa | transaction | planned |
 | `tx/no-background-ctx-in-within` | inside a transaction callback, repositories and dispatchers get the callback's ctx, not an outer ctx, `context.Background()` or `TODO()` | error | tx | ssa | transaction | planned |
 | `tx/no-external-io-in-within` | no `Publish`, `Enqueue`, generated RPC client or `http.Client` call inside `Within`/`DoWithin` | error | tx | ssa | transaction | planned |
-| `outbox/event-json-tags` | exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags | error | tag | types | always | planned |
+| `outbox/event-json-tags` | exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags | error | tag | types | always | experimental |
 | `outbox/event-validate-receiver` | value-type events implementing `Validate() error` use a value receiver | error | custom | types | event | planned |
 | `outbox/dispatch-inside-tx` | `Save` and `DispatchAll` share one `Within`/`DoWithin` | error | tx | ssa | outbox | planned |
 | `outbox/publish-pure-translation` | `publish.Bind` translators do not call `time.Now()` and set `OccurredAt` and `Payload` | error | custom | types | outbox | planned |
-| `outbox/handler-name-unique` | `outbox.Bind`/`publish.Bind` handler names are constants, unique in the repository | error | registry | types | outbox | planned |
+| `outbox/handler-name-unique` | `outbox.Bind`, `outbox.NewHandler` and `publish.Bind` handler names are constants, unique in the repository | error | registry | types | outbox | experimental |
 | `outbox/markdone-tail` | `outbox.MarkDone(ctx)` is the last step inside the transaction callback | warning | tx | ssa | outbox | planned |
-| `idempotency/snapshot-json-tags` | exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags | error | tag | types | idempotency | planned |
+| `idempotency/snapshot-json-tags` | exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags | error | tag | types | idempotency | experimental |
 | `idempotency/fingerprint-no-secret` | `idempotency.Fingerprint` arguments name no secret fields (`Password`, `Secret`, `Token`, `Credential`) | error | custom | types | idempotency | planned |
-| `idempotency/scope-unique` | `idempotency.Request.Scope` is a constant, unique in the repository | error | registry | types | idempotency | planned |
-| `inbox/consumer-unique` | `inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository | error | registry | types | inbox | planned |
-| `message/publisher-placement` | `message.Publisher` used only in `infrastructure/publication` and `infrastructure/*_acl.go` | error | symbol | types | messaging | planned |
-| `task/kind-unique-and-periodic` | `task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets no `WithProcessAt`, `WithDeadline` or `WithID` task | error | registry | types | tasks | planned |
-| `task/no-exec-info-in-domain` | `task.ExecutionInfoFromContext` only feeds diagnostics, never domain or business branches | error | symbol | types | tasks | planned |
+| `idempotency/scope-unique` | `idempotency.Request.Scope` is a constant, unique in the repository | error | registry | types | idempotency | experimental |
+| `inbox/consumer-unique` | `inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository | error | registry | types | inbox | experimental |
+| `message/publisher-placement` | business code uses `message.Publisher` in `infrastructure/publication` and `infrastructure/*_acl.go` | error | symbol | types | messaging | experimental |
+| `task/kind-unique-and-periodic` | `task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID` | error | registry | types | tasks | experimental |
+| `task/no-exec-info-in-domain` | `task.ExecutionInfoFromContext` feeds diagnostics in `transport/taskhandler` and `internal/pkg`; business decisions take their inputs from the task payload | error | symbol | types | tasks | experimental |
 | `async/middleware-order` | in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover` | error | custom | types | messaging or tasks | planned |
 | `retry/predicate-safety` | `retry.Do`/`DoValue` get `WithIf` or `WithErrors`; never retry `transaction.ErrOutcomeUnknown` or with an always-true predicate | error | custom | types | retry | planned |
 | `fsm/contract-rules` | state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; no transitions defined in infrastructure | error | custom | types | fsm | planned |
 | `lifecycle/last-in-fx-options` | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | planned |
-| `lifecycle/no-go-or-init-in-business` | no `go` statement or `init()` in `internal/business`; `Runtime.Name` values passed to `pkg.Contribute` are unique | error | registry | syntax | always | planned |
-| `xorm/quoted-column-tag` | `xorm` tags are only `-`, `'col'` or `'col' pk` | error | tag | syntax | xorm | planned |
-| `xorm/do-has-table-name` | structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string` | error | tag | types | xorm | planned |
+| `lifecycle/no-go-or-init-in-business` | `internal/business` runs background work as runtimes contributed through `pkg.Contribute` and sets up state in constructors, free of `go` statements and `init()`; `Runtime.Name` values are unique | error | registry | types | always | experimental |
+| `xorm/quoted-column-tag` | `xorm` tags are `-`, `'col'` or `'col' pk` | error | tag | syntax | xorm | experimental |
+| `xorm/do-has-table-name` | structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string` | error | tag | types | xorm | experimental |
 
 ## DDD model, placement and wiring
 
@@ -82,15 +82,15 @@ change as the rule.
 | `wiring/context-module-shape` | each context has `<ctx>.go` exposing `fx.Module("business.<ctx>", ...)`, and `application.go` when it has `application/` | error | custom | syntax | always | planned |
 | `wiring/handlers-bound-in-module` | every eventhandler, messagehandler, taskhandler and connectrpc handler reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in `<context>.go`; `fx.Provide` alone does not count | error | custom | types | always | planned |
 | `ddd/handler-single-delegation` | each transport and eventhandler method calls at most one Application or Query method | error | custom | ssa | always | planned |
-| `ddd/uuid-v7-only` | new IDs use `uuid.NewV7()`, never `uuid.New()` or `NewString()` | error | symbol | types | always | planned |
-| `ddd/no-infra-tags-in-domain` | domain structs carry no `xorm`, `db`, `gorm`, `sql`, `yaml`, `toml` or `protobuf` tags; `json` tags only on events | error | tag | types | always | planned |
-| `ddd/no-validate-tags-outside-domain` | `validate:"..."` tags only in domain | error | tag | syntax | always | planned |
+| `ddd/uuid-v7-only` | new IDs come from `uuid.NewV7()`, written `uuid.Must(uuid.NewV7())`, in place of `uuid.New()` or `NewString()` | error | symbol | types | always | experimental |
+| `ddd/no-infra-tags-in-domain` | domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events | error | tag | types | always | experimental |
+| `ddd/no-validate-tags-outside-domain` | `validate:"..."` tags state business invariants on domain types | error | tag | syntax | always | experimental |
 | `ddd/aggregate-mutate-via-methods` | outside domain, no assignment, index assignment or address-of on domain type fields | error | custom | types | always | planned |
 | `ddd/no-literal-aggregate-new` | domain struct literals only in domain, `infrastructure/convert.go` and `application/assembler.go`; restored values call `Validate()`; new ones use domain factories | error | custom | types | always | planned |
 | `ddd/pure-mapping` | `convert.go` and `assembler.go` hold no Repository or Transactor and do no I/O | error | custom | types | always | planned |
 | `ddd/no-stale-aggregate-reuse` | after `repo.Save(ctx, agg)`, no further mutation or second `Save` of that aggregate in the function | error | custom | ssa | always | planned |
-| `ddd/cqrs-query-read-only` | `application/query` depends on no Transactor, Dispatcher, idempotency Guard or domain Repository | error | symbol | types | always | planned |
-| `ddd/transport-thin-adapter` | transport depends on no domain Repository or Transactor | error | symbol | types | always | planned |
+| `ddd/cqrs-query-read-only` | `application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases | error | symbol | types | always | experimental |
+| `ddd/transport-thin-adapter` | transport calls application use cases and queries, which own domain Repositories and the Transactor | error | symbol | types | always | experimental |
 | `ddd/port-no-lifecycle-methods` | domain and application ports have no `Start`, `Close` or `Shutdown` | error | custom | types | always | planned |
 | `ddd/outcome-unknown-before-cancel` | connectrpc error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded` | error | custom | types | transaction | planned |
 | `ddd/convert-copy-mutable-fields` | `convert.go` copies `[]byte`, slices and maps | warning | custom | types | always | planned |
@@ -103,7 +103,7 @@ change as the rule.
 |---|---|---|---|---|---|---|
 | `err/oops-no-double-wrap` | errors returned by the module's own functions are not `oops.Wrap`ped again; external errors are wrapped where first taken over | warning | custom | ssa | always | planned |
 | `log/no-pii-in-logs-or-oops` | `slog`, logger and `oops.With` keys name no secret or PII fields (`password`, `token`, `dsn`, `authorization`, `email`, ...) | error | custom | syntax | always | planned |
-| `log/use-ctx-and-logging-error` | no `log.Print*`; with a ctx in scope use the `*Context` or `LogAttrs` forms; errors logged through `logging.Error(err)`; snake_case keys | error | symbol | types | always | planned |
+| `log/use-ctx-and-logging-error` | services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case | error | symbol | types | always | experimental |
 | `log/no-log-and-return-or-silent-drop` | functions returning an error do not also log it; best-effort handlers that swallow an error log it | warning | custom | ssa | always | planned |
 | `obs/no-manual-span-in-business` | domain, application and transport import no `go.opentelemetry.io/otel/*` | error | import | syntax | always | planned |
 | `runtime/connect-server-hardening` | `http.Server` sets `ReadHeaderTimeout`, `IdleTimeout`, `MaxHeaderBytes`; `otelconnect` wraps the logging carrier interceptor | error | custom | types | always | planned |
@@ -121,7 +121,7 @@ change as the rule.
 | `schema/columns-by-table-role` | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | experimental |
 | `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys (InnoDB itself refuses longer keys) | error | integration test | real MySQL | MySQL | stable |
 | `schema/do-ddl-and-capability-sync` | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | experimental |
-| `sql/no-orm-autosync` | production code never calls xorm `Sync`, `Sync2` or `CreateTables` | error | symbol | types | xorm | planned |
+| `sql/no-orm-autosync` | the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages | error | symbol | types | xorm | experimental |
 | `sql/query-shape` | SQL literals avoid `SELECT *`, column-less `INSERT`, `UPDATE`/`DELETE ... JOIN` or `LIMIT`, and leading-wildcard `LIKE` | warning | custom | syntax | schema | planned |
 | `config/capability-and-topics-sync` | `Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics` | error | artifact | artifacts | always | experimental |
 | `config/timeout-budgets` | `max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | experimental |

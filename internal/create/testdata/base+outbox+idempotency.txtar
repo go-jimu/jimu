@@ -541,7 +541,7 @@ func (s *server) Start(ctx context.Context) error {
 	s.mu.Unlock()
 	go s.serve(listener, exited)
 	s.health.SetStatus("", grpchealth.StatusServing)
-	s.logger.Info("ConnectRPC server started", slog.String("address", listener.Addr().String()))
+	s.logger.InfoContext(ctx, "ConnectRPC server started", slog.String("address", listener.Addr().String()))
 	return nil
 }
 

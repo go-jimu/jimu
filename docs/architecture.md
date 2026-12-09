@@ -210,7 +210,7 @@ flowchart LR
   type-checks only those the cache misses, so an unchanged run reads no
   source and editing one package re-analyses it and its dependents.
   Packages that fail to load are never cached; entries unused for five days
-  are deleted.
+  are deleted. `lint --fix` bypasses the cache, which holds no fixes.
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.

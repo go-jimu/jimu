@@ -1,8 +1,6 @@
 package lint_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,19 +12,6 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/rules"
 )
-
-func writeModule(t *testing.T, dir string, files map[string]string) {
-	t.Helper()
-	for name, content := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 
 type recorder struct {
 	mu    sync.Mutex
@@ -79,7 +64,7 @@ const illTyped = "package domain\n\nvar Total int = \"forty-two\"\n"
 
 func TestSyntaxCostRulesRunWithoutTypeChecking(t *testing.T) {
 	dir := t.TempDir()
-	writeModule(t, dir, map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
 		"internal/business/a/domain/a.go": illTyped,
 	})
@@ -98,7 +83,7 @@ func TestSyntaxCostRulesRunWithoutTypeChecking(t *testing.T) {
 
 func TestATypesCostRuleTypeChecksEveryPackage(t *testing.T) {
 	dir := t.TempDir()
-	writeModule(t, dir, map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":                          "module example.com/svc\n\ngo 1.26.0\n",
 		"internal/business/a/domain/a.go": illTyped,
 	})

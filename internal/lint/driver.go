@@ -40,21 +40,25 @@ type unit struct {
 func newPlan(m *project.Model, active []rules.Rule) *plan {
 	pl := &plan{model: m, rules: map[*analysis.Analyzer]rules.Rule{}, facts: map[*analysis.Analyzer]rules.Rule{}, byGlobal: map[string]*analysis.Analyzer{}}
 	for _, r := range active {
-		switch {
-		case r.Analyzer != nil:
-			a := r.Analyzer(m)
+		var a *analysis.Analyzer
+		if r.Analyzer != nil {
+			a = r.Analyzer(m)
 			pl.rules[a] = r
 			pl.roots = append(pl.roots, a)
-		case r.Global != nil:
-			pl.globals = append(pl.globals, r)
-			if r.Global.Facts == nil {
-				continue
-			}
-			a := r.Global.Facts(m)
-			pl.facts[a] = r
-			pl.byGlobal[r.ID] = a
+		}
+		if r.Global == nil {
+			continue
+		}
+		pl.globals = append(pl.globals, r)
+		if r.Global.Facts != nil {
+			a = r.Global.Facts(m)
 			pl.roots = append(pl.roots, a)
 		}
+		if a == nil {
+			continue
+		}
+		pl.facts[a] = r
+		pl.byGlobal[r.ID] = a
 	}
 	return pl
 }
@@ -190,7 +194,11 @@ func (pl *plan) exec(u *unit, a *analysis.Analyzer) (err error) {
 	rule, isRule := pl.rules[a]
 	pass := pl.pass(u, a, func(d analysis.Diagnostic) {
 		if isRule {
-			u.diags = append(u.diags, pl.diagnostic(u.pkg, rule, d.Pos, d.Message))
+			diag := pl.diagnostic(u.pkg, rule, d.Pos, d.Message)
+			if rule.Fix {
+				diag.edits = fixEdits(u.pkg.Fset, d.SuggestedFixes)
+			}
+			u.diags = append(u.diags, diag)
 		}
 	})
 	res, err := a.Run(pass)

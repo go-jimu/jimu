@@ -9,7 +9,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const listMode = packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps | packages.NeedModule
+const listMode = packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps | packages.NeedModule | packages.NeedForTest
 
 // Listing is a service whose packages are listed but not parsed: names, files, imports with their dependencies, and modules.
 type Listing struct {
@@ -75,7 +75,7 @@ func (l *Listing) Parse(ctx context.Context, ids []string, mode Mode) ([]*packag
 		return nil, nil, nil
 	}
 	loadMode := packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-		packages.NeedSyntax | packages.NeedModule
+		packages.NeedSyntax | packages.NeedModule | packages.NeedForTest
 	if mode >= ModeTypes {
 		loadMode |= packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes
 	}

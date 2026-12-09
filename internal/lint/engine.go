@@ -25,6 +25,7 @@ type Config struct {
 	Now           time.Time
 	Changes       *Changes
 	Base          string
+	Fix           bool
 	CacheDir      string
 	Version       string
 }
@@ -44,6 +45,7 @@ type Diagnostic struct {
 	Message  string
 	Symbol   string
 	Table    string
+	edits    []edit
 }
 
 // Result is the outcome of a lint run.
@@ -55,6 +57,7 @@ type Result struct {
 	Applied     int
 	Warnings    []string
 	LoadErrors  []string
+	Fixed       int
 	Analysed    []string
 	Cached      []string
 }
@@ -120,7 +123,24 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	diags := out.diags
 	sortDiagnostics(diags)
 	res.Diagnostics, res.Problems, res.Applied = applyExemptions(diags, exemptions, selectedIDs(cfg.Rules), res.Full, cfg.Now, cfg.Changes)
+	if cfg.Fix {
+		return fixAndRelint(ctx, cfg, res)
+	}
 	return res, nil
+}
+
+func fixAndRelint(ctx context.Context, cfg Config, res *Result) (*Result, error) {
+	fixed, err := applyFixes(res.Diagnostics)
+	if err != nil || fixed == 0 {
+		return res, err
+	}
+	cfg.Fix = false
+	after, err := Run(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	after.Fixed = fixed
+	return after, nil
 }
 
 func isFull(cfg Config, root string) bool {
@@ -145,7 +165,10 @@ func activeRules(selected []rules.Rule, m *project.Model, full bool) []rules.Rul
 	var out []rules.Rule
 	for _, r := range selected {
 		if r.Scope == rules.ScopeGlobal && !full {
-			continue
+			if r.Analyzer == nil {
+				continue
+			}
+			r.Global = nil
 		}
 		if r.Active(m) {
 			out = append(out, r)

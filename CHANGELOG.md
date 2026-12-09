@@ -120,6 +120,36 @@
 - Fixed: the test variant of a `main` package with tests (go/packages leaves
   its `ForTest` empty) replaces the plain package, so `cmd/*` is analysed
   once and its diagnostics are not doubled.
+- Added: the symbol policy, tag policy and registered-value mechanisms, each
+  a table of rows: a symbol row names known symbols and the package roles
+  where using them is reported; a tag row names a struct-type predicate and
+  the tag check; a registered value names the call arguments or struct
+  fields that register it, an optional format, and is checked constant per
+  package and unique in the repository in the global phase. A constant
+  returned by a function such as a handler's `Name()` counts as constant.
+- Added: `jimu lint --fix` applies the fixes of rules marked safe, lints
+  again and reports the remaining diagnostics with the number fixed
+  (`fixed` in `--json`).
+- Added (experimental, warns): `tx/no-raw-db-in-business`,
+  `tx/app-transactor-only`, `message/publisher-placement`,
+  `task/no-exec-info-in-domain`, `ddd/uuid-v7-only` (safe fix to
+  `uuid.Must(uuid.NewV7())`), `ddd/cqrs-query-read-only`,
+  `ddd/transport-thin-adapter`, `sql/no-orm-autosync` and
+  `log/use-ctx-and-logging-error` through the symbol policy;
+  `outbox/event-json-tags`, `idempotency/snapshot-json-tags`,
+  `xorm/quoted-column-tag` (safe fix quoting plain column names),
+  `xorm/do-has-table-name`, `ddd/no-infra-tags-in-domain` and
+  `ddd/no-validate-tags-outside-domain` through the tag policy;
+  `outbox/handler-name-unique`, `idempotency/scope-unique`,
+  `inbox/consumer-unique`, `task/kind-unique-and-periodic` and
+  `lifecycle/no-go-or-init-in-business` through registered values, whose
+  duplicates a full run reports at every site.
+- Changed: the Checks texts of these rules in `docs/rules.md` state the
+  target; `outbox/handler-name-unique` covers `outbox.NewHandler` too, and
+  `lifecycle/no-go-or-init-in-business` costs `types`, since it resolves
+  `pkg.Runtime` and `pkg.Background` by type.
+- Changed: the skeleton's ConnectRPC server logs its start with
+  `InfoContext`, as `log/use-ctx-and-logging-error` asks.
 - Added (experimental, warns): `health/retracted-deps` asks the module
   proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
   service selects on every full run: a `[critical]` retraction fails every
@@ -134,7 +164,8 @@
   of the package and its dependencies. An unchanged second run reads no
   source; editing a package re-analyses it and its dependents. The load
   mode is the union of the active rules' costs: syntax-only runs never
-  type-check, and packages are parsed only on a cache miss.
+  type-check, and packages are parsed only on a cache miss. `--fix`
+  analyses every package, since fixes are not cached.
 - Added: the skeleton's `make verify` runs `make lint`
   (`go tool jimu lint ./...`), so a new service checks itself with the jimu
   version it pins; `make e2e` runs it for every capability combination.

@@ -62,6 +62,22 @@ func TestLoadDescribesTheService(t *testing.T) {
 	}
 }
 
+func TestLoadAnalysesEachFileOnce(t *testing.T) {
+	p := load(t, "./...")
+	units := map[string]string{}
+	for _, pkg := range p.Packages {
+		for _, file := range pkg.CompiledGoFiles {
+			if prev, dup := units[file]; dup {
+				t.Errorf("%s is in two analysis units: %s and %s", file, prev, pkg.ID)
+			}
+			units[file] = pkg.ID
+		}
+	}
+	if len(units) == 0 {
+		t.Fatal("Load returned no files")
+	}
+}
+
 func load(t *testing.T, patterns ...string) *project.Project {
 	t.Helper()
 	dir, err := filepath.Abs("testdata/svc")
