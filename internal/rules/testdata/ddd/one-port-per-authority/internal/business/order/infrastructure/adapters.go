@@ -14,15 +14,21 @@ import (
 	"example.com/svc/internal/business/order/domain"
 )
 
-type payments struct{ client billingv1connect.BillingServiceClient }
+type payments struct {
+	client billingv1connect.BillingServiceClient
+}
 
 func (payments) Authorize(context.Context, string) error { return nil }
 
-type refunds struct{ client billingv1connect.BillingServiceClient }
+type refunds struct {
+	client billingv1connect.BillingServiceClient
+}
 
 func (refunds) Refund(context.Context, string) error { return nil }
 
-type invoices struct{ client billingv1connect.BillingServiceClient }
+type invoices struct {
+	client billingv1connect.BillingServiceClient
+}
 
 func (invoices) Invoice(context.Context, string) error { return nil }
 
