@@ -30,11 +30,11 @@ integration and task contracts grow the same way (`contract/breaking`).
 ALTER TABLE `order` ADD COLUMN `currency` VARCHAR(3) NULL COMMENT 'ISO 4217';
 ```
 
-## schema/layout-and-owner
+## schema/table-owner
 
-A table without a valid `-- Owner:` leaves open whose model it stores.
-Which context alone writes these rows? Name it above `CREATE TABLE`, and
-head each patch segment like the example above.
+A table without a valid `-- Owner:` in `schema.sql` leaves open whose model
+it stores. Which context or runtime module alone writes these rows? Name it
+above `CREATE TABLE`.
 
 ## schema/table-owner-exclusive
 
@@ -44,19 +44,6 @@ or the owner's answer? A copy is a projection table fed by the owner's
 events; an answer comes through the owner's contract from a Port adapter. When this
 context alone maps the table, the `-- Owner:` moves to it.
 
-## schema/naming-and-comments
-
-Tables are lower snake_case and singular, indexes `idx_<columns>` or
-`uniq_<columns>`, and every table and column has a `COMMENT`.
-
-## schema/prohibited-types-and-ddl
-
-MySQL columns use exact types: `decimal` or `bigint` minor units for money,
-`tinyint` or `varchar` for states, `bigint` epoch milliseconds or `date`
-for time. Tables refer to each other by ID columns whose integrity the
-owning context keeps in code, so a context can take its tables with it, and
-behaviour such as triggers or views becomes use cases or projection tables.
-
 ## schema/columns-by-table-role
 
 A table lacking `version` or timestamps is an aggregate missing its
@@ -64,34 +51,13 @@ concurrency columns, or an unmarked read model. Does it hold an aggregate's
 state or a projection? Aggregate tables carry the generated schema's
 standard columns; projections declare `-- Role: projection`.
 
-## schema/do-ddl-and-capability-sync
-
-Every DO field maps a column of its table, and each contrib store the
-service uses has its table as the store's `Schema()` defines it, so the
-code and `schema.sql` describe one database.
-
-## sql/no-orm-autosync
-
-`schema.sql` and its reviewed patches are the one source of the schema;
-xorm `Sync` and `CreateTables` and their variants serve tests and test
-support packages.
-
-## sql/query-shape
-
-SQL literals name their columns, list `INSERT` columns, update and delete
-by primary key after selecting the IDs (in place of `JOIN` or `LIMIT`), and
-match `LIKE` by prefix, so queries survive schema changes and table growth.
-
-## xorm/quoted-column-tag
-
-An `xorm` tag is `-`, `'col'` or `'col' pk`, because bare words switch on
-xorm features (`version` turns on optimistic locking) where repositories
-set versions and timestamps explicitly. `--fix` quotes plain column tags.
-
 ## xorm/do-has-table-name
 
-A struct with `xorm` tags drifted from the generated `do.go`, which keeps
-DOs in infrastructure with a `TableName() string`.
+A struct xorm inserts, updates or reads by key is a table row; declared
+outside infrastructure or without `TableName() string`, its table is
+implicit or its persistence model sits in another layer. Which repository
+maps the table? Declare the row in that repository's infrastructure package
+with `TableName()`; query result shapes need none.
 
 ## ddd/cqrs-query-read-only
 

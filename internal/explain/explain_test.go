@@ -24,10 +24,12 @@ func TestWrite(t *testing.T) {
 		arg  string
 		want []string
 	}{
-		{"no argument lists documents, topics and groups", "", []string{"Documents", "workflow", "layers", "Judgment topics", "expand-contract", "Rule groups", "arch (9)", "test (1)"}},
-		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/forbidden-deps"}},
-		{"a group pattern lists its rules", "test/*", []string{"test rules", "test/no-prod-import-test-pkgs"}},
-		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Severity:  error, fails lint", "go tool jimu explain layers", "## arch/domain-denylist"}},
+		{"no argument lists documents, topics and groups", "", []string{"Documents", "workflow", "layers", "Judgment topics", "expand-contract", "Rule groups", "arch (9)", "style"}},
+		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/pkg-runtime-modules"}},
+		{"a group pattern lists its rules", "log/*", []string{"log rules", "log/no-pii-in-logs-or-oops"}},
+		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Kind:      design", "Severity:  error, fails lint", "go tool jimu explain layers", "## arch/domain-denylist"}},
+		{"a style rule prints the style section", "lifecycle/no-init", []string{"Kind:      style", "go tool jimu explain style", "## lifecycle/no-init"}},
+		{"a contract rule prints its go doc target and no section", "outbox/handler-name-unique", []string{"Kind:      contract", "Contract:  go doc github.com/go-jimu/components/event/outbox"}},
 		{"a topic prints the document opening and its section", "ports", []string{"go tool jimu explain contexts", "## Ports"}},
 		{"a document prints whole", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},
 	}
@@ -58,11 +60,11 @@ func TestWriteIndexListsGroupsInsteadOfRules(t *testing.T) {
 
 func TestWriteGroupListsOnlyThatGroup(t *testing.T) {
 	var out bytes.Buffer
-	if err := explain.Write(&out, "test"); err != nil {
+	if err := explain.Write(&out, "log"); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "arch/") {
-		t.Errorf("group test lists arch rules:\n%s", out.String())
+		t.Errorf("group log lists arch rules:\n%s", out.String())
 	}
 }
 
@@ -93,8 +95,14 @@ func TestEveryRuleHasOneSection(t *testing.T) {
 		}
 	}
 	for _, r := range rules.All() {
-		if docs := seen[r.ID]; len(docs) != 1 {
+		docs := seen[r.ID]
+		switch {
+		case r.Kind == rules.KindContract && len(docs) > 0:
+			t.Errorf("contract rule %s has a section in %q; its component's go doc states the contract", r.ID, docs)
+		case r.Kind != rules.KindContract && len(docs) != 1:
 			t.Errorf("%s has a section in %q, want exactly one document", r.ID, docs)
+		case r.Kind == rules.KindStyle && docs[0] != "style":
+			t.Errorf("style rule %s has its section in %s, want style", r.ID, docs[0])
 		}
 	}
 	for name, docs := range seen {

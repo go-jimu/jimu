@@ -92,15 +92,21 @@ func writeGroup(w io.Writer, group string) {
 }
 
 func writeRule(w io.Writer, r rules.Rule) error {
+	fmt.Fprintf(w, "%s\n\n", r.ID)
+	fmt.Fprintf(w, "Kind:      %s\n", r.Kind)
+	fmt.Fprintf(w, "Checks:    %s\n", r.Checks)
+	fmt.Fprintf(w, "Severity:  %s\n", severityText(r))
+	fmt.Fprintf(w, "Active:    %s\n", activeText(r))
+	fmt.Fprintf(w, "Mechanism: %s, cost %s, %s scope\n", r.Mechanism, r.Cost, r.Scope)
+	if r.Kind == rules.KindContract {
+		fmt.Fprintf(w, "Contract:  %s states it\n", r.GoDoc.Command())
+		return nil
+	}
 	d, s, ok := Lookup(r.ID)
 	if !ok || s == nil {
 		return fmt.Errorf("rule %s has no section in an embedded document", r.ID)
 	}
-	fmt.Fprintf(w, "%s\n\n", r.ID)
-	fmt.Fprintf(w, "Checks:    %s\n", r.Checks)
-	fmt.Fprintf(w, "Severity:  %s\n", severityText(r))
-	fmt.Fprintf(w, "Active:    %s\n", activeText(r))
-	fmt.Fprintf(w, "Mechanism: %s, cost %s, %s scope\n\n", r.Mechanism, r.Cost, r.Scope)
+	fmt.Fprintln(w)
 	writeSection(w, d, *s)
 	return nil
 }

@@ -31,9 +31,11 @@ transaction; follow it.
 
 ## tx/app-transactor-only
 
-Application holding `*transaction.Manager` has drifted from the generated
-`application.go`, which depends on the `transaction.Transactor` port that
-tests stub; follow it.
+Application holding `*transaction.Manager`, or transport and domain reaching
+for transaction machinery, moves the transaction boundary out of the use
+case. Which use case owns this unit of work? Open it there through the
+`transaction.Transactor` port; transport maps only the `transaction` error
+values, such as `ErrConflict`, to protocol codes.
 
 ## tx/no-nested-within
 
@@ -77,34 +79,9 @@ A must-run Event Handler that writes calls `outbox.MarkDone(ctx)` as the
 last step of its own `Within` callback, so its writes and its outbox record
 commit together and a crash before the commit replays both.
 
-## idempotency/scope-unique
-
-`idempotency.Request.Scope` is a constant `<ctx>.<operation>`, unique in
-the repository: the Guard keys records by scope and client key, so a shared
-scope would let two operations replay each other's results.
-
-## idempotency/fingerprint-no-secret
-
-The fingerprint digests a dedicated struct of the request fields a retry
-repeats, leaving passwords, tokens and credentials out, because the digest
-is stored unsalted in `idempotency_records`.
-
-## idempotency/snapshot-json-tags
-
-`Do[Res]` and `DoWithin[Res]` store the result as JSON and return the
-stored copy to a retry, so every exported field of `Res` carries a `json`
-tag and a retry after a deploy that renamed a field still decodes.
-
 ## ddd/outcome-unknown-before-cancel
 
 Error mapping that matches `context.Canceled` before
 `transaction.ErrOutcomeUnknown` reports a possibly committed write as
 cancelled; the generated `transport/connectrpc/error.go` matches the
 unknown outcome first, so follow it.
-
-## retry/predicate-safety
-
-`retry.Do` and `DoValue` name the transient errors they repeat with
-`WithErrors` or `WithIf`. `transaction.ErrOutcomeUnknown` goes back to the
-caller, since the first attempt may have committed, and the caller resolves
-it with its idempotency key.
