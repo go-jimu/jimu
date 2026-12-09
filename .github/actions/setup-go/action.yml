@@ -30,7 +30,7 @@ runs:
       run: |
         prefix="go-${RUNNER_OS}-${{ steps.go.outputs.go-version }}-${GITHUB_JOB}-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=$prefix${{ hashFiles('go.sum', 'internal/skeleton/**', 'template/go.sum') }}" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ hashFiles('go.sum', 'internal/skeleton/**', 'template/go.sum') }}" >> "$GITHUB_OUTPUT"
     - id: restore
       uses: actions/cache/restore@v6
       with:
