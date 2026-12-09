@@ -8,7 +8,8 @@
 // that alone; Listing.Parse then loads syntax (and types) for the units the
 // caller needs. Load is List followed by Parse of every unit. Roles come from import paths alone
 // (Classify): internal/business/<ctx>/<layer>/..., internal/pkg/...,
-// cmd/..., gen/.... Dependency categories and capabilities come from the
+// cmd/..., gen/... (Model.Role also classifies the generated-code root
+// buf.gen.yaml names, such as gen/go, as gen). Dependency categories and capabilities come from the
 // known-package index in known.go; LookupSymbol and Model.Uses resolve known
 // symbols, so a rename in components changes one table row.
 //
@@ -23,7 +24,8 @@
 // ParsePatch: clauses they do not model are skipped, so generated columns,
 // partitions, prefix or descending indexes and escaped quotes read cleanly),
 // configs/<entry>/defaults.yml (go.yaml.in/yaml/v3), local .proto files
-// (ParseProto), gen/ file headers, go.mod, buf.yaml, the Makefile's
+// (ParseProto), buf.gen.yaml's generated-code root (GenRoot, default gen)
+// and the headers of the Go files below it, go.mod, buf.yaml, the Makefile's
 // BUF_VERSION and README.md headings. The schema, MySQL and local contracts
 // capabilities come from them. Rules read these facts and never re-read the
 // files.
