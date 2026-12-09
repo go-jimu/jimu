@@ -169,7 +169,7 @@ func authorityOf(m *project.Model, n *types.Named, pointer bool) string {
 	_, isStruct := n.Underlying().(*types.Struct)
 	module := m.ModuleOf(pkg.Path())
 	switch {
-	case !isInterface && !(pointer && isStruct), module == "", strings.HasPrefix(module, "github.com/go-jimu/"), len(project.Categorize(pkg.Path())) > 0:
+	case !isInterface && (!pointer || !isStruct), module == "", strings.HasPrefix(module, "github.com/go-jimu/"), len(project.Categorize(pkg.Path())) > 0:
 		return ""
 	}
 	return "client module " + module

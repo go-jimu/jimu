@@ -208,7 +208,7 @@ func (a *Artifacts) readGoMod(root string) error {
 
 // ReadGoMod reads the go.mod at the module root; a missing file is an fs.ErrNotExist error.
 func ReadGoMod(root string) (GoMod, error) {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod")) //nolint:gosec // go.mod of the module jimu runs in.
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return GoMod{}, fmt.Errorf("read go.mod: %w", err)
 	}
@@ -240,7 +240,7 @@ func (a *Artifacts) readBuf(root string) error {
 
 // ReadBufVersion returns the BUF_VERSION the module root's Makefile pins, or "" when it pins none.
 func ReadBufVersion(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "Makefile")) //nolint:gosec // Makefile of the module jimu runs in.
+	data, err := os.ReadFile(filepath.Join(root, "Makefile"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

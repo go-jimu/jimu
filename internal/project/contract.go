@@ -77,7 +77,7 @@ func recogniseContract(files []string) (Contract, bool, error) {
 }
 
 func generator(file string) (string, error) {
-	f, err := os.Open(file) //nolint:gosec // A Go file go list reported for a package the service uses.
+	f, err := os.Open(file)
 	if err != nil {
 		return "", fmt.Errorf("read the generated-code header: %w", err)
 	}
