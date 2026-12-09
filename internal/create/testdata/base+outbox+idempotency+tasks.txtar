@@ -148,8 +148,8 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with pkg.Lifecycle last so every handler is bound before the
-// runtimes start.
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
@@ -235,12 +235,12 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort handlers.
+  # The best-effort Event Handlers.
   buffer-size: 1024
   workers: 4
   handler-timeout: 10s
-# The Relay of the must-run handlers. A record's handler must finish within
-# lease: its ctx ends there, and the record is retried.
+# The Relay of the must-run Event Handlers. A record's Event Handler must
+# finish within lease: its ctx ends there, and the record is retried.
 outbox:
   # Names this instance in record leases; empty means the hostname, which is
   # the pod name in Kubernetes.
@@ -418,10 +418,10 @@ func (o Option) validateAddress() error {
 	return nil
 }
 
-// Server is what bounded contexts register their handlers on.
+// Server is what bounded contexts register their RPC Handlers on.
 type Server interface {
-	// Registry is the connect.Server that generated code registers handlers
-	// on; Start mounts only the services registered before it.
+	// Registry is the connect.Server that generated code registers RPC
+	// Handlers on; Start mounts only the services registered before it.
 	Registry() *connect.Server
 	// Address returns the bound address after Start, the configured one before.
 	Address() string
@@ -1067,8 +1067,8 @@ func NewCarrier(logger *slog.Logger) *Carrier {
 	return &Carrier{logger: logger}
 }
 
-// Intercept returns the server interceptor, which recovers a handler panic as
-// CodeInternal.
+// Intercept returns the server interceptor, which recovers an RPC Handler panic
+// as CodeInternal.
 func (c *Carrier) Intercept() connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
@@ -1567,7 +1567,7 @@ func TestNullTimestamp(t *testing.T) {
 // Tracing: the pool makes one client span per statement, prepare, transaction
 // begin, commit, and rollback, holding the SQL text with placeholders and never
 // argument values, which carry personal data. A span starts only under a
-// caller span (an RPC, a Message Handler, a Domain Event handler run), so the
+// caller span (an RPC, a Message Handler, an Event Handler run), so the
 // startup ping and the Relay's polling start no one-span traces. DSN leaves
 // interpolateParams off, so a statement with arguments shows as
 // "sql.conn.prepare" then "sql.stmt.query" or "sql.stmt.exec"; turning it on
@@ -1751,7 +1751,7 @@ import (
 )
 
 // XormSlog is the xorm log.Logger that writes through slog; its level is the
-// handler's, so SetLevel changes nothing.
+// slog handler's, so SetLevel changes nothing.
 type XormSlog struct {
 	logger *slog.Logger
 	isShow bool
@@ -1805,7 +1805,7 @@ func (l *XormSlog) Warnf(format string, v ...any) {
 	l.logger.Warn(fmt.Sprintf(format, v...))
 }
 
-// Level returns the most verbose level the handler enables, or LOG_OFF.
+// Level returns the most verbose level the slog handler enables, or LOG_OFF.
 func (l *XormSlog) Level() log.LogLevel {
 	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
 		if l.logger.Enabled(context.TODO(), level) {
@@ -2821,11 +2821,11 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 -- internal/pkg/eventbus/eventbus.go --
 // Package eventbus builds the best-effort Domain Event dispatcher and picks the
 // event.Dispatcher use cases dispatch to: the Outbox when the outbox
-// capability is composed, which records events for must-run handlers in the
-// use case's transaction and hands every committed event on, otherwise the
-// best-effort dispatcher itself. Every handler run stays on the trace of the
-// request that raised the event, under a span of its own, and logs through the
-// ctx's logger.
+// capability is composed, which records events for must-run Event Handlers in
+// the use case's transaction and hands every committed event on, otherwise the
+// best-effort dispatcher itself. Every Event Handler run stays on the trace of
+// the request that raised the event, under a span of its own, and logs through
+// the ctx's logger.
 package eventbus
 
 import (
@@ -2870,8 +2870,8 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// NewBestEffort creates the in-memory dispatcher for handlers whose effect may
-// be lost, bound with event.Bind.
+// NewBestEffort creates the in-memory dispatcher for Event Handlers whose
+// effect may be lost, bound with event.Bind.
 func NewBestEffort(
 	config Config,
 	logger *slog.Logger,
@@ -3408,8 +3408,8 @@ type lifecycleIn struct {
 }
 
 // Lifecycle runs every contributed Runtime in one lifecycle.Group that one Fx
-// hook starts and shuts down; list it after every module, so handlers are
-// bound before the runtimes start.
+// hook starts and shuts down; list it after every module, so RPC, Event,
+// Message, and Task Handlers are bound before the runtimes start.
 //
 // Shutdown lets each runtime finish its running work; unfinished records and
 // messages wait for the next instance or redelivery, and only the best-effort
@@ -3652,10 +3652,11 @@ func TestConfigValidate(t *testing.T) {
 }
 -- internal/pkg/outbox/outbox.go --
 // Package outbox is the outbox capability: the Outbox on the business
-// database, which records a use case's events for must-run handlers in its
-// transaction, and the Relay that runs them after commit until they succeed.
-// Contexts bind must-run handlers with outbox.Bind of components/event/outbox;
-// eventbus.NewDispatcher makes the Outbox the event.Dispatcher of use cases.
+// database, which records a use case's events for must-run Event Handlers in
+// its transaction, and the Relay that runs them after commit until they
+// succeed. Contexts bind must-run Event Handlers with outbox.Bind of
+// components/event/outbox; eventbus.NewDispatcher makes the Outbox the
+// event.Dispatcher of use cases.
 package outbox
 
 import (
@@ -3829,13 +3830,13 @@ func TestMySQLOutboxSchemaMatchesStore(t *testing.T) {
 // task.Registrar and schema registry that bounded contexts bind Task Handlers
 // to with task.Bind, and the worker that runs them.
 //
-// Every enqueued task carries the trace of its Enqueue ctx. Every bound
-// handler continues that trace under a span of its own, logs its outcome
+// Every enqueued task carries the trace of its Enqueue ctx. Every bound Task
+// Handler continues that trace under a span of its own, logs its outcome
 // through the ctx's logger, and turns a panic into an error; see "Middleware"
 // in package task.
 //
 // Module runs the worker in pkg.Lifecycle; the client closes in its Fx
-// stop hook afterwards, once the Relay, whose must-run handlers enqueue
+// stop hook afterwards, once the Relay, whose must-run Event Handlers enqueue
 // through it, has shut down.
 package task
 
@@ -3958,7 +3959,7 @@ func NewTask(
 	}, nil
 }
 
-// chainingRegistrar registers each handler on the worker wrapped in the
+// chainingRegistrar registers each Task Handler on the worker wrapped in the
 // process's task middleware.
 type chainingRegistrar struct {
 	worker     task.Registrar
@@ -4052,11 +4053,11 @@ const defaultServiceName = "order"
 var Propagator propagation.TextMapPropagator = propagation.TraceContext{}
 
 // ObservePropagator is Propagator for the go-jimu runtimes, which carry a
-// request's trace context to later handler runs.
+// request's trace context to later Event, Message, and Task Handler runs.
 var ObservePropagator observe.Propagator = otelobs.NewPropagator(Propagator)
 
 // NewObserver returns the go-jimu runtimes' observe.Observer, which records one
-// span per handler run.
+// span per Event, Message, or Task Handler run.
 func NewObserver(tracerProvider trace.TracerProvider) observe.Observer {
 	return otelobs.NewTraceObserver(tracerProvider)
 }
