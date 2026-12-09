@@ -3,7 +3,7 @@ module example.com/svc
 go 1.26.0
 
 require (
-	github.com/go-jimu/components v0.0.0
+	github.com/go-jimu/components v1.0.0
 	go.uber.org/fx v0.0.0
 )
 

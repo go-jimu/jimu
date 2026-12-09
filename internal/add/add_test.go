@@ -304,6 +304,51 @@ func TestPlanUsesTheEntryAndDatabaseNamed(t *testing.T) {
 	}
 }
 
+// The table add appends to schema.sql also arrives in a new patch headed by Intent, Compatibility and Reversal.
+func TestPlanCreatesTheTableInANewPatch(t *testing.T) {
+	dir := newService(t)
+
+	c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order"}, tools(&fakeGo{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := created(t, c, "migrations/mysql/patches/0001_create_order.sql")
+	lines := strings.SplitN(patch, "\n", 4)
+	for i, header := range []string{"-- Intent: ", "-- Compatibility: ", "-- Reversal: DROP TABLE `order`;"} {
+		if !strings.HasPrefix(lines[i], header) {
+			t.Errorf("patch line %d = %q, want it to start with %q", i+1, lines[i], header)
+		}
+	}
+	if !strings.Contains(lines[3], "CREATE TABLE `order` (") {
+		t.Errorf("patch does not create the order table:\n%s", patch)
+	}
+}
+
+// The patch takes the number after the highest one in patches/, so it never replaces an existing patch.
+func TestPlanNumbersThePatchAfterTheExistingOnes(t *testing.T) {
+	dir := newService(t)
+	write(t, dir, "migrations/mysql/patches/0001_create_user.sql", "-- Intent: x\n")
+	write(t, dir, "migrations/mysql/patches/0007_add_email.sql", "-- Intent: y\n")
+	write(t, dir, "migrations/mysql/patches/notes.txt", "9999\n")
+
+	c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order"}, tools(&fakeGo{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created(t, c, "migrations/mysql/patches/0008_create_order.sql")
+}
+
+func created(t *testing.T, c add.Context, name string) string {
+	t.Helper()
+	for _, f := range c.Plan.Files {
+		if f.Path == name {
+			return string(f.Data)
+		}
+	}
+	t.Fatalf("plan creates no %s; it creates %s", name, strings.Join(c.Plan.Paths(), ", "))
+	return ""
+}
+
 // A context named like an identifier of main.go is imported under another name.
 func TestPlanAliasesAContextNamedLikeAnEntryIdentifier(t *testing.T) {
 	dir := newService(t)

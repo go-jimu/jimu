@@ -10,6 +10,7 @@ import (
 
 var tableOwnerExclusive = Rule{
 	ID:        "schema/table-owner-exclusive",
+	Kind:      KindDesign,
 	Checks:    "`TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic)",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
@@ -20,15 +21,16 @@ var tableOwnerExclusive = Rule{
 }
 
 var doDDLAndCapabilitySync = Rule{
-	ID:          "schema/do-ddl-and-capability-sync",
-	Checks:      "DO columns match the owning table; each enabled store capability has its tables",
-	Severity:    SeverityError,
-	Mechanism:   MechArtifact,
-	Cost:        CostArtifacts,
-	When:        []project.Capability{project.CapSchema},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
+	ID:        "schema/do-ddl-and-capability-sync",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
+	Checks:    "DO columns match the owning table; each enabled store capability has its tables",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapSchema},
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
 }
 
 type schemaTable struct {
@@ -140,7 +142,7 @@ func checkDODDLAndCapabilitySync(m *project.Model, facts []any) []Finding {
 }
 
 func doGuide(change string) Guidance {
-	return Guidance{Design: "Every DO maps a table that schema.sql creates, column for column", Change: change}
+	return Guidance{Design: "The data object and schema.sql describe different tables, so its inserts and reads fail against the migrated database", Change: change}
 }
 
 func storeFindings(m *project.Model) []Finding {
@@ -150,7 +152,7 @@ func storeFindings(m *project.Model) []Finding {
 			continue
 		}
 		guide := Guidance{
-			Design: "Each contrib store the service uses has its table in schema.sql as the store's Schema() defines it",
+			Design: "The store's table in schema.sql differs from what its Schema() defines, so the store fails its first write against the migrated database",
 			Change: fmt.Sprintf("Copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/pkg package that builds the store", store.Symbol, store.Table),
 		}
 		st, ok := storeSchemaTable(m, store)

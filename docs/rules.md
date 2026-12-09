@@ -49,7 +49,7 @@ the same change as the rule.
 | `arch/provider-placement` | design | each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; connect servers in transport, clients in infrastructure, interceptors and server composition in `internal/pkg`, handler registration in the context root package; fx in the context root package, `internal/pkg` and `cmd`; kafka/franz-go and asynq, which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database` | error | import | syntax | always | implemented |
 | `arch/contract-visibility` | design | private and public contracts in the owner's transport and root package and in other contexts' infrastructure; integration contracts in the owner's infrastructure and in other contexts' transport and infrastructure; task contracts in the owner's application and transport; external contracts named outside `<ctx>.<audience>.v<N>` in transport, infrastructure and the root package; `cmd` uses any contract | error | import | syntax | always | implemented |
 | `arch/entrypoint-and-pkg-isolation` | design | `cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts | error | import | syntax | always | implemented |
-| `arch/pkg-runtime-modules` | design | each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes | error | custom | types | always | planned |
+| `arch/pkg-runtime-modules` | design | each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes | error | custom | types | always | implemented |
 | `arch/no-generic-package-names` | design | a context holds its root package and the layer packages `domain`, `application`, `infrastructure`, `transport`; packages below a layer carry the name of what they own rather than `common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`, `models` | error | import | syntax | always | implemented |
 
 ## Transactions, events and async reliability
@@ -84,10 +84,10 @@ the same change as the rule.
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
 | `lifecycle/last-in-fx-options` | contract | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | implemented |
-| `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | planned |
-| `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | planned |
+| `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | implemented |
+| `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | implemented |
 | `wiring/context-module-shape` | design | each context's root package exposes one `fx.Module("business.<ctx>", ...)` | error | custom | syntax | always | implemented |
-| `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
+| `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
 
 ## DDD model and placement
 
@@ -112,7 +112,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error from outside the module is wrapped where the module first takes it over, and errors returned by the module's own functions pass up unchanged | warning | custom | ssa | always | implemented |
+| `err/oops-at-origin` | style | an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt | warning | custom | ssa | always | implemented |
 | `log/no-pii-in-logs-or-oops` | style | `slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out | error | custom | syntax | always | implemented |
 | `log/use-ctx-and-logging-error` | style | services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case | error | symbol | types | always | implemented |
 | `log/no-log-and-return-or-silent-drop` | style | a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it | warning | custom | ssa | always | implemented |
@@ -121,10 +121,10 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | planned |
+| `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | implemented |
 | `schema/table-owner-exclusive` | design | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | implemented |
 | `schema/columns-by-table-role` | design | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | implemented |
-| `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | planned |
+| `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | implemented |
 | `schema/prohibited-types-and-ddl` | style | MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | implemented |
 | `schema/do-ddl-and-capability-sync` | contract | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | implemented |
 | `schema/mysql-storage-and-collation` | contract | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | implemented |
@@ -146,7 +146,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive | error | artifact | artifacts | always | planned |
+| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive | error | artifact | artifacts | always | implemented |
 | `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
 | `hygiene/readme-pointers` | style | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | implemented |
 

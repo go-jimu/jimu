@@ -12,15 +12,15 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-var oopsNoDoubleWrap = Rule{
-	ID:          "err/oops-no-double-wrap",
-	Checks:      "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
-	Severity:    SeverityWarning,
-	Mechanism:   MechCustom,
-	Cost:        CostSSA,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    ssaRule("err/oops-no-double-wrap", "Errors are wrapped once, at their origin.", checkDoubleWrap),
+var oopsAtOrigin = Rule{
+	ID:        "err/oops-at-origin",
+	Kind:      KindStyle,
+	Checks:    "an error becomes an `oops` error once, where it starts: an error from a library outside the module and go-jimu is wrapped where the module first takes it over, and errors returned by the module's own functions and go-jimu components pass up unchanged; test support packages are exempt",
+	Severity:  SeverityWarning,
+	Mechanism: MechCustom,
+	Cost:      CostSSA,
+	Scope:     ScopePackage,
+	Analyzer:  ssaRule("err/oops-at-origin", "Errors are wrapped once, at their origin.", checkDoubleWrap),
 }
 
 func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
@@ -44,7 +44,49 @@ func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
 				Change: "Return the error as it is, and add any context with oops.With where " + callName(origin) + " creates it",
 			})
 		})
+		checkTakenOver(m, rep, fn)
 	}
+}
+
+func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
+	if strings.HasSuffix(fn.Pkg.Pkg.Name(), "test") || fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
+		return
+	}
+	for _, b := range fn.Blocks {
+		ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		if !ok || len(ret.Results) == 0 {
+			continue
+		}
+		for _, origin := range externalOrigins(m, fn, ret.Results[len(ret.Results)-1], map[ssa.Value]bool{}) {
+			rep.report(ret.Pos(), fn.Name()+" returns the error "+callName(origin)+" returns without oops", Guidance{
+				Design: "An error from outside the module becomes an oops error where the module takes it over, so it carries a stack trace and context from that point",
+				Change: "Wrap it once with oops.Wrap, or oops.With(...).Wrap to add context, before returning it",
+			})
+		}
+	}
+}
+
+func goJimu(path string) bool {
+	return path == "github.com/samber/oops" || strings.HasPrefix(path, "github.com/go-jimu/")
+}
+
+func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[ssa.Value]bool) []*types.Func {
+	if seen[v] {
+		return nil
+	}
+	seen[v] = true
+	if phi, ok := v.(*ssa.Phi); ok {
+		var out []*types.Func
+		for _, e := range phi.Edges {
+			out = append(out, externalOrigins(m, fn, e, seen)...)
+		}
+		return out
+	}
+	origin := errorOrigin(v)
+	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || goJimu(origin.Pkg().Path()) || origin.Name() == fn.Name() || origin.Name() == "Unwrap" {
+		return nil
+	}
+	return []*types.Func{origin}
 }
 
 func returnsWrapped(m *project.Model, pkg *ssa.Package, f *types.Func, depth int) bool {
@@ -130,14 +172,14 @@ func sensitiveKey(key string) bool {
 }
 
 var noPIIInLogsOrOops = Rule{
-	ID:          "log/no-pii-in-logs-or-oops",
-	Checks:      "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostSyntax,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
+	ID:        "log/no-pii-in-logs-or-oops",
+	Kind:      KindStyle,
+	Checks:    "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
 }
 
 var slogAttrs = map[string]bool{"String": true, "Int": true, "Int64": true, "Uint64": true, "Float64": true, "Bool": true, "Time": true, "Duration": true, "Any": true, "Group": true}
@@ -207,14 +249,14 @@ func kvKeys(imports map[string]string, args []ast.Expr, start int) []ast.Expr {
 }
 
 var noLogAndReturn = Rule{
-	ID:          "log/no-log-and-return-or-silent-drop",
-	Checks:      "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
-	Severity:    SeverityWarning,
-	Mechanism:   MechCustom,
-	Cost:        CostSSA,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
+	ID:        "log/no-log-and-return-or-silent-drop",
+	Kind:      KindStyle,
+	Checks:    "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
+	Severity:  SeverityWarning,
+	Mechanism: MechCustom,
+	Cost:      CostSSA,
+	Scope:     ScopePackage,
+	Analyzer:  ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
 }
 
 func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {

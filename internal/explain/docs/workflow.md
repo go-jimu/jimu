@@ -52,13 +52,13 @@ and the design change that resolves it:
 <rule> [<severity>]: <file>:<line>:<column>: <found>. <design>: <principle>. <change>. See go tool jimu explain <rule>.
 ```
 
-Engineering rules (tooling, security, hygiene) have no domain abstraction
-behind them and read `<found>. <target>. <change>.`. Make the design
-change, then run lint again. `go tool jimu explain <rule>`
-teaches the design behind the rule and the question that leads to it.
-`go tool jimu lint --fix ./...` applies the fixes a rule marks safe (such as
-`uuid.Must(uuid.NewV7())` for `uuid.New()`), lints again and reports what
-remains.
+That is a design rule. A contract rule guards the correct use of a go-jimu
+component and reads `<found>. <runtime consequence>. <change>. See go doc
+<package> <Symbol>.`: the component's go doc states the contract. A style
+rule guards a house convention and reads `<found>. <convention and its
+reason>. <change>.`, explained in `go tool jimu explain style`. Make the
+change, then run lint again. `go tool jimu explain <rule>` teaches the
+design behind a design rule and the question that leads to it.
 An `error` fails lint and a `warning` informs; fix both in the change that
 introduced them. `--json`
 prints the same result as one JSON object, and the exit code is 0 when no

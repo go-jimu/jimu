@@ -22,3 +22,15 @@ type Archive interface { // want `port Archive declares Close`
 	io.Closer
 	Store(ctx context.Context, receipt []byte) error
 }
+
+// Updates subscribes to order updates.
+type Updates interface {
+	Subscribe(ctx context.Context, orderID string) (Subscription, error) // allowed
+}
+
+// Subscription is the handle Updates.Subscribe returns.
+type Subscription interface {
+	Next(ctx context.Context) (string, error)
+	Close() error    // allowed: a handle a port method returns may have Close
+	Shutdown() error // want `port Subscription declares Shutdown`
+}

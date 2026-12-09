@@ -14,16 +14,17 @@ import (
 
 const fxPath = "go.uber.org/fx"
 
-const modulePrinciple = "a bounded context composes itself in its module (<ctx>.go)"
+const modulePrinciple = "a bounded context composes itself in its module, declared in the context's root package"
 
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
-	Checks:    "each context has `<ctx>.go` exposing `fx.Module(\"business.<ctx>\", ...)`, and `application.go` when it has `application/`",
+	Kind:      KindDesign,
+	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("wiring/context-module-shape", "Every context has its module file.", checkContextModuleShape),
+	Analyzer:  customRule("wiring/context-module-shape", "Every context has one module in its root package.", checkContextModuleShape),
 }
 
 func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -31,44 +32,33 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 	if role.Context == "" || len(files) == 0 {
 		return
 	}
+	if role.Layer != project.LayerRoot {
+		checkContextRootExists(pass, m, role, files[0])
+		return
+	}
 	module := "business." + role.Context
-	switch {
-	case role.Layer == project.LayerRoot:
-		for _, f := range files {
-			if fileName(pass, f) == role.Context+".go" {
-				if !declaresModule(f, module) {
-					reportAt(pass, f.Name.Pos(), role.Context+".go declares no fx.Module named "+module, Guidance{
-						Design:    "The module file has drifted from the generated shape, so the context lacks its single composition point",
-						Principle: modulePrinciple,
-						Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) there with the context's fx.Provide and fx.Invoke options, as jimu add generates it",
-					})
-				}
-				return
-			}
-		}
-		reportAt(pass, files[0].Name.Pos(), "context "+role.Context+" has no "+role.Context+".go", Guidance{
-			Design:    "The context's module file is missing, so the context lacks its single composition point",
+	var found []ast.Expr
+	for _, f := range files {
+		found = append(found, moduleDecls(f, module)...)
+	}
+	if len(found) == 0 {
+		reportAt(pass, files[0].Name.Pos(), "the root package of context "+role.Context+" declares no fx.Module named "+module, Guidance{
+			Design:    "The root package has drifted from the generated shape, so the context lacks its single composition point",
 			Principle: modulePrinciple,
-			Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"" + module + "\", ...), as jimu add generates it",
+			Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) in the root package with the context's fx.Provide and fx.Invoke options, as jimu add generates it",
 		})
-	case role.Layer == project.LayerApplication && role.Sub == "":
-		checkContextRootExists(pass, m, role, files[0])
-		for _, f := range files {
-			if fileName(pass, f) == "application.go" {
-				return
-			}
-		}
-		reportAt(pass, files[0].Name.Pos(), "package application of context "+role.Context+" has no application.go", Guidance{
-			Design:    "The application package has drifted from the generated shape, so its use cases lack a visible entry",
-			Principle: "a context's application layer exposes its use cases through one Application type",
-			Change:    "Declare the Application type and NewApplication in application.go, following the generated code",
+	}
+	for _, extra := range found[min(1, len(found)):] {
+		reportAt(pass, extra.Pos(), "the root package of context "+role.Context+" declares a second fx.Module named "+module, Guidance{
+			Design:    "The context composes itself in two places, so the entry can miss or duplicate part of it",
+			Principle: modulePrinciple,
+			Change:    "Merge the options into the one Module and let the entry list that Module",
 		})
-	default:
-		checkContextRootExists(pass, m, role, files[0])
 	}
 }
 
-func declaresModule(f *ast.File, module string) bool {
+func moduleDecls(f *ast.File, module string) []ast.Expr {
+	var out []ast.Expr
 	imports := importNames(f)
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
@@ -84,13 +74,13 @@ func declaresModule(f *ast.File, module string) bool {
 				call, ok := ast.Unparen(v).(*ast.CallExpr)
 				if ok && isPkgCall(imports, call, fxPath, "Module") && len(call.Args) > 0 {
 					if name, ok := stringLit(call.Args[0]); ok && name == module {
-						return true
+						out = append(out, call)
 					}
 				}
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.Role, first *ast.File) {
@@ -102,13 +92,14 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
 		Design:    "The context's root package is missing, so the context lacks its single composition point",
 		Principle: modulePrinciple,
-		Change:    "Create " + project.ContextDir(role.Context) + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
+		Change:    "Create the root package " + project.ContextDir(role.Context) + " declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
 	})
 }
 
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
-	Checks:    "every eventhandler, messagehandler, taskhandler and connectrpc handler reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in `<context>.go`; `fx.Provide` alone leaves it unbound",
+	Kind:      KindDesign,
+	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -116,7 +107,7 @@ var handlersBoundInModule = Rule{
 	Analyzer:  customRule("wiring/handlers-bound-in-module", "Every provided handler is bound.", checkHandlersBound),
 }
 
-var handlerRegistration = regexp.MustCompile(`^(Register\w*Handler|Bind)$`)
+var handlerRegistration = regexp.MustCompile(`^(Register\w*|Bind|Subscribe)$`)
 
 type providedHandler struct {
 	arg    ast.Expr
@@ -153,7 +144,7 @@ func checkHandlersBound(pass *analysis.Pass, m *project.Model, role project.Role
 			reportAt(pass, p.arg.Pos(), p.name+" is provided, and no fx.Invoke passes its handler to a registration function", Guidance{
 				Design:    "The handler is provided and left unbound, so its route or subscription stays inactive",
 				Principle: modulePrinciple + ", binding every handler it provides",
-				Change:    "Add an fx.Invoke in " + role.Context + ".go that passes the handler to its Register*Handler or Bind call, as the generated handlers are bound",
+				Change:    "Add an fx.Invoke to the context's Module that passes the handler to its registration call (Register*Handler, Bind or Subscribe), as the generated handlers are bound",
 			})
 		}
 	}
@@ -163,11 +154,11 @@ func providedHandlers(pass *analysis.Pass, m *project.Model, args []ast.Expr) []
 	var out []providedHandler
 	for _, arg := range args {
 		fn, ok := referencedFunc(pass.TypesInfo, arg)
-		if !ok || fn.Pkg() == nil || !strings.HasPrefix(fn.Name(), "New") || !isHandlerPackage(m.Role(fn.Pkg().Path())) {
+		if !ok || fn.Pkg() == nil || !inModule(m, fn.Pkg().Path()) {
 			continue
 		}
 		sig := fn.Signature()
-		if sig.Results().Len() == 0 {
+		if sig.Results().Len() == 0 || !isHandlerType(sig.Results().At(0).Type(), pass.Pkg) {
 			continue
 		}
 		out = append(out, providedHandler{arg: arg, name: fn.Pkg().Name() + "." + fn.Name(), result: sig.Results().At(0).Type()})
@@ -241,14 +232,15 @@ func containsType(ts []types.Type, t types.Type) bool {
 }
 
 var lastInFxOptions = Rule{
-	ID:          "lifecycle/last-in-fx-options",
-	Engineering: true,
-	Checks:      "the entry's `Lifecycle` module comes after every capability and context module",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostSyntax,
-	Scope:       ScopePackage,
-	Analyzer:    customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
+	ID:        "lifecycle/last-in-fx-options",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Lifecycle"},
+	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
 }
 
 func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -271,7 +263,7 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 					lifecycle = arg
 				case ok && lifecycle != nil && strings.HasSuffix(name, "Module"):
 					reportAt(pass, lifecycle.Pos(), "pkg.Lifecycle comes before "+types.ExprString(arg), Guidance{
-						Design: "The entry lists pkg.Lifecycle after every module, so every handler is bound before the runtimes start",
+						Design: "Lifecycle starts the runtimes when its module is reached, so the handlers of modules listed after it are unbound while requests and messages already arrive",
 						Change: "Place pkg.Lifecycle after " + types.ExprString(arg),
 					})
 					return true

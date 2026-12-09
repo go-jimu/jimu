@@ -7,16 +7,19 @@ import (
 )
 
 // ExpireOrders expires stale orders.
-var ExpireOrders = task.Definition{Kind: "order.expire-stale.v1"} // global `internal/business/order/application/task registers task kind "order.expire-stale.v1", also registered at internal/business/order/application/task/remind.go:\d+\. Each task kind is unique`
+var ExpireOrders = task.Definition{Kind: "order.expire-stale.v1"} // global `internal/business/order/application/task registers task kind "order.expire-stale.v1", also registered at internal/business/order/application/task/remind.go:\d+\. Two definitions with one kind`
 
 // SendReceipt sends a receipt.
 var SendReceipt = task.Definition{Kind: "order.send_receipt.v2", Queue: "low"} // allowed
 
+// RemindInvoice uses several segments between context and version.
+var RemindInvoice = task.Definition{Kind: "order.invoice.reminder.v1"} // allowed
+
 // Archive archives orders.
-var Archive = task.Definition{Kind: "billing.archive.v1"} // want `internal/business/order/application/task registers task kind "billing\.archive\.v1" with task\.Definition\.Kind\. Task kinds read <ctx>\.<name>\.v<N>.*Rename the kind to "order\.<name>\.v1"`
+var Archive = task.Definition{Kind: "billing.archive.v1"} // want `internal/business/order/application/task registers task kind "billing\.archive\.v1" with task\.Definition\.Kind\. The task queue routes and retries by kind.*Rename the kind to "order\.archive\.v1"`
 
 // Unversioned is missing its version.
-var Unversioned = task.Definition{Kind: "order.unversioned"} // want `registers task kind "order\.unversioned"`
+var Unversioned = task.Definition{Kind: "order.unversioned"} // want `registers task kind "order\.unversioned".*Rename the kind to "order\.unversioned\.v1"`
 
 // Schedule registers the periodic tasks.
 func Schedule(schedule task.Schedule, at time.Time) error {
@@ -31,7 +34,7 @@ func Schedule(schedule task.Schedule, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	if _, err := task.NewPeriodic("order.receipt", schedule, fixed); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic\. Each run of a periodic task gets its own ID`
+	if _, err := task.NewPeriodic("order.receipt", schedule, fixed); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic\. A task built with task\.WithID carries the same ID`
 		return err
 	}
 	_, err = task.NewPeriodic("order.at", schedule, nightly, task.WithProcessAt(at), task.WithDeadline(at)) // want `passes task\.WithProcessAt to task\.NewPeriodic` `passes task\.WithDeadline to task\.NewPeriodic`

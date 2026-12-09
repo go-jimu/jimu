@@ -15,8 +15,8 @@
 // package's files and its dependencies (hash.go), so editing a package
 // misses it and its dependents. Facts are cached as JSON decoded into the
 // facts analyzer's ResultType; an active facts analyzer without ResultType
-// turns the cache off for the run, and so does Config.Fix, since entries
-// hold no fixes. Packages with load errors are never cached.
+// turns the cache off for the run. Packages with load errors are never
+// cached.
 //
 // An exemption absorbs up to count diagnostics of its rule in its scope (a
 // package directory, a file, file:Symbol or table:<name>). A full run reports

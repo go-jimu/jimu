@@ -1,11 +1,13 @@
 # Layers and dependency direction
 
 Each context under `internal/business/<ctx>` has domain, application,
-infrastructure and transport, composed in its module `<ctx>.go`;
-`internal/pkg` is the runtime every context shares. Dependencies point
-inward: domain states the business, application orchestrates over ports,
-infrastructure and transport adapt providers and protocols. Components
-contracts such as `transaction.Transactor` are the runtime ports.
+infrastructure and transport, composed by the `fx.Module` of its root
+package; `internal/pkg` is the runtime every context shares. Dependencies
+point inward: domain states the business, application orchestrates over
+ports, infrastructure and transport adapt providers and protocols.
+Components contracts such as `transaction.Transactor` are the runtime
+ports. Rules judge a package by its layer and by what its code does, so
+packages below a layer are named after what they own.
 
 ## arch/layer-direction
 
@@ -22,12 +24,11 @@ contracts at the edge, and turn log lines into domain errors or events.
 
 ## arch/core-no-contrib-or-sdk
 
-Application or transport importing `go-jimu/contrib` or a driver ties a use
-case to one provider. Which components contract already names this
-capability? Depend on it; an HTTP call becomes an Application Port with its
-adapter in infrastructure, and an
-outgoing message becomes a domain event that `infrastructure/publication`
-translates.
+Application or transport importing `go-jimu/contrib`, a driver or a cache
+client ties a use case to one provider. Which components contract already
+names this capability? Depend on it; an HTTP call becomes an Application
+Port with its adapter in infrastructure, and an outgoing message becomes a
+domain event that an infrastructure publication translates.
 
 ## arch/provider-placement
 
@@ -55,21 +56,18 @@ application method or an `application/query` read.
 
 ## ddd/handler-single-delegation
 
-A handler calling a second Application or Query method is orchestrating. What
-single operation does the request stand for? Name it as one Application
-method that also returns what the response needs.
+A transport method or an event, message or task handler calling a second
+Application or Query method is orchestrating. What single operation does
+the request stand for? Name it as one Application method that also returns
+what the response needs; calls on what that method returned, such as a
+subscription's `Next` and `Close`, belong to it.
 
 ## ddd/port-no-lifecycle-methods
 
 `Start`, `Close` or `Shutdown` on a port leaks an adapter's runtime into a
 business capability. Who owns the connection behind the port? The runtime:
-register it in `internal/pkg` with `pkg.Contribute` or an fx hook.
-
-## ddd/interface-compile-assertion
-
-An adapter whose `New*` returns its concrete type, or that lacks
-`var _ Port = (*impl)(nil)`, has drifted from the generated shape; follow the
-generated adapters in the same context.
+register it in `internal/pkg` with `pkg.Contribute` or an fx hook. A handle
+a port method returns, such as a subscription, may have `Close`.
 
 ## ddd/no-wrapper-for-adopted-contracts
 
@@ -80,24 +78,15 @@ rules recognise its symbol.
 
 ## wiring/context-module-shape
 
-A context without `<ctx>.go` declaring `fx.Module("business.<ctx>", ...)`, or
-without `application/application.go`, has drifted from the generated shape;
-follow the module `jimu add` generated.
+A context root package without one `fx.Module("business.<ctx>", ...)` has
+lost the single place that composes the context. Which module should own
+these providers? Declare one module in the root package and compose every
+layer's constructors there, as `jimu add` generates it.
 
 ## wiring/handlers-bound-in-module
 
-A handler that `<ctx>.go` provides and leaves out of every `fx.Invoke`
-registration has drifted from the generated wiring; bind it as the generated
+A handler type the module provides and leaves out of every `fx.Invoke`
+registration (`Register*Handler`, `Bind`, `Subscribe`) receives nothing at
+runtime. Which entry point should reach it? Register it with that
+function in an `fx.Invoke` of the context root package, as the generated
 handlers are bound.
-
-## lifecycle/last-in-fx-options
-
-`pkg.Lifecycle` comes after every module in the entry's fx options, as
-`jimu new` generates it, so every handler is bound before the runtimes start.
-
-## lifecycle/no-go-or-init-in-business
-
-A `go` statement or `init()` in `internal/business` runs outside the service
-lifecycle, so shutdown neither drains nor reports it. Is this business logic,
-or a runtime it uses? Contribute it as a runtime with `pkg.Contribute` and a
-unique `Runtime.Name`; set up state in constructors.

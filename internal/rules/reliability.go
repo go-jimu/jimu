@@ -13,15 +13,16 @@ import (
 )
 
 var eventValidateReceiver = Rule{
-	ID:          "outbox/event-validate-receiver",
-	Checks:      "value-type events implementing `Validate() error` use a value receiver",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapEvent},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
+	ID:        "outbox/event-validate-receiver",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox"},
+	Checks:    "value-type events implementing `Validate() error` use a value receiver",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapEvent},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
 }
 
 func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -43,7 +44,7 @@ func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project
 		}
 		name := typeName(ptr.Elem())
 		reportAt(pass, fd.Name.Pos(), "event "+name+" implements Validate on a pointer receiver", Guidance{
-			Design: "A value event declares Validate() error on a value receiver, so the event value itself satisfies the validation interface",
+			Design: "The event value lacks the Validate method its pointer has, so the outbox stores it unvalidated",
 			Change: "Change the receiver of " + name + ".Validate to the value type",
 		})
 	}
@@ -68,6 +69,7 @@ func importedInterface(pkg *types.Package, symbol string) *types.Interface {
 
 var publishPureTranslation = Rule{
 	ID:        "outbox/publish-pure-translation",
+	Kind:      KindDesign,
 	Checks:    "`publish.Bind` translators read the event alone, leaving `time.Now()` out, and set `OccurredAt` and `Payload`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -152,15 +154,16 @@ func funcBody(pass *analysis.Pass, files []*ast.File, expr ast.Expr) *ast.BlockS
 var secretFieldName = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential)`)
 
 var fingerprintNoSecret = Rule{
-	ID:          "idempotency/fingerprint-no-secret",
-	Checks:      "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapIdempotency},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
+	ID:        "idempotency/fingerprint-no-secret",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "Fingerprint"},
+	Checks:    "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapIdempotency},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
 }
 
 func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -175,7 +178,7 @@ func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Ro
 			}
 			for _, field := range secretFields(pass.TypesInfo.TypeOf(call.Args[0]), 0) {
 				reportAt(pass, call.Args[0].Pos(), "the idempotency fingerprint includes "+field, Guidance{
-					Design: "A fingerprint digests the fields a retry repeats, and secrets stay out of the stored digest",
+					Design: "The fingerprint is stored with the idempotency record, so the secret persists in the database for its retention",
 					Change: "Fingerprint a struct of the request's non-secret fields",
 				})
 			}
@@ -207,15 +210,16 @@ func secretFields(t types.Type, depth int) []string {
 }
 
 var middlewareOrder = Rule{
-	ID:          "async/middleware-order",
-	Checks:      "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapMessaging, project.CapTasks},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
+	ID:        "async/middleware-order",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/task", Symbol: "Chain"},
+	Checks:    "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapMessaging, project.CapTasks},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
 }
 
 func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -249,7 +253,7 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 					recovered = true
 				case recovered && isSymbol(c, "task.Logging", "task.Observing", "message.Logging", "message.Observing"):
 					reportAt(pass, mw.Pos(), callName(c.(*types.Func))+" runs inside task.Recover", Guidance{
-						Design: "Logging and Observing come before Recover in the middleware list, so they see the error a recovered panic becomes",
+						Design: "The first middleware is the outermost, so with Recover ahead of Logging and Observing a recovered panic reaches neither the log nor the trace",
 						Change: "Put " + callName(c.(*types.Func)) + " ahead of task.Recover()",
 					})
 				}
@@ -260,15 +264,16 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 }
 
 var retryPredicateSafety = Rule{
-	ID:          "retry/predicate-safety",
-	Checks:      "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapRetry},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
+	ID:        "retry/predicate-safety",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/retry", Symbol: "Do"},
+	Checks:    "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapRetry},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
 }
 
 func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -276,7 +281,7 @@ func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role)
 		return
 	}
 	g := Guidance{
-		Design: "A retry names the transient errors it repeats with WithIf or WithErrors, and an unknown commit outcome goes back to the caller",
+		Design: "A retry without a predicate repeats every error, including an unknown commit outcome, so a committed write can run twice",
 		Change: "Pass retry.WithErrors with the transient errors, or a WithIf predicate that matches them",
 	}
 	for _, f := range productionFiles(pass) {
@@ -343,6 +348,7 @@ const fsmPrinciple = "an aggregate's lifecycle is a domain rule, defined once ne
 
 var fsmContractRules = Rule{
 	ID:        "fsm/contract-rules",
+	Kind:      KindDesign,
 	Checks:    "state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; transitions are defined outside infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,

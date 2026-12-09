@@ -15,8 +15,8 @@ import (
 )
 
 var (
-	designShape      = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^ ]: [a-z].*[^.]\. [A-Z].*[^.]\.$`)
-	engineeringShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^.]\. [A-Z].*[^.]\.$`)
+	designShape = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^ ]: [a-z].*[^.]\. [A-Z].*[^.]\.$`)
+	plainShape  = regexp.MustCompile(`^[^ ].*[^.]\. [A-Z][^:]*[^.]\. [A-Z].*[^.]\.$`)
 )
 
 func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
@@ -43,13 +43,9 @@ func TestEveryRuleHasFixturesForAndAgainst(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			run := analysistest.Run
-			if r.Fix {
-				run = analysistest.RunWithSuggestedFixes
-			}
 			reported := 0
 			var facts []any
-			for _, res := range run(t, dir, analyzer(p.Model), "./...") {
+			for _, res := range analysistest.Run(t, dir, analyzer(p.Model), "./...") {
 				facts = append(facts, res.Result)
 				for _, d := range res.Diagnostics {
 					reported++
@@ -93,12 +89,24 @@ var negation = regexp.MustCompile(`(?i)\b(not|never|no|don't|doesn't|cannot|can'
 
 func assertGuiding(t *testing.T, r rules.Rule, msg string) {
 	t.Helper()
-	switch {
-	case r.Engineering && !engineeringShape.MatchString(msg):
-		t.Errorf("%s: message %q does not read \"<found>. <Target state>. <Change>.\"", r.ID, msg)
-		return
-	case !r.Engineering && !designShape.MatchString(msg):
-		t.Errorf("%s: message %q does not read \"<found>. <Design misfit>: <DDD principle>. <Design change>.\"", r.ID, msg)
+	switch r.Kind {
+	case rules.KindDesign:
+		if !designShape.MatchString(msg) {
+			t.Errorf("%s: message %q does not read \"<found>. <Design misfit>: <DDD principle>. <Design change>.\"", r.ID, msg)
+			return
+		}
+	case rules.KindContract:
+		if !plainShape.MatchString(msg) {
+			t.Errorf("%s: message %q does not read \"<found>. <Runtime consequence>. <Change>.\"", r.ID, msg)
+			return
+		}
+	case rules.KindStyle:
+		if !plainShape.MatchString(msg) {
+			t.Errorf("%s: message %q does not read \"<found>. <Convention and its reason>. <Change>.\"", r.ID, msg)
+			return
+		}
+	default:
+		t.Errorf("%s: kind %q is none of design, contract, style", r.ID, r.Kind)
 		return
 	}
 	_, guidance, _ := strings.Cut(msg, ". ")

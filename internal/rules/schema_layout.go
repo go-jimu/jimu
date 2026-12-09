@@ -6,18 +6,31 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-var layoutAndOwner = Rule{
-	ID:        "schema/layout-and-owner",
-	Checks:    "every `CREATE TABLE` in `migrations/<db>/schema.sql` has a valid `-- Owner:`; patches carry `Intent`, `Compatibility`, `Reversal`",
+var tableOwner = Rule{
+	ID:        "schema/table-owner",
+	Kind:      KindDesign,
+	Checks:    "every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:`",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},
 	Scope:     ScopeGlobal,
-	Global:    artifactGlobal(checkLayoutAndOwner),
+	Global:    artifactGlobal(checkTableOwner),
 }
 
-const schemaPrinciple = "each table belongs to the one context that maps it, and its schema changes in recorded expand and contract steps"
+var patchHeader = Rule{
+	ID:        "schema/patch-header",
+	Kind:      KindStyle,
+	Checks:    "every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapSchema},
+	Scope:     ScopeGlobal,
+	Global:    artifactGlobal(checkPatchHeader),
+}
+
+const schemaPrinciple = "each table belongs to the one context that maps it"
 
 var (
 	ownerGuide = Guidance{
@@ -26,22 +39,25 @@ var (
 		Change:    "Write `-- Owner: <name>` in the comment block above CREATE TABLE, naming the context under internal/business or the package under internal/pkg that maps the table",
 	}
 	patchGuide = Guidance{
-		Design:    "The patch segment leaves its intent, compatibility or reversal unrecorded, so the expand or contract step it takes is unclear",
-		Principle: schemaPrinciple,
-		Change:    "Open the segment with `-- Intent:`, `-- Compatibility:` and `-- Reversal:` lines above its statements",
+		Design: "Each go-jimu patch records its Intent, Compatibility and Reversal, so a reviewer sees which expand or contract step it takes and how to undo it",
+		Change: "Open the segment with `-- Intent:`, `-- Compatibility:` and `-- Reversal:` lines above its statements",
 	}
-	sqlTextGuide = Guidance{
+	schemaTextGuide = Guidance{
 		Design:    "The file ends inside a quote or comment, so the tables and owners it declares are unreadable",
 		Principle: schemaPrinciple,
 		Change:    "Close the quote or comment that the reported line opens",
 	}
+	patchTextGuide = Guidance{
+		Design: "A go-jimu patch is plain SQL with comment headers, so its segments and headers are readable",
+		Change: "Close the quote or comment that the reported line opens",
+	}
 )
 
-func checkLayoutAndOwner(m *project.Model) []Finding {
+func checkTableOwner(m *project.Model) []Finding {
 	var out []Finding
 	for _, s := range m.Artifacts.Schemas {
 		if s.Err != nil {
-			out = append(out, parseErrorFinding(m, s.Path, s.Err, sqlTextGuide))
+			out = append(out, parseErrorFinding(m, s.Path, s.Err, schemaTextGuide))
 		}
 		for _, t := range s.Tables {
 			switch {
@@ -54,9 +70,14 @@ func checkLayoutAndOwner(m *project.Model) []Finding {
 			}
 		}
 	}
+	return out
+}
+
+func checkPatchHeader(m *project.Model) []Finding {
+	var out []Finding
 	for _, p := range m.Artifacts.Patches {
 		if p.Err != nil {
-			out = append(out, parseErrorFinding(m, p.Path, p.Err, sqlTextGuide))
+			out = append(out, parseErrorFinding(m, p.Path, p.Err, patchTextGuide))
 		}
 		for _, seg := range p.Segments {
 			if f, ok := checkSegment(m, p, seg); ok {

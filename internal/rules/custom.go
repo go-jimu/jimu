@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"go/types"
+	"strings"
+
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
 
@@ -41,12 +44,40 @@ func ssaOf(pass *analysis.Pass) *buildssa.SSA {
 	return s
 }
 
-func isHandlerPackage(r project.Role) bool {
-	switch r.Layer {
-	case project.LayerApplication:
-		return r.Sub == "eventhandler"
-	case project.LayerTransport:
-		return r.Sub == "connectrpc" || r.Sub == "messagehandler" || r.Sub == "taskhandler"
+var handlerInterfaces = []string{"event.Handler", "outbox.Handler", "message.Handler", "task.Handler"}
+
+func isHandlerType(t types.Type, from *types.Package) bool {
+	if t == nil {
+		return false
+	}
+	for _, iface := range registrationInterfaces(t, from) {
+		if types.Implements(t, iface) || types.Implements(types.NewPointer(t), iface) {
+			return true
+		}
 	}
 	return false
+}
+
+func registrationInterfaces(t types.Type, from *types.Package) []*types.Interface {
+	var out []*types.Interface
+	n := namedTypeOf(t)
+	if n == nil || n.Obj().Pkg() == nil {
+		return nil
+	}
+	pkgs := append([]*types.Package{n.Obj().Pkg(), from}, n.Obj().Pkg().Imports()...)
+	pkgs = append(pkgs, from.Imports()...)
+	for _, pkg := range pkgs {
+		connect := strings.HasSuffix(pkg.Name(), "connect")
+		for _, name := range pkg.Scope().Names() {
+			tn, ok := pkg.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			iface, ok := tn.Type().Underlying().(*types.Interface)
+			if ok && iface.NumMethods() > 0 && (connect && strings.HasSuffix(name, "Handler") || isSymbol(tn, handlerInterfaces...)) {
+				out = append(out, iface)
+			}
+		}
+	}
+	return out
 }

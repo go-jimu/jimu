@@ -26,6 +26,7 @@ type Artifacts struct {
 	Protos     []ProtoFile
 	Gen        []GenFile
 	GoMod      GoMod
+	GenRoot    string
 	BufYAML    string
 	BufVersion string
 	Readme     *Readme
@@ -33,7 +34,7 @@ type Artifacts struct {
 	BusinessDirs map[string][]string
 }
 
-// GenFile is a Go file under gen/ and whether it carries a generated-code header.
+// GenFile is a Go file under the generated-code root and whether it carries a generated-code header.
 type GenFile struct {
 	Path      string
 	Generated bool
@@ -67,7 +68,7 @@ var (
 
 func readArtifacts(root string) (Artifacts, error) {
 	var a Artifacts
-	steps := []func(string) error{a.readSchemas, a.readDefaults, a.readSources, a.readGoMod, a.readBuf, a.readReadme}
+	steps := []func(string) error{a.readBufGen, a.readSchemas, a.readDefaults, a.readSources, a.readGoMod, a.readBuf, a.readReadme}
 	for _, step := range steps {
 		if err := step(root); err != nil {
 			return a, err
@@ -146,7 +147,7 @@ func (a *Artifacts) readSources(dir string) error {
 				return err
 			}
 			a.Protos = append(a.Protos, ParseProto(rel, data))
-		case strings.HasPrefix(rel, "gen/") && strings.HasSuffix(rel, ".go"):
+		case a.inGenRoot(rel) && strings.HasSuffix(rel, ".go"):
 			generated, err := hasGeneratedHeader(root, rel)
 			if err != nil {
 				return err

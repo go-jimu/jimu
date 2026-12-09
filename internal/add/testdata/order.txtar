@@ -661,7 +661,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"example.com/acme/shop/internal/business/order/domain"
 	"github.com/go-jimu/components/transaction"
-	"github.com/samber/oops"
 )
 
 // mapError translates an Application error into a Connect error that sends only messages the client can act on, matching an unknown commit outcome before a context end, since a canceled commit may have committed.
@@ -684,11 +683,6 @@ func mapError(err error) error {
 	default:
 		return connect.NewError(connect.CodeInternal, "internal server error").WithCause(err)
 	}
-}
-
-// invalidArgument rejects a malformed request, sending err's public message and keeping err as the cause for the log.
-func invalidArgument(err error) *connect.Error {
-	return connect.NewError(connect.CodeInvalidArgument, oops.GetPublic(err, err.Error())).WithCause(err)
 }
 
 // publicError sends the domain error's own message to the client under code, keeping err, which may carry diagnostics, as the cause for the log.
@@ -806,6 +800,18 @@ func TestGetMapsNotFoundToConnectCode(t *testing.T) {
 		t.Fatalf("Connect code = %s, want %s (error: %v)", connect.CodeOf(err), connect.CodeNotFound, err)
 	}
 }
+-- internal/business/order/transport/connectrpc/request.go --
+package connectrpc
+
+import (
+	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
+)
+
+// invalidArgument rejects a malformed request, sending err's public message and keeping err as the cause for the log.
+func invalidArgument(err error) *connect.Error {
+	return connect.NewError(connect.CodeInvalidArgument, oops.GetPublic(err, err.Error())).WithCause(err)
+}
 -- proto/order/private/v1/order_api.proto --
 syntax = "proto3";
 
@@ -874,6 +880,21 @@ breaking:
   ignore_unstable_packages: true
 modules:
 - path: proto
+-- migrations/mysql/patches/0001_create_order.sql --
+-- Intent: create the order table, which stores the Order Aggregate of the order context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `order`;
+CREATE TABLE `order` (
+  `id` varchar(36) NOT NULL COMMENT 'Order UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'Order name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='Order Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
 // configs/server, tags logs with the trace of their ctx, and runs the

@@ -26,7 +26,6 @@ type symbolFinding struct {
 	Pos   token.Pos
 	Found string
 	Guidance
-	Fixes []analysis.SuggestedFix
 }
 
 // symbolRow is one row of the symbol policy table: uses of matching symbols in sources where reports are diagnostics.
@@ -36,7 +35,6 @@ type symbolRow struct {
 	tests bool
 	check func(*analysis.Pass, Source, symbolUse) []symbolFinding
 	guide func(Source, symbolUse) Guidance
-	fix   func(symbolUse) []analysis.SuggestedFix
 	Guidance
 }
 
@@ -52,11 +50,7 @@ func (r symbolRow) findings(pass *analysis.Pass, s Source, u symbolUse) []symbol
 	if r.guide != nil {
 		g = r.guide(s, u)
 	}
-	f := symbolFinding{Pos: u.Expr.Pos(), Found: s.Rel + verb + u.Name, Guidance: g}
-	if r.fix != nil {
-		f.Fixes = r.fix(u)
-	}
-	return []symbolFinding{f}
+	return []symbolFinding{{Pos: u.Expr.Pos(), Found: s.Rel + verb + u.Name, Guidance: g}}
 }
 
 func symbolPolicy(id, doc string, rows []symbolRow) func(*project.Model) *analysis.Analyzer {
@@ -96,7 +90,7 @@ func runSymbolPolicy(pass *analysis.Pass, m *project.Model, rows []symbolRow) {
 					continue
 				}
 				for _, found := range r.findings(pass, f.Source, use(name, obj, id, stack)) {
-					pass.Report(analysis.Diagnostic{Pos: found.Pos, Message: Message(found.Found, found.Guidance), SuggestedFixes: found.Fixes})
+					pass.Report(analysis.Diagnostic{Pos: found.Pos, Message: Message(found.Found, found.Guidance)})
 				}
 				return
 			}

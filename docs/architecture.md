@@ -91,10 +91,11 @@ flowchart LR
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
   `<module>/internal/pkg`), and appending to `schema.sql`. Each table `add`
-  appends to `schema.sql` also gets a new patch in `patches/` that creates
-  it, headed by `Intent`, `Compatibility` and `Reversal`, so the merge-base
-  schema plus the patches still builds `schema.sql` and existing databases
-  gain the table.
+  appends to `schema.sql` also gets a new patch,
+  `patches/<NNNN>_create_<table>.sql` numbered after the highest patch
+  there, that creates it, headed by `Intent`, `Compatibility` and
+  `Reversal`, so the merge-base schema plus the patches still builds
+  `schema.sql` and existing databases gain the table.
 - `new --owner @org/team` writes `.github/CODEOWNERS` naming that team for
   `jimu.lint.json`, the `Makefile`, `.github/` and `migrations/`; without
   `--owner` no CODEOWNERS is written, since jimu cannot know the team.
@@ -156,8 +157,9 @@ github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) 
 with the skeleton's `.golangci.yml`, which carries the general Go checks jimu
 leaves to golangci-lint: `forbidigo` (`uuid.New` and `uuid.NewString` give way
 to `uuid.NewV7`), `depguard` (retired modules such as `github.com/pkg/errors`;
-`*test` support packages only in `_test.go` files) and `gosec` (`http.Server`
-timeouts). CI also runs `make vulncheck`, which is `go run
+`*test` support packages only in `_test.go` files and other `*test`
+packages, each named, since depguard matches path prefixes) and `gosec`
+(`http.Server` timeouts). CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
 never enters `go.mod`.
 

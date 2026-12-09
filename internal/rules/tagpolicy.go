@@ -27,7 +27,6 @@ type tagFinding struct {
 	Pos   token.Pos
 	Found string
 	Guidance
-	Fixes []analysis.SuggestedFix
 }
 
 // tagRow is one row of the tag policy table: struct types in sources where, matching owner, are checked field by field or as a whole.
@@ -79,7 +78,7 @@ func runTagPolicy(pass *analysis.Pass, m *project.Model, rows []tagRow) {
 					}
 				}
 				for _, t := range found {
-					pass.Report(analysis.Diagnostic{Pos: t.Pos, Message: Message(t.Found, t.Guidance), SuggestedFixes: t.Fixes})
+					pass.Report(analysis.Diagnostic{Pos: t.Pos, Message: Message(t.Found, t.Guidance)})
 				}
 			}
 			return true

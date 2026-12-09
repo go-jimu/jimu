@@ -2,27 +2,21 @@
 package order
 
 import (
-	"github.com/go-jimu/components/event/outbox"
 	"go.uber.org/fx"
 
-	"example.com/svc/internal/business/order/application/eventhandler"
-	"example.com/svc/internal/business/order/transport/connectrpc"
+	"example.com/svc/internal/business/order/application/reaction"
+	"example.com/svc/internal/business/order/transport/http"
 )
 
 // Module wires the order context.
 var Module = fx.Module(
 	"business.order",
 	fx.Provide(
-		eventhandler.NewInvoicing, // allowed
-		eventhandler.NewShipping,  // want `eventhandler.NewShipping is provided, and no fx.Invoke passes its handler to a registration function`
-		connectrpc.NewHandler,     // allowed
+		reaction.NewInvoicing, // allowed
+		reaction.NewShipping,  // want `reaction.NewShipping is provided, and no fx.Invoke passes its handler to a registration function`
+		http.NewHandler,       // allowed
+		http.NewAdmin,         // want `http.NewAdmin is provided, and no fx.Invoke passes its handler`
+		http.NewClock,         // allowed: a plain dependency implements no registration interface
 	),
-	fx.Invoke(func(relay *outbox.Outbox, invoicing *eventhandler.Invoicing) error {
-		return outbox.Bind(relay, invoicing.Name(), invoicing.Handle)
-	}),
-	fx.Invoke(register),
+	bindings,
 )
-
-func register(handler connectrpc.OrderServiceHandler) {
-	connectrpc.RegisterOrderServiceHandler(handler)
-}

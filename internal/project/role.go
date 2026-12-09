@@ -47,14 +47,6 @@ type Role struct {
 	Sub     string
 }
 
-var conventionalSubs = map[Layer][]string{
-	LayerRoot:           {""},
-	LayerDomain:         {""},
-	LayerApplication:    {"", "query", "task", "eventhandler"},
-	LayerInfrastructure: {"", "publication"},
-	LayerTransport:      {"connectrpc", "messagehandler", "taskhandler"},
-}
-
 // Classify returns the role of the package at importPath in the service with the given module path.
 func Classify(module, importPath string) Role {
 	importPath = strings.TrimSuffix(importPath, "_test")
@@ -102,17 +94,4 @@ func classifyBusiness(rel string) Role {
 		role.Layer, role.Sub = LayerUnknown, rest
 	}
 	return role
-}
-
-// Conventional reports whether a business package is one of the layer packages a context may contain.
-func (r Role) Conventional() bool {
-	if r.Area != AreaBusiness {
-		return true
-	}
-	for _, sub := range conventionalSubs[r.Layer] {
-		if r.Sub == sub {
-			return true
-		}
-	}
-	return false
 }

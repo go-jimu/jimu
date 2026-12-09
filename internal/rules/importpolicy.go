@@ -22,9 +22,10 @@ type Source struct {
 	Test bool
 }
 
-// Target is the imported side of an import edge, classified by the project model.
+// Target is the imported side of an import edge, classified by the project model; Blank marks an import for its side effects, such as a database driver registering itself.
 type Target struct {
 	Path       string
+	Blank      bool
 	Role       project.Role
 	Categories []project.Category
 	Contract   *project.Contract
@@ -94,7 +95,9 @@ func runImportPolicy(pass *analysis.Pass, m *project.Model, rows []importRow, pk
 			if err != nil {
 				continue
 			}
-			checkImport(pass, spec, f.Source, target(m, path), rows)
+			t := target(m, path)
+			t.Blank = spec.Name != nil && spec.Name.Name == "_"
+			checkImport(pass, spec, f.Source, t, rows)
 		}
 	}
 }

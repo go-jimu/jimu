@@ -15,13 +15,18 @@
 //   - the buf layer's buf.yaml and buf.gen.yaml when the service has none;
 //   - the entry's main.go, with <name>.Module inserted before pkg.Lifecycle
 //     byte for byte and the context imported with astutil;
-//   - schema.sql with the context's table appended.
+//   - schema.sql with the context's table appended, and a new patch
+//     patches/<NNNN>_create_<name>.sql beside it, numbered after the highest
+//     patch there, that creates the table under Intent, Compatibility and
+//     Reversal headers, so the merge-base schema plus the patches still
+//     builds schema.sql.
 //
 // Write applies the plan, runs buf generate --path proto/<name> for a local
 // contract, go get for the modules the context imports and the service does
 // not require directly, and go build for the entry and the context only. On
-// any failure it removes what it created, generated code included, and
-// restores main.go, schema.sql, go.mod and go.sum byte for byte.
+// any failure it removes what it created, the patch and generated code
+// included, and restores main.go, schema.sql, go.mod and go.sum byte for
+// byte.
 //
 // What the caller must change before add can run is a usage.ErrUsage error.
 package add

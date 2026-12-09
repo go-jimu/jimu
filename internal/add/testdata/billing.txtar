@@ -645,7 +645,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"example.com/acme/shop/internal/business/billing/domain"
 	"github.com/go-jimu/components/transaction"
-	"github.com/samber/oops"
 )
 
 // mapError translates an Application error into a Connect error that sends only messages the client can act on, matching an unknown commit outcome before a context end, since a canceled commit may have committed.
@@ -668,11 +667,6 @@ func mapError(err error) error {
 	default:
 		return connect.NewError(connect.CodeInternal, "internal server error").WithCause(err)
 	}
-}
-
-// invalidArgument rejects a malformed request, sending err's public message and keeping err as the cause for the log.
-func invalidArgument(err error) *connect.Error {
-	return connect.NewError(connect.CodeInvalidArgument, oops.GetPublic(err, err.Error())).WithCause(err)
 }
 
 // publicError sends the domain error's own message to the client under code, keeping err, which may carry diagnostics, as the cause for the log.
@@ -755,6 +749,21 @@ func (h *Handler) Get(ctx context.Context, request *commonv1.Ref) (*billingv1.In
 func (h *Handler) Watch(ctx context.Context, request *commonv1.Ref, stream billingv1connect.InvoiceServiceWatchServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Watch is not implemented")
 }
+-- migrations/mysql/patches/0001_create_billing.sql --
+-- Intent: create the billing table, which stores the InvoiceLine Aggregate of the billing context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `billing`;
+CREATE TABLE `billing` (
+  `id` varchar(36) NOT NULL COMMENT 'InvoiceLine UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'InvoiceLine name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='InvoiceLine Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
 // configs/server, tags logs with the trace of their ctx, and runs the

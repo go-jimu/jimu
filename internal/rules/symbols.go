@@ -67,11 +67,6 @@ func isTestFile(pass *analysis.Pass, f *ast.File) bool {
 	return strings.HasSuffix(pass.Fset.Position(f.Package).Filename, "_test.go")
 }
 
-func fileName(pass *analysis.Pass, f *ast.File) string {
-	name := pass.Fset.Position(f.Package).Filename
-	return name[strings.LastIndexAny(name, `/\`)+1:]
-}
-
 func inModule(m *project.Model, path string) bool {
 	return path == m.Module || strings.HasPrefix(path, m.Module+"/")
 }

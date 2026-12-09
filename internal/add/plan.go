@@ -1,13 +1,9 @@
 package add
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
-	"regexp"
 	"strconv"
 
 	"github.com/go-jimu/jimu/internal/contract"
@@ -148,10 +144,11 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 	if err != nil {
 		return Context{}, err
 	}
-	schema, err := appendTable(req.Dir, schemaPath, data)
+	schema, patch, err := tableChange(req.Dir, schemaPath, data)
 	if err != nil {
 		return Context{}, err
 	}
+	c.Plan.Files = append(c.Plan.Files, patch)
 	c.Plan.Edits = []plan.File{{Path: ent.path, Data: mainSrc}, {Path: schemaPath, Data: schema}}
 	if local {
 		c.Generate = "proto/" + data.Name
@@ -159,28 +156,8 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 	}
 	c.Get = gets(svc)
 	c.Build = []string{"./" + path.Dir(ent.path), "./" + project.ContextDir(data.Name) + "/..."}
-	c.Fill = fill(data, schemaPath, local)
+	c.Fill = fill(data, schemaPath, patch.Path, local)
 	return c, nil
-}
-
-func appendTable(dir, schemaPath string, data Data) ([]byte, error) {
-	src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(schemaPath))) //nolint:gosec // schema.sql of the service add runs in.
-	if err != nil {
-		return nil, err
-	}
-	table := regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?`?" + regexp.QuoteMeta(data.Name) + "`?\\s*\\(")
-	if table.Match(src) {
-		return nil, usage.Wrap(fmt.Errorf("%s already creates the table %s, which the context would own; pick another name", schemaPath, data.Name))
-	}
-	text, err := render.Text(skeleton.FS, skeleton.Table, data)
-	if err != nil {
-		return nil, err
-	}
-	out := bytes.Clone(src)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
-	}
-	return append(out, text...), nil
 }
 
 func gets(svc service) []string {
@@ -197,11 +174,11 @@ func gets(svc service) []string {
 	return queries
 }
 
-func fill(data Data, schemaPath string, local bool) []string {
+func fill(data Data, schemaPath, patchPath string, local bool) []string {
 	base := project.ContextDir(data.Name)
 	places := []string{
 		base + "/domain/" + data.Name + ".go: the " + data.Aggregate + "'s fields, invariants and behavior, each change recording a Domain Event",
-		schemaPath + ": the `" + data.Name + "` table's columns, matching " + base + "/infrastructure/do.go",
+		schemaPath + " and " + patchPath + ": the `" + data.Name + "` table's columns, the same in both and matching " + base + "/infrastructure/do.go",
 	}
 	if local {
 		return append(places, "proto/"+data.Name+"/private/v1/"+data.Name+"_api.proto: the RPCs and messages of "+data.Contract.Service+", then make generate")

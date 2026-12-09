@@ -63,6 +63,7 @@ const txPrinciple = "one use case commits one aggregate in one transaction"
 
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
+	Kind:      KindDesign,
 	Checks:    "a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)`",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
@@ -142,6 +143,7 @@ func runsBefore(a, b ssa.Instruction) bool {
 
 var singleAggregatePerWithin = Rule{
 	ID:        "tx/single-aggregate-per-within",
+	Kind:      KindDesign,
 	Checks:    "each `Within` saves one aggregate: one Repository `Save` per transaction",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
@@ -170,6 +172,7 @@ var singleAggregatePerWithin = Rule{
 
 var noBackgroundCtxInWithin = Rule{
 	ID:        "tx/no-background-ctx-in-within",
+	Kind:      KindDesign,
 	Checks:    "inside a transaction callback, repositories and dispatchers get the callback's ctx",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
@@ -206,6 +209,7 @@ func takesTxCtx(f *types.Func) bool {
 
 var noExternalIOInWithin = Rule{
 	ID:        "tx/no-external-io-in-within",
+	Kind:      KindDesign,
 	Checks:    "`Within`/`DoWithin` callbacks hold database writes; `Publish`, `Enqueue`, generated RPC clients and `http.Client` run before the transaction or after commit",
 	Severity:  SeverityError,
 	Mechanism: MechTx,

@@ -58,9 +58,72 @@ jobs:
 # Coverage
 *.out
 coverage.txt
+-- .golangci.yml --
+# golangci-lint carries the general Go checks; go tool jimu lint carries the
+# go-jimu conventions. make lint runs both.
+version: "2"
+
+run:
+  # make integration's tests are checked with the rest.
+  build-tags:
+    - integration
+
+linters:
+  enable:
+    - depguard
+    - forbidigo
+    - gosec
+  settings:
+    depguard:
+      rules:
+        retired:
+          list-mode: lax
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: github.com/samber/oops is its maintained successor
+            - pkg: github.com/golang/protobuf
+              desc: google.golang.org/protobuf is its maintained successor
+            - pkg: github.com/bufbuild/connect-go
+              desc: connectrpc.com/connect is its maintained successor
+            - pkg: github.com/satori/go.uuid
+              desc: github.com/google/uuid is its maintained successor
+        # Test support packages (a package path ending in test) serve
+        # _test.go files and the other test support packages.
+        test-support:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/*test/*.go"
+          deny:
+            - pkg: "example.com/acme/order/internal/pkg/database/mysqltest"
+              desc: test support; import it from _test.go files
+            - pkg: github.com/go-jimu/components/event/outbox/outboxtest
+              desc: test support; import it from _test.go files
+            - pkg: github.com/go-jimu/components/idempotency/idempotencytest
+              desc: test support; import it from _test.go files
+            - pkg: github.com/go-jimu/components/message/inbox/inboxtest
+              desc: test support; import it from _test.go files
+            - pkg: github.com/go-jimu/components/transaction/transactiontest
+              desc: test support; import it from _test.go files
+            - pkg: net/http/httptest
+              desc: test support; import it from _test.go files
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^uuid\.(New|NewString)$
+          pkg: ^github\.com/google/uuid$
+          msg: IDs are UUIDv7, which sort in creation order; create them with uuid.NewV7
+    gosec:
+      # The http.Server timeout checks: G112 (ReadHeaderTimeout) and G114
+      # (http.ListenAndServe and friends, which set no timeouts).
+      includes:
+        - G112
+        - G114
 -- Makefile --
 BUF_VERSION ?= v1.67.0
 GOVULNCHECK_VERSION ?= v1.10.0
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 # generate runs buf once the service has local contracts (buf.yaml).
 .PHONY: generate
@@ -88,10 +151,13 @@ vet:
 	go vet -tags integration ./...
 
 # lint checks the service against the go-jimu conventions with the jimu
-# version go.mod pins; go tool jimu explain <rule> explains a finding.
+# version go.mod pins (go tool jimu explain <rule> explains a finding), then
+# runs golangci-lint with .golangci.yml for the general Go checks; go run
+# keeps golangci-lint out of go.mod.
 .PHONY: lint
 lint:
 	go tool jimu lint ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
 # verify is the definition of done for a change.
 .PHONY: verify
@@ -517,7 +583,7 @@ func NewServer(
 
 func (s *server) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	s.mu.Lock()
 	switch {
@@ -1004,7 +1070,7 @@ func TestServerShutdownAfterFailedBind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer occupied.Close()
+	t.Cleanup(func() { _ = occupied.Close() })
 	out, err := sharedconnectrpc.NewServer(sharedconnectrpc.Option{
 		Addr: occupied.Addr().String(), ShutdownDelay: "1m",
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)), sdktrace.NewTracerProvider())
@@ -1270,6 +1336,16 @@ func TestCarrierLogsTheCauseBehindAConnectError(t *testing.T) {
 		}
 	}
 }
+-- internal/pkg/connectrpc/module.go --
+package connectrpc
+
+import "go.uber.org/fx"
+
+// Module provides the ConnectRPC server; pkg.Module runs it in pkg.Lifecycle.
+var Module = fx.Module(
+	"internal.connectrpc",
+	fx.Provide(NewServer),
+)
 -- internal/pkg/connectrpc/option_test.go --
 package connectrpc_test
 
@@ -1548,6 +1624,13 @@ func TestNullTimestamp(t *testing.T) {
 // Package database opens the business MySQL database: the shared xorm
 // engine over a traced connection pool, the go-jimu transaction Manager over
 // it, and the column types of its tables.
+//
+// The schema is migrations/<db>/schema.sql with its reviewed patches, applied
+// by the migration step: every data object field maps a column of its table
+// there, each contrib store's table matches the store's Schema(), and xorm's
+// Sync, Sync2, SyncWithOptions, CreateTables and CreateTable serve tests and
+// test support packages only, since they would alter the database outside
+// that schema.
 //
 // The engine stays open on stop: MySQL rolls back any transaction still open
 // when the process exits, so closing the pool would only risk closing it under
@@ -1895,6 +1978,18 @@ func TestXormSlogNamesItsComponent(t *testing.T) {
 		t.Fatalf("xorm log %q has no xorm component", logs.String())
 	}
 }
+-- internal/pkg/database/module.go --
+package database
+
+import "go.uber.org/fx"
+
+// Module provides the MySQL driver, the database handle and its Transactor.
+var Module = fx.Module(
+	"internal.database",
+	fx.Provide(NewMySQLDriver),
+	fx.Provide(NewDB),
+	fx.Provide(NewTransactor),
+)
 -- internal/pkg/database/mysqltest/change.go --
 //go:build integration
 
@@ -2182,7 +2277,7 @@ func query(t *testing.T, db *sql.DB, statement string, args ...any) [][]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	columns, err := rows.Columns()
 	if err != nil {
 		t.Fatal(err)
@@ -2779,7 +2874,7 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 			t.Errorf("span %q has parent %s, want the caller span", span.Name(), span.Parent().SpanID())
 		}
 		for _, attribute := range span.Attributes() {
-			if strings.Contains(attribute.Value.Emit(), secret) {
+			if strings.Contains(attribute.Value.String(), secret) {
 				t.Errorf("span %q records the argument value in %s", span.Name(), attribute.Key)
 			}
 			if attribute.Key == "db.query.text" {
@@ -3114,6 +3209,18 @@ func startBestEffort(t *testing.T, dispatcher *inmem.Dispatcher) {
 		}
 	})
 }
+-- internal/pkg/eventbus/module.go --
+package eventbus
+
+import "go.uber.org/fx"
+
+// Module provides the best-effort and must-run Domain Event dispatchers;
+// pkg.Module runs the best-effort one in pkg.Lifecycle.
+var Module = fx.Module(
+	"internal.eventbus",
+	fx.Provide(NewBestEffort),
+	fx.Provide(NewDispatcher),
+)
 -- internal/pkg/eventbus/option_test.go --
 package eventbus_test
 
@@ -3358,7 +3465,9 @@ const (
 	StageServe
 )
 
-// Runtime is one component that Lifecycle runs.
+// Runtime is one component that Lifecycle runs. Its Name is a constant,
+// unique among the process's runtimes, because Lifecycle orders them, tags
+// their logs and reports their start and shutdown errors by name.
 type Runtime struct {
 	Name    string
 	Stage   Stage
@@ -3573,18 +3682,15 @@ import (
 	"go.uber.org/fx"
 )
 
-// Module provides telemetry, the ConnectRPC server, MySQL with its Transactor,
-// and the Domain Event dispatchers.
+// Module composes the runtime modules every service has (telemetry, the
+// ConnectRPC server, MySQL with its Transactor, and the Domain Event
+// dispatchers) and runs the event bus and the server in Lifecycle.
 var Module = fx.Module(
 	"internal.pkg",
-	fx.Provide(telemetry.NewTracerProvider),
-	fx.Provide(telemetry.NewObserver),
-	fx.Provide(connectrpc.NewServer),
-	fx.Provide(database.NewMySQLDriver),
-	fx.Provide(database.NewDB),
-	fx.Provide(database.NewTransactor),
-	fx.Provide(eventbus.NewBestEffort),
-	fx.Provide(eventbus.NewDispatcher),
+	telemetry.Module,
+	connectrpc.Module,
+	database.Module,
+	eventbus.Module,
 	Contribute(func(bestEffort *inmem.Dispatcher) Runtime {
 		return Runtime{Name: "eventbus", Stage: StageDispatch, Service: bestEffort}
 	}),
@@ -3808,6 +3914,18 @@ func TestMySQLOutboxSchemaMatchesStore(t *testing.T) {
 		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", outboxxorm.DefaultTable, got, want)
 	}
 }
+-- internal/pkg/telemetry/module.go --
+package telemetry
+
+import "go.uber.org/fx"
+
+// Module provides the tracer provider and the observer the other runtime
+// modules report through.
+var Module = fx.Module(
+	"internal.telemetry",
+	fx.Provide(NewTracerProvider),
+	fx.Provide(NewObserver),
+)
 -- internal/pkg/telemetry/telemetry.go --
 // Package telemetry starts OpenTelemetry tracing for the process: W3C trace
 // context propagation, and a TracerProvider that always creates trace and

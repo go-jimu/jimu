@@ -34,26 +34,3 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
-
-func TestConventionalLayout(t *testing.T) {
-	const module = "example.com/svc"
-	tests := []struct {
-		path string
-		want bool
-	}{
-		{module + "/internal/business/order", true},
-		{module + "/internal/business/order/domain", true},
-		{module + "/internal/business/order/application/eventhandler", true},
-		{module + "/internal/business/order/application/task", true},
-		{module + "/internal/business/order/transport/taskhandler", true},
-		{module + "/internal/business/order/domain/shared", false},
-		{module + "/internal/business/order/application/helpers", false},
-		{module + "/internal/business/order/transport/http", false},
-		{module + "/internal/business/order/models", false},
-	}
-	for _, tt := range tests {
-		if got := project.Classify(module, tt.path).Conventional(); got != tt.want {
-			t.Errorf("Classify(%q).Conventional() = %v, want %v", tt.path, got, tt.want)
-		}
-	}
-}

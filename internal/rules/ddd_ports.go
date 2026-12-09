@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -16,7 +15,8 @@ var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown":
 
 var portNoLifecycleMethods = Rule{
 	ID:        "ddd/port-no-lifecycle-methods",
-	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`",
+	Kind:      KindDesign,
+	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`; a handle a port method returns, such as a subscription, may have `Close`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -28,7 +28,9 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 	if (role.Layer != project.LayerDomain && role.Layer != project.LayerApplication) || pass.TypesInfo == nil {
 		return
 	}
-	for _, ts := range typeSpecs(productionFiles(pass)) {
+	specs := typeSpecs(productionFiles(pass))
+	handles := returnedHandles(pass, specs)
+	for _, ts := range specs {
 		obj := pass.TypesInfo.Defs[ts.Name]
 		if obj == nil {
 			continue
@@ -39,7 +41,7 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 		}
 		for i := range iface.NumMethods() {
 			method := iface.Method(i)
-			if !lifecycleMethods[method.Name()] {
+			if !lifecycleMethods[method.Name()] || method.Name() == "Close" && handles[obj] {
 				continue
 			}
 			pos := method.Pos()
@@ -53,6 +55,29 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 			})
 		}
 	}
+}
+
+func returnedHandles(pass *analysis.Pass, specs []*ast.TypeSpec) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	for _, ts := range specs {
+		obj := pass.TypesInfo.Defs[ts.Name]
+		if obj == nil {
+			continue
+		}
+		iface, ok := obj.Type().Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for i := range iface.NumMethods() {
+			results := iface.Method(i).Signature().Results()
+			for j := range results.Len() {
+				if n := namedTypeOf(results.At(j).Type()); n != nil && n.Obj() != obj {
+					out[n.Obj()] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 func typeSpecs(files []*ast.File) []*ast.TypeSpec {
@@ -71,7 +96,8 @@ func typeSpecs(files []*ast.File) []*ast.TypeSpec {
 
 var outcomeUnknownBeforeCancel = Rule{
 	ID:        "ddd/outcome-unknown-before-cancel",
-	Checks:    "connectrpc error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
+	Kind:      KindDesign,
+	Checks:    "transport error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -81,7 +107,7 @@ var outcomeUnknownBeforeCancel = Rule{
 }
 
 func checkOutcomeOrder(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if role.Layer != project.LayerTransport || role.Sub != "connectrpc" || pass.TypesInfo == nil {
+	if role.Layer != project.LayerTransport || pass.TypesInfo == nil {
 		return
 	}
 	for _, fd := range funcDecls(productionFiles(pass)) {
@@ -138,121 +164,9 @@ func matchedErrors(info *types.Info, n ast.Node) []types.Object {
 	return out
 }
 
-var interfaceCompileAssertion = Rule{
-	ID:        "ddd/interface-compile-assertion",
-	Checks:    "infrastructure adapters and connectrpc handlers assert `var _ Port = (*impl)(nil)` and `New*` returns the interface",
-	Severity:  SeverityWarning,
-	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/interface-compile-assertion", "Adapters assert the port they implement.", checkCompileAssertions),
-}
-
-func checkCompileAssertions(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if role.Layer != project.LayerInfrastructure && (role.Layer != project.LayerTransport || role.Sub != "connectrpc") {
-		return
-	}
-	files := productionFiles(pass)
-	structs := map[string]bool{}
-	for _, ts := range typeSpecs(files) {
-		if _, ok := ts.Type.(*ast.StructType); ok {
-			structs[ts.Name.Name] = true
-		}
-	}
-	asserted := assertedTypes(files)
-	for _, fd := range funcDecls(files) {
-		if fd.Recv != nil || !strings.HasPrefix(fd.Name.Name, "New") || fd.Type.Results == nil || len(fd.Type.Results.List) == 0 {
-			continue
-		}
-		if name := localTypeName(fd.Type.Results.List[0].Type); structs[name] {
-			reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns the concrete type "+name, Guidance{
-				Design:    "The constructor hands out the adapter itself, so callers can bypass the port it implements",
-				Principle: "an adapter is reached only through the port it implements",
-				Change:    "Return the port interface from " + fd.Name.Name + " and assert it with var _ Port = (*" + name + ")(nil) next to " + name + ", as the generated adapters do",
-			})
-			continue
-		}
-		for _, name := range returnedLiterals(fd) {
-			if structs[name] && !asserted[name] {
-				reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns "+name+", which has no compile-time assertion of its port", Guidance{
-					Design:    "The adapter's tie to its port is implicit, so a port change surfaces only where the adapter is wired",
-					Principle: "an adapter states the port it implements",
-					Change:    "Add var _ Port = (*" + name + ")(nil) next to " + name + ", naming the interface " + fd.Name.Name + " returns, as the generated adapters do",
-				})
-			}
-		}
-	}
-}
-
-func assertedTypes(files []*ast.File) map[string]bool {
-	out := map[string]bool{}
-	for _, f := range files {
-		for _, d := range f.Decls {
-			gd, ok := d.(*ast.GenDecl)
-			if !ok || gd.Tok != token.VAR {
-				continue
-			}
-			for _, spec := range gd.Specs {
-				vs := spec.(*ast.ValueSpec)
-				for i, name := range vs.Names {
-					if name.Name == "_" && i < len(vs.Values) {
-						out[assertedName(vs.Values[i])] = true
-					}
-				}
-			}
-		}
-	}
-	return out
-}
-
-func assertedName(e ast.Expr) string {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.CallExpr:
-		if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "new" && len(e.Args) == 1 {
-			return localTypeName(e.Args[0])
-		}
-		return localTypeName(e.Fun)
-	case *ast.UnaryExpr:
-		return assertedName(e.X)
-	case *ast.CompositeLit:
-		return localTypeName(e.Type)
-	}
-	return ""
-}
-
-func localTypeName(e ast.Expr) string {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.StarExpr:
-		return localTypeName(e.X)
-	case *ast.Ident:
-		return e.Name
-	}
-	return ""
-}
-
-func returnedLiterals(fd *ast.FuncDecl) []string {
-	seen := map[string]bool{}
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		if _, ok := n.(*ast.FuncLit); ok {
-			return false
-		}
-		if ret, ok := n.(*ast.ReturnStmt); ok && len(ret.Results) > 0 {
-			if name := assertedName(ret.Results[0]); name != "" {
-				seen[name] = true
-			}
-		}
-		return true
-	})
-	var out []string
-	for name := range seen {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
 var noWrapperForAdoptedContracts = Rule{
 	ID:        "ddd/no-wrapper-for-adopted-contracts",
+	Kind:      KindDesign,
 	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,

@@ -74,6 +74,7 @@ const (
 
 var contextIsolation = Rule{
 	ID:        "arch/context-isolation",
+	Kind:      KindDesign,
 	Checks:    "`internal/business/<A>` reaches `<B>` through `<B>`'s published contracts; `<B>`'s packages and task contract stay inside `<B>`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
@@ -88,7 +89,7 @@ var contextIsolation = Rule{
 			Guidance: Guidance{
 				Design:    "This context borrows the other context's model, so the published contract between them is missing",
 				Principle: contextPrinciple,
-				Change:    "Name what this context needs as a Domain-owned or Application Port and implement it with a Port adapter in infrastructure over the other context's private or public contract, or react to the other context's integration messages in transport/messagehandler",
+				Change:    "Name what this context needs as a Domain-owned or Application Port and implement it with a Port adapter in infrastructure over the other context's private or public contract, or react to the other context's integration messages in transport",
 			},
 		},
 		{
@@ -107,7 +108,8 @@ var contextIsolation = Rule{
 
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain and its ports; transport imports application and domain; infrastructure imports domain and application",
+	Kind:      KindDesign,
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -128,7 +130,7 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "The use case depends on an adapter, so the Application Port the use case owns is missing",
 				Principle: inwardPrinciple + "; application owns the Application Ports its use cases need",
-				Change:    "Declare the capability as an Application Port (a repository in domain), implement it in infrastructure, and provide it from <ctx>.go",
+				Change:    "Declare the capability as an Application Port (a repository in domain), implement it in infrastructure, and provide it from the context module",
 			},
 		},
 		{
@@ -137,7 +139,7 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let <ctx>.go inject it",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it",
 			},
 		},
 		{
@@ -147,15 +149,6 @@ var layerDirection = Rule{
 				Design:    "The handler reaches past the use case into an adapter, so an application use case or query is missing",
 				Principle: inwardPrinciple + "; transport adapts a protocol to application",
 				Change:    "Expose the behaviour as an application use case or query and call it from the handler",
-			},
-		},
-		{
-			from: inLayer(project.LayerTransport),
-			to:   toArea(project.AreaPkg),
-			Guidance: Guidance{
-				Design:    "The handler depends on a runtime implementation, so the application service between them is missing",
-				Principle: inwardPrinciple + "; the composition root supplies runtime to the layers",
-				Change:    "Take the runtime in the context module (<ctx>.go) and hand the handler the application services it calls",
 			},
 		},
 		{
@@ -184,6 +177,7 @@ var domainUseCase = Guidance{
 
 var domainDenylist = Rule{
 	ID:        "arch/domain-denylist",
+	Kind:      KindDesign,
 	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
@@ -218,13 +212,13 @@ var domainDenylist = Rule{
 		{from: inLayer(project.LayerDomain), to: toCategory(project.CatDI), Guidance: Guidance{
 			Design:    "Domain wires itself, so the composition root's work sits inside the model",
 			Principle: domainPrinciple + "; the context module composes it",
-			Change:    "Provide the domain constructors from the context module (<ctx>.go)",
+			Change:    "Provide the domain constructors from the context module",
 		}},
 		{
 			from: inLayer(project.LayerDomain),
 			to: func(_ Source, t Target) bool {
 				return !t.Is(project.CatTestSupport) && t.Is(project.CatContrib, project.CatComponentsRuntime, project.CatSQL,
-					project.CatHTTP, project.CatDatabase, project.CatKafka, project.CatTaskQueue, project.CatBroker, project.CatConnect, project.CatRPC)
+					project.CatHTTP, project.CatDatabase, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker, project.CatConnect, project.CatRPC)
 			},
 			found: func(s Source, t Target) string {
 				return s.Rel + " imports " + t.Path + " (" + string(firstCategory(t)) + ")"

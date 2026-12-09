@@ -14,3 +14,10 @@ message Profile {
   }
   string tokenizer = 5; // allowed
 }
+
+message LoginResponse {
+  string access_token = 1; // allowed: a credential the response issues to its own caller
+  message Refresh {
+    string refresh_token = 1; // allowed
+  }
+}

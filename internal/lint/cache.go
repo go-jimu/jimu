@@ -42,7 +42,7 @@ type store struct {
 }
 
 func openStore(cfg Config, pl *plan, mode project.Mode, m *project.Model) *store {
-	if cfg.CacheDir == "" || cfg.Version == "" || cfg.Fix || !pl.cacheable() {
+	if cfg.CacheDir == "" || cfg.Version == "" || !pl.cacheable() {
 		return nil
 	}
 	model, err := m.Fingerprint()

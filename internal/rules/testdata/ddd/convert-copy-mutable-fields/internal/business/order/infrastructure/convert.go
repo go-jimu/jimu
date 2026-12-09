@@ -16,8 +16,8 @@ func orderToDO(order *domain.Order) *orderDO {
 func orderToDOShared(order *domain.Order, tags map[string]string) *orderDO {
 	data := &orderDO{
 		ID:    order.ID,
-		Lines: order.Lines, // want `convert.go shares order.Lines \(\[\]string\) with its copy`
+		Lines: order.Lines, // want `orderToDOShared shares order.Lines \(\[\]string\) with its copy`
 	}
-	data.Tags = tags // want `convert.go shares tags`
+	data.Tags = tags // want `orderToDOShared shares tags`
 	return data
 }

@@ -101,20 +101,20 @@ func TestLintJSON(t *testing.T) {
 	var res struct {
 		Run         string `json:"run"`
 		Diagnostics []struct {
-			Rule    string `json:"rule"`
-			Explain string `json:"explain"`
+			Rule string `json:"rule"`
+			See  string `json:"see"`
 		} `json:"diagnostics"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &res); err != nil {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
 	}
-	if res.Run != "full" || len(res.Diagnostics) == 0 || res.Diagnostics[0].Explain != "go tool jimu explain "+res.Diagnostics[0].Rule {
-		t.Errorf("result = %+v, want a full run with explain pointers", res)
+	if res.Run != "full" || len(res.Diagnostics) == 0 || res.Diagnostics[0].See != "go tool jimu explain "+res.Diagnostics[0].Rule {
+		t.Errorf("result = %+v, want a full run pointing design rules at explain", res)
 	}
 }
 
 func TestLintExitCodes(t *testing.T) {
-	stale := `{"exemptions":[{"rule":"arch/forbidden-deps","scope":"internal","count":1,"reason":"left over"}]}`
+	stale := `{"exemptions":[{"rule":"arch/domain-denylist","scope":"internal","count":1,"reason":"left over"}]}`
 	contract := `{"exemptions":[{"rule":"contract/breaking","scope":"proto","count":1,"reason":"on purpose"}]}`
 	tests := []struct {
 		name       string
@@ -128,6 +128,7 @@ func TestLintExitCodes(t *testing.T) {
 		{"contract exemption is rejected", tempModule(t, contract), []string{"lint", "./..."}, cli.ExitUsage, "", "contract/breaking takes no exemptions"},
 		{"unknown rule selector", tempModule(t, ""), []string{"lint", "--rules", "nope/*"}, cli.ExitUsage, "", `"nope/*"`},
 		{"unknown flag", tempModule(t, ""), []string{"lint", "--fast"}, cli.ExitUsage, "", "fast"},
+		{"no fix flag: findings are design decisions", tempModule(t, ""), []string{"lint", "--fix"}, cli.ExitUsage, "", "fix"},
 		{"outside a module", t.TempDir(), []string{"lint"}, cli.ExitUsage, "", "jimu lint:"},
 	}
 	for _, tt := range tests {
@@ -182,27 +183,6 @@ func TestLintWithLocalContractsAndNoBufExitsWithTheInstallCommand(t *testing.T) 
 	code, _, stderr := runIn(t, dir, "lint", "--rules", "contract/breaking", "--base", "main")
 	if code != cli.ExitUsage || !strings.Contains(stderr, "go install github.com/bufbuild/buf/cmd/buf@") {
 		t.Errorf("exit %d, stderr:\n%s\nwant 2 and the buf install command", code, stderr)
-	}
-}
-
-func TestLintFixRewritesAndReportsTheCount(t *testing.T) {
-	stub, err := filepath.Abs("../testdata/stubs/uuid")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := tempModule(t, "")
-	files := map[string]string{
-		"go.mod": "module example.com/tmp\n\ngo 1.26.0\n\nrequire github.com/google/uuid v0.0.0\n\nreplace github.com/google/uuid => " + stub + "\n",
-		"internal/business/order/domain/order.go": "package domain\n\nimport \"github.com/google/uuid\"\n\n// NewID returns a new ID.\nfunc NewID() string { return uuid.NewString() }\n",
-	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	code, stdout, stderr := runIn(t, dir, "lint", "--fix", "--rules", "ddd/uuid-v7-only")
-	if code != cli.ExitOK || !strings.Contains(stdout, "fixed 1 diagnostic") || !strings.Contains(stdout, "0 warnings") {
-		t.Errorf("exit %d, stdout:\n%s\nstderr:\n%s\nwant 0, one fix and a clean re-run", code, stdout, stderr)
 	}
 }
 

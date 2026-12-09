@@ -10,7 +10,8 @@ import (
 
 var protoLayout = Rule{
 	ID:        "proto/layout-and-no-internal",
-	Checks:    "local contracts live under `proto/<ctx>/{private,public,integration,task}/v<N>` with `go_package` under `<module>/gen`; `gen/` holds only generated code",
+	Kind:      KindDesign,
+	Checks:    "local contracts live under `proto/<ctx>/{private,public,integration,task}/v<N>` with `go_package` under the generated-code root `buf.gen.yaml` names, followed by `<ctx>/<audience>/v<N>`; that root holds only generated code",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -21,7 +22,8 @@ var protoLayout = Rule{
 
 var publicNoSecretFields = Rule{
 	ID:        "proto/public-no-secret-fields",
-	Checks:    "public contracts expose what callers may see; `password`, `secret` and `token` fields belong to private contracts",
+	Kind:      KindDesign,
+	Checks:    "public contracts expose what callers may see; `password`, `secret` and `token` fields belong to private contracts, except a credential a response issues to its own caller",
 	Severity:  SeverityWarning,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -35,7 +37,7 @@ var (
 	layoutDesign = "The contract sits outside its context, audience and version, so its owner and readers are unclear"
 )
 
-const layoutPrinciple = "each context publishes its language in proto/<ctx>/<private|public|integration|task>/v<N>, generated into <module>/gen"
+const layoutPrinciple = "each context publishes its language in proto/<ctx>/<private|public|integration|task>/v<N>, generated below the root buf.gen.yaml names"
 
 func checkProtoLayout(m *project.Model) []Finding {
 	var out []Finding
@@ -62,7 +64,7 @@ func checkProtoLayout(m *project.Model) []Finding {
 				Guidance{Design: layoutDesign, Principle: layoutPrinciple, Change: fmt.Sprintf("Declare package %s", want)}))
 		}
 		goPkg, _, _ := strings.Cut(f.GoPackage, ";")
-		if want := m.Module + "/gen/" + dir; goPkg != want {
+		if want := m.Module + "/" + m.Artifacts.GenRoot + "/" + dir; goPkg != want {
 			out = append(out, fileFinding(m, f.Path, max(f.GoPackageLine, f.PackageLine, 1), fmt.Sprintf("%s has go_package %q", f.Path, f.GoPackage),
 				Guidance{Design: layoutDesign, Principle: layoutPrinciple, Change: fmt.Sprintf("Set option go_package to the import path %s and, after the semicolon, the package name %s", want, strings.ReplaceAll(dir, "/", ""))}))
 		}
@@ -73,7 +75,7 @@ func checkProtoLayout(m *project.Model) []Finding {
 		}
 		out = append(out, fileFinding(m, g.Path, 1, g.Path+" has no generated-code header", Guidance{
 			Design:    "Hand-written code sits among the generated contracts, so it sits outside every context",
-			Principle: "gen/ holds the generated published language, and each context translates it in its own adapters",
+			Principle: "the generated-code root holds the generated published language, and each context translates it in its own adapters",
 			Change:    "Give the code a home in the transport or infrastructure adapter of the context that uses the contract, then rerun buf generate",
 		}))
 	}
@@ -101,7 +103,7 @@ func checkPublicNoSecretFields(m *project.Model) []Finding {
 			continue
 		}
 		for _, field := range f.Fields {
-			if !secretField(field.Name) {
+			if !secretField(field.Name) || issuedToCaller(field.Message) {
 				continue
 			}
 			out = append(out, fileFinding(m, f.Path, field.Line, fmt.Sprintf("public contract field %s.%s names a secret", field.Message, field.Name), Guidance{
@@ -112,6 +114,11 @@ func checkPublicNoSecretFields(m *project.Model) []Finding {
 		}
 	}
 	return out
+}
+
+func issuedToCaller(message string) bool {
+	top, _, _ := strings.Cut(message, ".")
+	return strings.HasSuffix(top, "Response")
 }
 
 func secretField(name string) bool {

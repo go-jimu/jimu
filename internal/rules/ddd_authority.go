@@ -16,6 +16,7 @@ import (
 
 var onePortPerAuthority = Rule{
 	ID:        "ddd/one-port-per-authority",
+	Kind:      KindDesign,
 	Checks:    "a context reaches each authority, the contract or client module its Port adapters depend on, through one Port per layer (domain, application) named after the channel; adapters reaching only `net/http` stay out of scope",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,

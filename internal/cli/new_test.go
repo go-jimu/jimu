@@ -209,3 +209,62 @@ func TestNewRejectsAnUnknownCapability(t *testing.T) {
 		t.Fatalf("created %s for a rejected request (stat error %v)", dir, err)
 	}
 }
+
+func TestNewWithOwnerWritesCodeOwnersForTheGates(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "order")
+
+	code, _, stderr := runNew(t, &fakeGo{}, "--owner", "@acme/platform", "--dir", dir, "example.com/acme/order")
+
+	if code != cli.ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".github", "CODEOWNERS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"/jimu.lint.json @acme/platform", "/Makefile @acme/platform", "/.github/ @acme/platform", "/migrations/ @acme/platform"} {
+		if !strings.Contains(string(data), line+"\n") {
+			t.Errorf("CODEOWNERS lacks %q:\n%s", line, data)
+		}
+	}
+}
+
+func TestNewWithoutOwnerWritesNoCodeOwners(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "order")
+
+	code, _, stderr := runNew(t, &fakeGo{}, "--dir", dir, "example.com/acme/order")
+
+	if code != cli.ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".github", "CODEOWNERS")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("wrote CODEOWNERS without --owner (stat error %v)", err)
+	}
+}
+
+func TestNewRejectsAnOwnerThatIsNoTeamOrUser(t *testing.T) {
+	for _, owner := range []string{"acme/platform", "@acme/", "@-acme", "@acme/plat form", "@acme/platform/x", "dev@acme.com"} {
+		t.Run(owner, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "order")
+
+			code, stdout, stderr := runNew(t, &fakeGo{}, "--owner", owner, "--dir", dir, "example.com/acme/order")
+
+			if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "@org/team") {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q, want %d and the accepted forms on stderr", code, stdout, stderr, cli.ExitUsage)
+			}
+			if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("created %s for a rejected owner (stat error %v)", dir, err)
+			}
+		})
+	}
+}
+
+func TestNewAcceptsAUserAsOwner(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "order")
+
+	code, stdout, stderr := runNew(t, &fakeGo{}, "--dry-run", "--owner", "@octo-cat", "--dir", dir, "example.com/acme/order")
+
+	if code != cli.ExitOK || !strings.Contains(stdout, "  .github/CODEOWNERS\n") {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q, want .github/CODEOWNERS listed", code, stdout, stderr)
+	}
+}

@@ -20,13 +20,13 @@ var snakeKey = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 
 var useCtxAndLoggingError = Rule{
-	ID:          "log/use-ctx-and-logging-error",
-	Checks:      "services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case",
-	Severity:    SeverityError,
-	Mechanism:   MechSymbol,
-	Cost:        CostTypes,
-	Scope:       ScopePackage,
-	Engineering: true,
+	ID:        "log/use-ctx-and-logging-error",
+	Kind:      KindStyle,
+	Checks:    "services log through `log/slog`; with a ctx in scope they use the `*Context` or `LogAttrs` forms; errors go through `logging.Error(err)`; keys are snake_case",
+	Severity:  SeverityError,
+	Mechanism: MechSymbol,
+	Cost:      CostTypes,
+	Scope:     ScopePackage,
 	Analyzer: symbolPolicy("log/use-ctx-and-logging-error", "Logs are structured, carry the context and record errors one way.", []symbolRow{
 		{
 			match: stdSymbols("log", "Print", "Printf", "Println", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln"),

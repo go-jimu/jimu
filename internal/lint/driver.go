@@ -195,9 +195,6 @@ func (pl *plan) exec(u *unit, a *analysis.Analyzer) (err error) {
 	pass := pl.pass(u, a, func(d analysis.Diagnostic) {
 		if isRule {
 			diag := pl.diagnostic(u.pkg, rule, d.Pos, d.Message)
-			if rule.Fix {
-				diag.edits = fixEdits(u.pkg.Fset, d.SuggestedFixes)
-			}
 			u.diags = append(u.diags, diag)
 		}
 	})

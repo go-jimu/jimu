@@ -11,6 +11,7 @@ import (
 
 var dispatchInsideTx = Rule{
 	ID:        "outbox/dispatch-inside-tx",
+	Kind:      KindDesign,
 	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
@@ -74,6 +75,7 @@ const markDonePrinciple = "an Event Handler's writes and its outbox record commi
 
 var markDoneTail = Rule{
 	ID:        "outbox/markdone-tail",
+	Kind:      KindDesign,
 	Checks:    "`outbox.MarkDone(ctx)` is the last step inside the transaction callback",
 	Severity:  SeverityWarning,
 	Mechanism: MechTx,

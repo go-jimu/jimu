@@ -30,7 +30,7 @@ type Application struct {
 
 // PlaceOrder places an order once per request.
 func (a *Application) PlaceOrder(ctx context.Context, req idempotency.Request) (PlaceResult, error) {
-	res, _, err := idempotency.DoWithin(ctx, a.guard, req, func(ctx context.Context) (PlaceResult, error) { // want `internal/business/order/application stores PlaceResult from idempotency\.DoWithin, whose fields Line\.Quantity lack json tags\. Idempotent results are stored`
+	res, _, err := idempotency.DoWithin(ctx, a.guard, req, func(ctx context.Context) (PlaceResult, error) { // want `internal/business/order/application stores PlaceResult from idempotency\.DoWithin, whose fields Line\.Quantity lack json tags\. The stored snapshot's keys follow the Go field names`
 		return PlaceResult{}, nil
 	})
 	return res, err

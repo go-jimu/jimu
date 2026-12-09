@@ -4,7 +4,7 @@ import "xorm.io/xorm"
 
 // Prepare readies the engine.
 func Prepare(engine *xorm.Engine, beans ...any) error {
-	if err := engine.Sync(beans...); err != nil { // want `internal/pkg/database calls xorm\.Engine\.Sync\. The schema is migrations`
+	if err := engine.Sync(beans...); err != nil { // want `internal/pkg/database calls xorm\.Engine\.Sync\. ORM sync alters the database`
 		return err
 	}
 	if err := engine.Sync2(beans...); err != nil { // want `calls xorm\.Engine\.Sync2`
