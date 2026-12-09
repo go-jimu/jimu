@@ -15,7 +15,7 @@ import (
 var eventValidateReceiver = Rule{
 	ID:        "outbox/event-validate-receiver",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event", Symbol: "Event"},
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox"},
 	Checks:    "value-type events implementing `Validate() error` use a value receiver",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,

@@ -22,7 +22,7 @@ func inDomain(s Source) bool { return inLayer(project.LayerDomain)(s) }
 var eventJSONTags = Rule{
 	ID:        "outbox/event-json-tags",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event", Symbol: "Event"},
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox"},
 	Checks:    "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
