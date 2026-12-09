@@ -1,0 +1,10 @@
+task:
+  redis:
+    addr: ${REDIS_ADDR:localhost:6379}
+    password: ${REDIS_PASSWORD:}
+    db: ${REDIS_DB:0}
+  # How many tasks the worker runs at once.
+  concurrency: 4
+  # How long shutdown waits for running tasks; one still running returns to
+  # its queue and runs again.
+  shutdown-timeout: 8s

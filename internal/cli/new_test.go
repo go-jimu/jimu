@@ -163,3 +163,49 @@ func TestNewNeedsAReleasedJimuToPin(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %q, want %d and the go run command", code, stderr.String(), cli.ExitUsage)
 	}
 }
+
+func TestNewWithMessagingAddsOutbox(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "order")
+
+	code, stdout, stderr := runNew(t, &fakeGo{}, "--dry-run", "--json", "--with", "messaging", "--dir", dir, "example.com/acme/order")
+
+	if code != cli.ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr)
+	}
+	var result struct {
+		Capabilities []string `json:"capabilities"`
+		Files        []string `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if !slices.Equal(result.Capabilities, []string{"outbox", "messaging"}) {
+		t.Errorf("capabilities = %q, want [outbox messaging]", result.Capabilities)
+	}
+	for _, file := range []string{"internal/pkg/outbox/outbox.go", "internal/pkg/messagebus/kafka.go"} {
+		if !slices.Contains(result.Files, file) {
+			t.Errorf("files lack %s", file)
+		}
+	}
+	for _, file := range []string{"internal/pkg/idempotency/idempotency.go", "internal/pkg/task/task.go"} {
+		if slices.Contains(result.Files, file) {
+			t.Errorf("files hold %s, a capability not chosen", file)
+		}
+	}
+}
+
+func TestNewRejectsAnUnknownCapability(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "order")
+
+	code, stdout, stderr := runNew(t, &fakeGo{}, "--with", "outbox,cache", "--dir", dir, "example.com/acme/order")
+
+	if code != cli.ExitUsage {
+		t.Fatalf("exit = %d, want %d", code, cli.ExitUsage)
+	}
+	if stdout != "" || !strings.Contains(stderr, `"cache"`) || !strings.Contains(stderr, "outbox, idempotency, messaging, tasks") {
+		t.Fatalf("stdout = %q, stderr = %q, want the unknown name and the known capabilities on stderr", stdout, stderr)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created %s for a rejected request (stat error %v)", dir, err)
+	}
+}

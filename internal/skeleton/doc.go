@@ -13,5 +13,19 @@
 //   - schema: tables in migrations/mysql/schema.sql, each opening with a
 //     blank line and its "-- Owner:" comment.
 //
+// Capabilities is the registry of the optional layers new --with chooses:
+// outbox, idempotency, messaging (which implies outbox) and tasks. Each
+// creates its package under internal/pkg (outbox, idempotency, messagebus,
+// task) with its tests and fills every slot it needs; a capability not
+// chosen leaves no trace. Resolve adds implied capabilities and puts them in
+// registry order, which is the order of their slot text. Adding a
+// capability means a layer directory, its entry in Capabilities, its name
+// in the embed directive of FS, and a golden file per new combination.
+//
+// The base also carries the schema checks every service runs in make
+// integration (internal/pkg/database/mysqltest): the patches added since the
+// merge-base rebuild schema.sql, and information_schema shows only the
+// allowed physical properties.
+//
 // Templates see the data of package create: .Module, .Name and .Jimu.
 package skeleton

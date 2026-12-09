@@ -1,4 +1,5 @@
 BUF_VERSION ?= v1.67.0
+GOVULNCHECK_VERSION ?= v1.10.0
 
 # generate runs buf once the service has local contracts (buf.yaml).
 .PHONY: generate
@@ -10,7 +11,9 @@ test:
 	go test -race ./...
 
 # integration adds the tests behind the integration build tag; they start
-# MySQL with testcontainers, so they need Docker.
+# MySQL with testcontainers, so they need Docker. The schema check replays
+# the patches added since the merge-base with SCHEMA_BASE (origin/HEAD by
+# default).
 .PHONY: integration
 integration:
 	go test -race -tags integration ./...
@@ -22,6 +25,12 @@ vet:
 # verify is the definition of done for a change.
 .PHONY: verify
 verify: generate test vet
+
+# vulncheck reports known vulnerabilities in the code paths the service
+# reaches; go run keeps govulncheck out of go.mod.
+.PHONY: vulncheck
+vulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: server
 server:
