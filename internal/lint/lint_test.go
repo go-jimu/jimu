@@ -265,7 +265,7 @@ var legacyRegistry = rules.Rule{
 					paths = append(paths, p)
 				}
 			}
-			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: strings.Join(paths, ",")}}
+			return []rules.Finding{{Position: positionIn(m.Root, "go.sum"), Message: strings.Join(paths, ",")}}
 		},
 	},
 }
@@ -286,7 +286,7 @@ func runOnly(t *testing.T, r rules.Rule, patterns ...string) *lint.Result {
 func TestGlobalRuleWithAnAnalyzerReadsItsResultsAsFacts(t *testing.T) {
 	res := runOnly(t, legacyRegistry, "./...")
 	want := []string{
-		"fake/legacy-registry go.mod",
+		"fake/legacy-registry go.sum",
 		"fake/legacy-registry internal/business/billing/domain/billing.go",
 		"fake/legacy-registry internal/business/order/domain/order.go",
 	}
@@ -294,7 +294,7 @@ func TestGlobalRuleWithAnAnalyzerReadsItsResultsAsFacts(t *testing.T) {
 		t.Fatalf("diagnostics =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for _, d := range res.Diagnostics {
-		if d.File == "go.mod" && d.Message != "example.com/svc/internal/business/billing/domain,example.com/svc/internal/business/order/domain" {
+		if d.File == "go.sum" && d.Message != "example.com/svc/internal/business/billing/domain,example.com/svc/internal/business/order/domain" {
 			t.Errorf("global phase saw facts %q, want both domain packages in package order", d.Message)
 		}
 	}
