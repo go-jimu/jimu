@@ -80,7 +80,7 @@ type Rule struct {
 	Global    *Global
 }
 
-// Global is the global-phase part of a rule: it reads per-package facts, never source.
+// Global is the global-phase part of a rule: it reads per-package facts, never source; with Facts nil the facts are the rule's Analyzer results, and a partial run keeps only that Analyzer.
 type Global struct {
 	Facts func(*project.Model) *analysis.Analyzer
 	Run   func(m *project.Model, facts []any) []Finding

@@ -127,6 +127,27 @@ func TestLintExitCodes(t *testing.T) {
 	}
 }
 
+func TestLintFixRewritesAndReportsTheCount(t *testing.T) {
+	stub, err := filepath.Abs("../testdata/stubs/uuid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := tempModule(t, "")
+	files := map[string]string{
+		"go.mod": "module example.com/tmp\n\ngo 1.26.0\n\nrequire github.com/google/uuid v0.0.0\n\nreplace github.com/google/uuid => " + stub + "\n",
+		"internal/business/order/domain/order.go": "package domain\n\nimport \"github.com/google/uuid\"\n\n// NewID returns a new ID.\nfunc NewID() string { return uuid.NewString() }\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, stdout, stderr := runIn(t, dir, "lint", "--fix", "--rules", "ddd/uuid-v7-only")
+	if code != cli.ExitOK || !strings.Contains(stdout, "fixed 1 diagnostic") || !strings.Contains(stdout, "0 warnings") {
+		t.Errorf("exit %d, stdout:\n%s\nstderr:\n%s\nwant 0, one fix and a clean re-run", code, stdout, stderr)
+	}
+}
+
 func TestLintReportsPackagesThatFailToLoad(t *testing.T) {
 	dir := tempModule(t, "")
 	if err := os.WriteFile(filepath.Join(dir, "internal/business/order/domain/broken.go"), []byte("package domain\n\nfunc {\n"), 0o644); err != nil {

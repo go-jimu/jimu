@@ -1,0 +1,16 @@
+package infrastructure
+
+type orderDO struct { // allowed
+	ID string `xorm:"'id' pk"`
+}
+
+// TableName names the table.
+func (orderDO) TableName() string { return "order" }
+
+type lineDO struct { // want `internal/business/order/infrastructure data object lineDO lacks a TableName method\. Each data object names its table`
+	ID string `xorm:"'id' pk"`
+}
+
+type view struct { // allowed: no xorm tags
+	ID string
+}

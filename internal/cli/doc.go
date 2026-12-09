@@ -15,5 +15,7 @@
 // --json, as one JSON object; load errors and warnings about the run go to
 // stderr, as JSON lines with --json. lint exits 1 when an error-severity
 // finding or exemption problem remains, and 2 for an invalid jimu.lint.json.
+// lint --fix rewrites source files with the fixes rules mark safe, then
+// lints again; the result is that second run plus the number fixed.
 // explain exits 2 for a name that is no rule, group or topic.
 package cli

@@ -16,13 +16,14 @@ import (
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-const lintUsage = "Usage: jimu lint [--rules <id|group/*>,...] [--base <rev>] [--json] [packages]; ./... (the default) from the module root is a full run"
+const lintUsage = "Usage: jimu lint [--rules <id|group/*>,...] [--base <rev>] [--fix] [--json] [packages]; ./... (the default) from the module root is a full run"
 
 func runLint(env Env, args []string) int {
 	flags := flag.NewFlagSet("lint", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "print the result as one JSON object")
 	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
+	fix := flags.Bool("fix", false, "apply the fixes rules mark safe, then lint again and report what remains")
 	base := flags.String("base", "", "git revision a change is compared against for exemption expiry; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
 	patterns, err := parseInterspersed(flags, args)
 	if err != nil {
@@ -45,7 +46,7 @@ func runLint(env Env, args []string) int {
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
 	}
-	res, err := lint.Run(ctx, lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes})
+	res, err := lint.Run(ctx, lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes, Fix: *fix})
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, err)
 	}

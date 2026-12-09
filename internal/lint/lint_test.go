@@ -4,6 +4,7 @@ import (
 	"errors"
 	"go/ast"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -205,5 +206,173 @@ func TestContractRulesRejectExemptions(t *testing.T) {
 	var invalid *lint.ExemptionError
 	if !errors.As(err, &invalid) {
 		t.Errorf("error %T is not an *lint.ExemptionError", err)
+	}
+}
+
+var legacyRegistry = rules.Rule{
+	ID:        "fake/legacy-registry",
+	Severity:  rules.SeverityWarning,
+	Stage:     rules.StageStable,
+	Mechanism: rules.MechRegistry,
+	Cost:      rules.CostSyntax,
+	Scope:     rules.ScopeGlobal,
+	Analyzer: func(m *project.Model) *analysis.Analyzer {
+		a := legacyFunc.Analyzer(m)
+		return &analysis.Analyzer{Name: "legacyregistry", Doc: "Reports Legacy functions and records the package.", Run: func(pass *analysis.Pass) (any, error) {
+			if _, err := a.Run(pass); err != nil {
+				return nil, err
+			}
+			return pass.Pkg.Path(), nil
+		}}
+	},
+	Global: &rules.Global{
+		Run: func(m *project.Model, facts []any) []rules.Finding {
+			var paths []string
+			for _, f := range facts {
+				if p, ok := f.(string); ok && strings.Contains(p, "/domain") {
+					paths = append(paths, p)
+				}
+			}
+			return []rules.Finding{{Position: positionIn(m.Root, "go.mod"), Message: strings.Join(paths, ",")}}
+		},
+	},
+}
+
+func runOnly(t *testing.T, r rules.Rule, patterns ...string) *lint.Result {
+	t.Helper()
+	dir, err := filepath.Abs("testdata/svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Registry: []rules.Rule{r}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return res
+}
+
+func TestGlobalRuleWithAnAnalyzerReadsItsResultsAsFacts(t *testing.T) {
+	res := runOnly(t, legacyRegistry, "./...")
+	want := []string{
+		"fake/legacy-registry go.mod",
+		"fake/legacy-registry internal/business/billing/domain/billing.go",
+		"fake/legacy-registry internal/business/order/domain/order.go",
+	}
+	if got := keys(res); !slices.Equal(got, want) {
+		t.Fatalf("diagnostics =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, d := range res.Diagnostics {
+		if d.File == "go.mod" && d.Message != "example.com/svc/internal/business/billing/domain,example.com/svc/internal/business/order/domain" {
+			t.Errorf("global phase saw facts %q, want both domain packages in package order", d.Message)
+		}
+	}
+}
+
+var legacyRename = rules.Rule{
+	ID:        "fake/legacy-rename",
+	Severity:  rules.SeverityError,
+	Stage:     rules.StageStable,
+	Mechanism: rules.MechCustom,
+	Cost:      rules.CostSyntax,
+	Scope:     rules.ScopePackage,
+	Analyzer: func(*project.Model) *analysis.Analyzer {
+		return &analysis.Analyzer{Name: "legacyrename", Doc: "Offers an unsafe rename of Legacy functions.", Run: func(pass *analysis.Pass) (any, error) {
+			for _, f := range pass.Files {
+				for _, d := range f.Decls {
+					if fd, ok := d.(*ast.FuncDecl); ok && strings.HasPrefix(fd.Name.Name, "Legacy") {
+						pass.Report(analysis.Diagnostic{Pos: fd.Name.Pos(), Message: "found " + fd.Name.Name, SuggestedFixes: []analysis.SuggestedFix{{
+							Message:   "rename",
+							TextEdits: []analysis.TextEdit{{Pos: fd.Name.Pos(), End: fd.Name.End(), NewText: []byte("Current")}},
+						}}})
+					}
+				}
+			}
+			return nil, nil
+		}}
+	},
+}
+
+func TestFixAppliesOnlySafeFixesAndRelints(t *testing.T) {
+	stub, err := filepath.Abs("../testdata/stubs/uuid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	source := "package domain\n\nimport \"github.com/google/uuid\"\n\n// NewID returns a new ID.\nfunc NewID() string { return uuid.NewString() }\n\n// LegacyID returns a new ID.\nfunc LegacyID() uuid.UUID { return uuid.New() }\n"
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module example.com/fix\n\ngo 1.26.0\n\nrequire github.com/google/uuid v0.0.0\n\nreplace github.com/google/uuid => " + stub + "\n",
+		"internal/business/order/domain/order.go": source,
+	})
+	uuidRule, _ := rules.Lookup("ddd/uuid-v7-only")
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Registry: []rules.Rule{uuidRule, legacyRename}, Fix: true})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Fixed != 2 {
+		t.Errorf("Fixed = %d, want the 2 uuid calls", res.Fixed)
+	}
+	if got := keys(res); !slices.Equal(got, []string{"fake/legacy-rename internal/business/order/domain/order.go"}) {
+		t.Errorf("diagnostics after fixing = %q, want only the rule whose fix is not marked safe", got)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "internal/business/order/domain/order.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.NewReplacer("uuid.NewString()", "uuid.Must(uuid.NewV7()).String()", "uuid.New()", "uuid.Must(uuid.NewV7())").Replace(source)
+	if string(data) != want {
+		t.Errorf("fixed file =\n%s\nwant\n%s", data, want)
+	}
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPartialRunKeepsThePackagePartOfAGlobalRule(t *testing.T) {
+	res := runOnly(t, legacyRegistry, "./internal/business/order/...")
+	want := []string{"fake/legacy-registry internal/business/order/domain/order.go"}
+	if got := keys(res); !slices.Equal(got, want) {
+		t.Errorf("diagnostics =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestDuplicateRegisteredValuesAreReportedAtBothSitesOnFullRunsOnly(t *testing.T) {
+	dir, err := filepath.Abs("../rules/testdata/idempotency/scope-unique")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := rules.Lookup("idempotency/scope-unique")
+	lintAt := func(patterns ...string) []string {
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Registry: []rules.Rule{scope}})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		var duplicates []string
+		for _, d := range res.Diagnostics {
+			if strings.Contains(d.Message, "also registered at") {
+				duplicates = append(duplicates, d.File)
+			}
+		}
+		slices.Sort(duplicates)
+		return duplicates
+	}
+	want := []string{
+		"internal/business/billing/application/application.go",
+		"internal/business/order/application/application.go",
+	}
+	if got := lintAt("./..."); !slices.Equal(got, want) {
+		t.Errorf("full run reports duplicates at %q, want both sites %q", got, want)
+	}
+	if got := lintAt("./internal/..."); len(got) != 0 {
+		t.Errorf("partial run reports duplicates at %q, want none", got)
 	}
 }

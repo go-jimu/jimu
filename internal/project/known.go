@@ -44,7 +44,7 @@ const (
 	CapXorm        Capability = "xorm"
 )
 
-// Symbol is a qualified package-level identifier of components or contrib that rules refer to.
+// Symbol is a qualified package-level identifier rules refer to; a method's Name is "Type.Method".
 type Symbol struct {
 	Path string
 	Name string
@@ -130,6 +130,29 @@ var symbolIndex = map[string]Symbol{
 	"retry.DoValue":                 {components + "/retry", "DoValue"},
 	"fsm.MustFreeze":                {components + "/fsm", "MustFreeze"},
 	"jimuxorm.DB":                   {contrib + "/transaction/xorm", "DB"},
+	"event.Dispatcher":              {components + "/event", "Dispatcher"},
+	"outbox.NewHandler":             {components + "/event/outbox", "NewHandler"},
+	"idempotency.Guard":             {components + "/idempotency", "Guard"},
+	"inbox.Inbox.Within":            {components + "/message/inbox", "Inbox.Within"},
+	"inbox.Inbox.JoinTx":            {components + "/message/inbox", "Inbox.JoinTx"},
+	"inbox.Inbox.Middleware":        {components + "/message/inbox", "Inbox.Middleware"},
+	"task.New":                      {components + "/task", "New"},
+	"task.WithID":                   {components + "/task", "WithID"},
+	"task.WithProcessAt":            {components + "/task", "WithProcessAt"},
+	"task.WithDeadline":             {components + "/task", "WithDeadline"},
+	"uuid.New":                      {"github.com/google/uuid", "New"},
+	"uuid.NewString":                {"github.com/google/uuid", "NewString"},
+	"xorm.Engine":                   {"xorm.io/xorm", "Engine"},
+	"xorm.Engine.Sync":              {"xorm.io/xorm", "Engine.Sync"},
+	"xorm.Engine.Sync2":             {"xorm.io/xorm", "Engine.Sync2"},
+	"xorm.Engine.SyncWithOptions":   {"xorm.io/xorm", "Engine.SyncWithOptions"},
+	"xorm.Engine.CreateTables":      {"xorm.io/xorm", "Engine.CreateTables"},
+	"xorm.Session.Sync":             {"xorm.io/xorm", "Session.Sync"},
+	"xorm.Session.Sync2":            {"xorm.io/xorm", "Session.Sync2"},
+	"xorm.Session.SyncWithOptions":  {"xorm.io/xorm", "Session.SyncWithOptions"},
+	"xorm.Session.CreateTable":      {"xorm.io/xorm", "Session.CreateTable"},
+	"sql.DB":                        {"database/sql", "DB"},
+	"pgxpool.Pool":                  {"github.com/jackc/pgx/v5/pgxpool", "Pool"},
 }
 
 // Categorize returns the dependency categories of the package at importPath.
