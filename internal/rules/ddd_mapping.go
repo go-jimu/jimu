@@ -14,7 +14,7 @@ const mappingPrinciple = "a mapping translates values between models, and its ca
 var pureMapping = Rule{
 	ID:        "ddd/pure-mapping",
 	Kind:      KindDesign,
-	Checks:    "functions mapping between a domain type and a DTO or data object map values only: Repositories, Transactors and I/O live in the callers; application maps entities to DTOs in that direction only",
+	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps entities to DTOs in that direction only",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -24,10 +24,32 @@ var pureMapping = Rule{
 
 var ioPackages = map[string]bool{"net": true, "net/http": true, "os": true, "database/sql": true}
 
-// mapping is a function whose signature joins a concrete domain type of its context with a concrete type its own package declares; ports and repositories are interfaces, so constructors taking them are no mappings.
+// mapping is a function whose inputs (receiver included) are all values of one representation, the domain types of its context or the types its own package declares, and whose results are the other representation plus an optional error.
 type mapping struct {
 	decl     *ast.FuncDecl
 	toDomain types.Type
+}
+
+type side int
+
+const (
+	sideNone side = iota
+	sideDomain
+	sideLocal
+)
+
+func representation(m *project.Model, t types.Type, context string, pkg *types.Package) side {
+	n := namedTypeOf(elemType(t))
+	if n == nil || n.Obj().Pkg() == nil || types.IsInterface(n) || isRepositoryType(n) {
+		return sideNone
+	}
+	switch {
+	case n.Obj().Pkg() == pkg:
+		return sideLocal
+	case isDomainType(m, n, context):
+		return sideDomain
+	}
+	return sideNone
 }
 
 func mappings(pass *analysis.Pass, m *project.Model, role project.Role) []mapping {
@@ -41,39 +63,54 @@ func mappings(pass *analysis.Pass, m *project.Model, role project.Role) []mappin
 			continue
 		}
 		sig := fn.Signature()
-		var inputs, outputs []types.Type
+		var inputs []*types.Var
 		if sig.Recv() != nil {
-			inputs = append(inputs, sig.Recv().Type())
+			inputs = append(inputs, sig.Recv())
 		}
 		for i := range sig.Params().Len() {
-			if isContext(sig.Params().At(i).Type()) {
-				inputs = nil
+			inputs = append(inputs, sig.Params().At(i))
+		}
+		from := sideNone
+		for i, v := range inputs {
+			r := representation(m, v.Type(), role.Context, pass.Pkg)
+			if r == sideNone || i > 0 && r != from {
+				from = sideNone
 				break
 			}
-			inputs = append(inputs, sig.Params().At(i).Type())
+			from = r
 		}
-		if len(inputs) == 0 {
+		if from == sideNone || sig.Results().Len() == 0 {
 			continue
 		}
-		for i := range sig.Results().Len() {
-			outputs = append(outputs, sig.Results().At(i).Type())
-		}
-		all := append(append([]types.Type(nil), inputs...), outputs...)
-		if !anyType(all, func(t types.Type) bool { return isDomainType(m, t, role.Context) }) ||
-			!anyType(all, func(t types.Type) bool { return isLocalType(t, pass.Pkg) }) {
+		to, ok := mappedResult(m, sig.Results(), from, role.Context, pass.Pkg)
+		if !ok {
 			continue
 		}
 		mp := mapping{decl: fd}
-		if anyType(inputs, func(t types.Type) bool { return isLocalType(t, pass.Pkg) }) {
-			for _, t := range outputs {
-				if _, ok := invariantType(m, elemType(t)); ok {
-					mp.toDomain = elemType(t)
-				}
+		if from == sideLocal {
+			if _, ok := invariantType(m, elemType(to)); ok {
+				mp.toDomain = elemType(to)
 			}
 		}
 		out = append(out, mp)
 	}
 	return out
+}
+
+func mappedResult(m *project.Model, results *types.Tuple, from side, context string, pkg *types.Package) (types.Type, bool) {
+	var to types.Type
+	for i := range results.Len() {
+		t := results.At(i).Type()
+		r := representation(m, t, context, pkg)
+		switch {
+		case isErrorType(t) && i == results.Len()-1:
+		case r != sideNone && r != from && to == nil:
+			to = t
+		default:
+			return nil, false
+		}
+	}
+	return to, to != nil
 }
 
 func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -138,15 +175,6 @@ func elemType(t types.Type) types.Type {
 	}
 }
 
-func anyType(ts []types.Type, pred func(types.Type) bool) bool {
-	for _, t := range ts {
-		if pred(t) {
-			return true
-		}
-	}
-	return false
-}
-
 func isDomainType(m *project.Model, t types.Type, context string) bool {
 	n := namedTypeOf(elemType(t))
 	if n == nil || n.Obj().Pkg() == nil || types.IsInterface(n) {
@@ -156,15 +184,10 @@ func isDomainType(m *project.Model, t types.Type, context string) bool {
 	return r.Layer == project.LayerDomain && r.Context == context
 }
 
-func isLocalType(t types.Type, pkg *types.Package) bool {
-	n := namedTypeOf(elemType(t))
-	return n != nil && n.Obj().Pkg() == pkg && !types.IsInterface(n)
-}
-
 var convertCopyMutableFields = Rule{
 	ID:        "ddd/convert-copy-mutable-fields",
 	Kind:      KindDesign,
-	Checks:    "functions mapping between a domain type and a data object copy `[]byte`, slices and maps",
+	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies `[]byte`, slices and maps",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
