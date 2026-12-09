@@ -1,0 +1,15 @@
+package infrastructure
+
+import "[[.Module]]/internal/pkg/database"
+
+// [[.Var]]DO is a row of `[[.Name]]`; quoted column names keep xorm from
+// reading `version` as its own optimistic lock.
+type [[.Var]]DO struct {
+	ID        string             `xorm:"'id' pk"`
+	Name      string             `xorm:"'name'"`
+	Version   int                `xorm:"'version'"`
+	CreatedAt database.Timestamp `xorm:"'created_at'"`
+	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+}
+
+func ([[.Var]]DO) TableName() string { return "[[.Name]]" }

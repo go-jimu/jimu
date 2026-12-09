@@ -1,0 +1,55 @@
+// Package domain holds the [[.Aggregate]] Aggregate, its Domain Events, and its
+// write Repository.
+//
+// The Outbox stores Domain Events as JSON until the Relay runs them, so an
+// event's json tags are a stored contract: add fields, and keep existing
+// names decodable.
+package domain
+
+import (
+	"strings"
+	"time"
+
+	"github.com/go-jimu/components/event"
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+	"github.com/samber/oops"
+)
+
+var validate = validator.New()
+
+// [[.Aggregate]] is the Aggregate Root of the [[.Name]] context. Its fields are
+// exported for Infrastructure's conversion; other layers change it through
+// its methods.
+type [[.Aggregate]] struct {
+	ID      string `validate:"required,uuid"`
+	Name    string `validate:"required,max=64"`
+	Version int
+	Events  event.Collection
+}
+
+// New[[.Aggregate]] creates the [[.Aggregate]] Aggregate with a trimmed name and records [[.Aggregate]]Created, or returns ErrInvalid[[.Aggregate]].
+func New[[.Aggregate]](name string) (*[[.Aggregate]], error) {
+	[[.Var]] := &[[.Aggregate]]{
+		ID:     uuid.Must(uuid.NewV7()).String(),
+		Name:   strings.TrimSpace(name),
+		Events: event.NewCollection(),
+	}
+	if err := [[.Var]].Validate(); err != nil {
+		return nil, err
+	}
+	[[.Var]].Events.Add([[.Aggregate]]Created{
+		[[.Aggregate]]ID: [[.Var]].ID,
+		Name:       [[.Var]].Name,
+		OccurredAt: time.Now().UTC(),
+	})
+	return [[.Var]], nil
+}
+
+// Validate returns ErrInvalid[[.Aggregate]] when the [[.Aggregate]] breaks an invariant.
+func ([[.Receiver]] *[[.Aggregate]]) Validate() error {
+	if err := validate.Struct([[.Receiver]]); err != nil {
+		return oops.Join(ErrInvalid[[.Aggregate]], err)
+	}
+	return nil
+}

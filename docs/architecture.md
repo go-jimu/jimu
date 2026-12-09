@@ -46,15 +46,17 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; `cli`, `create`, `render`, `plan`, `skeleton` and
-`toolchain` exist so far, all under `internal/`.
+Planned layout; `cli`, `create`, `add`, `contract`, `render`, `plan`,
+`skeleton` and `toolchain` exist so far, all under `internal/`. `add` reads
+the facts it needs from the service itself until `project` exists, and
+`contract` loads an external contract with `go list` (`go/packages`).
 
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
     cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
     create --> render & plan & toolchain
-    addc --> render & plan & project & toolchain
+    addc --> render & plan & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
     lintc --> project & ruleset["rules"] & toolchain
     explainc --> docsfs[("docs/ embed")]
     ruleset -. "every ID has a doc (tested)" .-> docsfs

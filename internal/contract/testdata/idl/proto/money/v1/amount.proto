@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package money.v1;
+
+option go_package = "example.com/idl/gen/money/v1;v1";
+
+// Amount is a sum of money.
+message Amount {
+  // units is the whole amount in the smallest unit.
+  int64 units = 1;
+  // currency is the ISO 4217 code.
+  string currency = 2;
+}

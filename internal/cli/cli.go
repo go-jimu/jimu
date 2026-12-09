@@ -5,6 +5,8 @@ import (
 	"io"
 	"runtime/debug"
 
+	"github.com/go-jimu/jimu/internal/add"
+	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
@@ -24,6 +26,7 @@ type Env struct {
 	Stderr io.Writer
 	Go     create.Go
 	Jimu   create.Jimu
+	Tools  add.Tools
 }
 
 type command struct {
@@ -34,14 +37,20 @@ type command struct {
 
 var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: runNew},
-	{name: "add", summary: "Add a bounded context to the service.", run: notImplemented("add")},
+	{name: "add", summary: "Add a bounded context to the service.", run: runAdd},
 	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: notImplemented("lint")},
 	{name: "explain", summary: "Explain a rule, a rule group or a design topic.", run: notImplemented("explain")},
 }
 
 // Run executes the subcommand named by args[0] in the process environment and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	return Env{Stdout: stdout, Stderr: stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Version: buildVersion()}}.Run(args)
+	return Env{
+		Stdout: stdout,
+		Stderr: stderr,
+		Go:     toolchain.Go{},
+		Jimu:   create.Jimu{Version: buildVersion()},
+		Tools:  add.Tools{Git: toolchain.Git{}, Buf: toolchain.Buf{}, Go: toolchain.Go{}, Contract: contract.Load},
+	}.Run(args)
 }
 
 // Run executes the subcommand named by args[0] in env and returns the exit code.

@@ -1,0 +1,23 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/go-jimu/components/event"
+)
+
+// EventKind[[.Aggregate]]Created is the Kind of [[.Aggregate]]Created.
+const EventKind[[.Aggregate]]Created event.Kind = "[[.Name]].created"
+
+// [[.Aggregate]]Created records the creation of the [[.Aggregate]] Aggregate.
+type [[.Aggregate]]Created struct {
+	[[.Aggregate]]ID string    `json:"[[.Snake]]_id"`
+	Name       string    `json:"name"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// Kind implements event.Event.
+func ([[.Aggregate]]Created) Kind() event.Kind { return EventKind[[.Aggregate]]Created }
+
+// Key implements event.Keyed, so the events of one [[.Aggregate]] are handled in order.
+func (e [[.Aggregate]]Created) Key() string { return e.[[.Aggregate]]ID }

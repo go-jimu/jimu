@@ -4,9 +4,9 @@
 Its users are mostly coding agents: every input is a flag, nothing is
 overwritten, and every rule explains itself.
 
-> Status: `new` creates the base service. Capabilities (`--with`), `add`,
-> `lint` and `explain` come next; the last three report "not implemented
-> yet". [docs/rules.md](docs/rules.md) shows which rules are implemented.
+> Status: `new` creates the base service and `add` adds a bounded context.
+> Capabilities (`--with`), `lint` and `explain` come next; the last two
+> report "not implemented yet". [docs/rules.md](docs/rules.md) shows which rules are implemented.
 
 ## Usage
 
@@ -35,7 +35,7 @@ go get -tool github.com/go-jimu/jimu@latest
 ```bash
 make tools    # installs golangci-lint
 make verify   # test, vet, lint: the definition of done
-make e2e      # jimu new, then the service's make verify and make integration (network, Docker)
+make e2e      # jimu new and jimu add, then the service's make verify and make integration (network, buf, Docker)
 ```
 
 ## License

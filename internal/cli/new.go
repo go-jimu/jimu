@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/go-jimu/jimu/internal/add"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
@@ -36,19 +37,19 @@ func runNew(env Env, args []string) int {
 		err = errors.New("pass exactly one module path")
 	}
 	if err != nil {
-		return report(env, *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, newUsage))
+		return report(env, "new", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, newUsage))
 	}
 
 	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Jimu: env.Jimu})
 	if err != nil {
-		return report(env, *asJSON, exitCode(err), err)
+		return report(env, "new", *asJSON, exitCode(err), err)
 	}
 	result := newResult{Module: service.Module, Dir: service.Dir, DryRun: *dryRun, Files: service.Plan.Paths()}
 	if !*dryRun {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := create.Write(ctx, service, env.Go); err != nil {
-			return report(env, *asJSON, exitCode(err), err)
+			return report(env, "new", *asJSON, exitCode(err), err)
 		}
 		result.Next = create.Next(service.Dir)
 	}
@@ -93,13 +94,13 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func exitCode(err error) int {
-	if errors.Is(err, create.ErrUsage) || errors.Is(err, toolchain.ErrMissing) {
+	if errors.Is(err, create.ErrUsage) || errors.Is(err, add.ErrUsage) || errors.Is(err, toolchain.ErrMissing) {
 		return ExitUsage
 	}
 	return ExitFailure
 }
 
-func report(env Env, asJSON bool, code int, err error) int {
+func report(env Env, command string, asJSON bool, code int, err error) int {
 	if asJSON {
 		_ = newEncoder(env.Stderr).Encode(struct {
 			Error string `json:"error"`
@@ -107,7 +108,7 @@ func report(env Env, asJSON bool, code int, err error) int {
 		}{err.Error(), code})
 		return code
 	}
-	fmt.Fprintf(env.Stderr, "jimu new: %v\n", err)
+	fmt.Fprintf(env.Stderr, "jimu %s: %v\n", command, err)
 	return code
 }
 

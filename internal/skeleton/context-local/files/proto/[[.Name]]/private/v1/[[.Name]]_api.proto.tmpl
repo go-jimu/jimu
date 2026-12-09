@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package [[.Name]].private.v1;
+
+option go_package = "[[.Message.Path]];[[.Message.Alias]]";
+
+// [[.Contract.Service]] serves the [[.Name]] context's commands and queries
+// to the service's own callers.
+service [[.Contract.Service]] {
+  // Create creates one [[.Words]].
+  rpc Create(CreateRequest) returns (CreateResponse) {}
+  // Get returns one [[.Words]].
+  rpc Get(GetRequest) returns (GetResponse) {}
+}
+
+// [[.Aggregate]] is the read model [[.Contract.Service]] returns.
+message [[.Aggregate]] {
+  // id is the stable [[.Words]] identifier.
+  string id = 1;
+  // name is the [[.Words]]'s name.
+  string name = 2;
+}
+
+// CreateRequest carries what a new [[.Words]] needs.
+message CreateRequest {
+  // name is the [[.Words]]'s name.
+  string name = 1;
+}
+
+// CreateResponse returns the created [[.Words]].
+message CreateResponse {
+  // [[.Snake]] is the created [[.Words]].
+  [[.Aggregate]] [[.Snake]] = 1;
+}
+
+// GetRequest identifies the [[.Words]] to return.
+message GetRequest {
+  // id is the stable [[.Words]] identifier.
+  string id = 1;
+}
+
+// GetResponse returns one [[.Words]].
+message GetResponse {
+  // [[.Snake]] is the requested [[.Words]].
+  [[.Aggregate]] [[.Snake]] = 1;
+}
