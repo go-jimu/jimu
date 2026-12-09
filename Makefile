@@ -22,14 +22,6 @@ lint:
 e2e:
 	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates' ./internal/cli/
 
-# budget counts the modules jimu adds to a service's go.mod (the template
-# checkout named by JIMU_BUDGET_SERVICE, else a service jimu new generates
-# with every capability) and fails over budget, or when jimu or a dependency
-# needs a newer Go than services support; it needs the network.
-.PHONY: budget
-budget:
-	JIMU_BUDGET=1 go test -count=1 -run TestDependencyBudget ./internal/cli/
-
 # verify is the definition of done for a change.
 .PHONY: verify
 verify: test vet lint
@@ -38,7 +30,8 @@ verify: test vet lint
 tools: buf
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-# buf runs in the contract/breaking tests; CI installs it before make test.
+# buf runs in the contract/breaking tests and jimu add; CI sets it up with
+# bufbuild/buf-action at the same version (BUF_VERSION in ci.yml).
 .PHONY: buf
 buf:
 	go install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)

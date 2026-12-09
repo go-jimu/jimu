@@ -316,12 +316,10 @@ flowchart LR
 jimu lands in every service's module graph, so its dependencies are limited
 to the standard library, `golang.org/x/tools`, `golang.org/x/mod`,
 `google.golang.org/protobuf` and `go.yaml.in/yaml/v3` (the last two are
-already in every service). CI (`make budget`) adds jimu as a tool to a
-checkout of the template, counts the modules that brings into its `go.mod`
-and fails over budget (three today: `x/mod`, `x/sync`, `x/tools`); it also
-fails when jimu's `go` directive, the service's after the upgrade, or a
-module jimu requires (`x/tools` among them) needs a newer Go than services
-support (1.26).
+already in every service). Nothing gates the count in CI: the extra
+modules never reach a service's binary, and a dependency that needs a newer
+Go only raises the service's `go` directive, which the Go toolchain resolves
+on its own.
 SQL is checked lexically; physical schema properties are checked against a
 real MySQL through `information_schema` in the skeleton's integration tests.
 

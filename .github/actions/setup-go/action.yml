@@ -1,0 +1,41 @@
+name: Set up Go
+description: >-
+  Installs Go and restores this job's module and build cache. Each job keeps
+  its own cache, since unittest and e2e build different packages; the
+  job saves it with actions/cache/save, on master only, so pull requests
+  restore master's cache and never evict it with their own.
+inputs:
+  go-version:
+    description: The Go version to install.
+    required: true
+outputs:
+  cache-key:
+    description: The key the job saves its cache under.
+    value: ${{ steps.key.outputs.key }}
+  cache-hit:
+    description: Whether the cache matched cache-key exactly, so it needs no save.
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@v7
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache: false
+    # The skeleton pins the modules generated services build, so changing it
+    # refreshes the cache.
+    - id: key
+      shell: bash
+      run: |
+        prefix="go-${RUNNER_OS}-${{ steps.go.outputs.go-version }}-${GITHUB_JOB}-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ hashFiles('go.sum', 'internal/skeleton/**') }}" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
