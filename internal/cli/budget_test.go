@@ -81,7 +81,7 @@ func checkGo(what string, g *modfile.Go) error {
 
 func TestBudgetCheckFailsOverBudget(t *testing.T) {
 	without := []byte("module example.com/svc\n\ngo 1.26.0\n\nrequire google.golang.org/protobuf v1.36.12\n")
-	withinBudget := []byte("module example.com/svc\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/go-jimu/jimu v0.2.0 // indirect\n\tgolang.org/x/mod v0.43.0 // indirect\n\tgolang.org/x/tools v0.53.0 // indirect\n\tgoogle.golang.org/protobuf v1.36.12\n)\n\ntool github.com/go-jimu/jimu\n")
+	withinBudget := []byte("module example.com/svc\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/go-jimu/jimu v0.1.0 // indirect\n\tgolang.org/x/mod v0.43.0 // indirect\n\tgolang.org/x/tools v0.53.0 // indirect\n\tgoogle.golang.org/protobuf v1.36.12\n)\n\ntool github.com/go-jimu/jimu\n")
 	overBudget := []byte(strings.Replace(string(withinBudget), "\tgoogle.golang.org", "\tgolang.org/x/sync v0.25.0 // indirect\n\tgoogle.golang.org", 1))
 	newerGo := []byte(strings.Replace(string(withinBudget), "go 1.26.0", "go 1.27.0", 1))
 	tests := []struct {

@@ -70,7 +70,7 @@ func cachedModule(t *testing.T) string {
 func runCached(t *testing.T, dir, cache string, rec *recorder) *lint.Result {
 	t.Helper()
 	selected := []rules.Rule{recordingRule("fake/recorded", rules.CostSyntax, rec), legacyFunc, funcNames}
-	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, CacheDir: cache, Version: "v0.2.0"})
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, CacheDir: cache, Version: "v0.1.0"})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestEveryRegisteredRuleIsServedFromTheCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := lint.Config{Dir: dir, Patterns: []string{"./..."}, CacheDir: t.TempDir(), Version: "v0.2.0"}
+	cfg := lint.Config{Dir: dir, Patterns: []string{"./..."}, CacheDir: t.TempDir(), Version: "v0.1.0"}
 	cold, err := lint.Run(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +152,8 @@ func TestTheCacheKeyCoversTheVersionAndTheRuleSet(t *testing.T) {
 	runCached(t, dir, cache, &recorder{})
 	selected := []rules.Rule{legacyFunc}
 	for _, cfg := range []lint.Config{
-		{Version: "v0.2.1", Rules: []rules.Rule{legacyFunc, funcNames}},
-		{Version: "v0.2.0", Rules: selected},
+		{Version: "v0.1.1", Rules: []rules.Rule{legacyFunc, funcNames}},
+		{Version: "v0.1.0", Rules: selected},
 	} {
 		cfg.Dir, cfg.Patterns, cfg.Registry, cfg.CacheDir = dir, []string{"./..."}, cfg.Rules, cache
 		res, err := lint.Run(t.Context(), cfg)
@@ -174,7 +174,7 @@ func TestPackagesThatFailToLoadAreNeverCached(t *testing.T) {
 	})
 	typed := recordingRule("fake/types", rules.CostTypes, &recorder{})
 	for range 2 {
-		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{typed}, Registry: []rules.Rule{typed}, CacheDir: cache, Version: "v0.2.0"})
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{typed}, Registry: []rules.Rule{typed}, CacheDir: cache, Version: "v0.1.0"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestNoCacheDirectoryMeansNoCache(t *testing.T) {
 	for range 2 {
 		rec := &recorder{}
 		selected := []rules.Rule{recordingRule("fake/recorded", rules.CostSyntax, rec)}
-		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, Version: "v0.2.0"})
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: selected, Registry: selected, Version: "v0.1.0"})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,7 +1,11 @@
 # Change log
 
-## v0.2.0
+## v0.1.0
 
+- Changed (breaking): replaced the 2022 interactive prototype, which
+  downloaded the template's master branch and rewrote its module path,
+  with the CLI below; see `docs/architecture.md` for the design and
+  `docs/rules.md` for the rule catalog.
 - Added: `jimu new <module>` creates a service from the embedded base
   skeleton (ConnectRPC, MySQL, in-memory Domain Event dispatcher; no
   bounded context, no local proto, no deployment manifests) in a new
@@ -344,11 +348,3 @@
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu
   requires (`x/tools` among them) needs a Go newer than 1.26.
-
-## v0.1.0
-
-- Changed (breaking): replaced the 2022 interactive prototype, which
-  downloaded the template's master branch and rewrote its module path, with
-  the skeleton of the planned CLI. `new`, `add`, `lint` and `explain` exist
-  and report that they are not implemented yet; see `docs/architecture.md`
-  for the design and `docs/rules.md` for the rule catalog and its status.

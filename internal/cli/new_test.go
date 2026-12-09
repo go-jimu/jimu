@@ -33,7 +33,7 @@ func (g *fakeGo) Build(context.Context, string) error { return nil }
 func runNew(t *testing.T, gotool create.Go, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: gotool, Jimu: create.Jimu{Version: "v0.2.0"}}
+	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: gotool, Jimu: create.Jimu{Version: "v0.1.0"}}
 	code := env.Run(append([]string{"new"}, args...))
 	return code, stdout.String(), stderr.String()
 }

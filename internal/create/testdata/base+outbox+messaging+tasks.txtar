@@ -394,7 +394,7 @@ require (
 	github.com/go-jimu/components v1.0.6
 	github.com/go-jimu/contrib/observe/otel v1.0.0
 	github.com/go-jimu/contrib/transaction/xorm v1.0.0
-	github.com/go-jimu/jimu v0.2.0
+	github.com/go-jimu/jimu v0.1.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/samber/oops v1.23.0
 	github.com/testcontainers/testcontainers-go v0.45.0

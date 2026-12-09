@@ -3,7 +3,7 @@
 The catalog of `jimu lint` rules. IDs are `group/name` and are a public
 contract once released: never removed; a renamed rule keeps its old ID as
 an alias (`Rule.Aliases`), which `--rules`, `explain` and `jimu.lint.json`
-still accept with a notice naming the current ID. Until v0.2.0, the first
+still accept with a notice naming the current ID. Until v0.1.0, the first
 release with lint, IDs change freely; the rules removed before it are listed
 at the end.
 
