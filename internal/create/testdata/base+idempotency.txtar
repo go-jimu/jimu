@@ -1317,6 +1317,16 @@ func TestCarrierLogsTheCauseBehindAConnectError(t *testing.T) {
 		}
 	}
 }
+-- internal/pkg/connectrpc/module.go --
+package connectrpc
+
+import "go.uber.org/fx"
+
+// Module provides the ConnectRPC server; pkg.Module runs it in pkg.Lifecycle.
+var Module = fx.Module(
+	"internal.connectrpc",
+	fx.Provide(NewServer),
+)
 -- internal/pkg/connectrpc/option_test.go --
 package connectrpc_test
 
@@ -1942,6 +1952,18 @@ func TestXormSlogNamesItsComponent(t *testing.T) {
 		t.Fatalf("xorm log %q has no xorm component", logs.String())
 	}
 }
+-- internal/pkg/database/module.go --
+package database
+
+import "go.uber.org/fx"
+
+// Module provides the MySQL driver, the database handle and its Transactor.
+var Module = fx.Module(
+	"internal.database",
+	fx.Provide(NewMySQLDriver),
+	fx.Provide(NewDB),
+	fx.Provide(NewTransactor),
+)
 -- internal/pkg/database/mysqltest/change.go --
 //go:build integration
 
@@ -3161,6 +3183,18 @@ func startBestEffort(t *testing.T, dispatcher *inmem.Dispatcher) {
 		}
 	})
 }
+-- internal/pkg/eventbus/module.go --
+package eventbus
+
+import "go.uber.org/fx"
+
+// Module provides the best-effort and must-run Domain Event dispatchers;
+// pkg.Module runs the best-effort one in pkg.Lifecycle.
+var Module = fx.Module(
+	"internal.eventbus",
+	fx.Provide(NewBestEffort),
+	fx.Provide(NewDispatcher),
+)
 -- internal/pkg/eventbus/option_test.go --
 package eventbus_test
 
@@ -3620,24 +3654,33 @@ import (
 	"go.uber.org/fx"
 )
 
-// Module provides telemetry, the ConnectRPC server, MySQL with its Transactor,
-// and the Domain Event dispatchers.
+// Module composes the runtime modules every service has (telemetry, the
+// ConnectRPC server, MySQL with its Transactor, and the Domain Event
+// dispatchers) and runs the event bus and the server in Lifecycle.
 var Module = fx.Module(
 	"internal.pkg",
-	fx.Provide(telemetry.NewTracerProvider),
-	fx.Provide(telemetry.NewObserver),
-	fx.Provide(connectrpc.NewServer),
-	fx.Provide(database.NewMySQLDriver),
-	fx.Provide(database.NewDB),
-	fx.Provide(database.NewTransactor),
-	fx.Provide(eventbus.NewBestEffort),
-	fx.Provide(eventbus.NewDispatcher),
+	telemetry.Module,
+	connectrpc.Module,
+	database.Module,
+	eventbus.Module,
 	Contribute(func(bestEffort *inmem.Dispatcher) Runtime {
 		return Runtime{Name: "eventbus", Stage: StageDispatch, Service: bestEffort}
 	}),
 	Contribute(func(serving connectrpc.Serving) Runtime {
 		return Runtime{Name: "connectrpc", Stage: StageServe, Service: serving.Service}
 	}),
+)
+-- internal/pkg/telemetry/module.go --
+package telemetry
+
+import "go.uber.org/fx"
+
+// Module provides the tracer provider and the observer the other runtime
+// modules report through.
+var Module = fx.Module(
+	"internal.telemetry",
+	fx.Provide(NewTracerProvider),
+	fx.Provide(NewObserver),
 )
 -- internal/pkg/telemetry/telemetry.go --
 // Package telemetry starts OpenTelemetry tracing for the process: W3C trace

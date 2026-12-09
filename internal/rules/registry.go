@@ -14,6 +14,7 @@ var registry = []Rule{
 	providerPlacement,
 	contractVisibility,
 	entrypointAndPkgIsolation,
+	pkgRuntimeModules,
 	noGenericPackageNames,
 	noRawDBInBusiness,
 	appTransactorOnly,
