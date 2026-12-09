@@ -29,6 +29,8 @@ type Application struct {
 	enqueuer   task.Enqueuer
 	guard      *idempotency.Guard
 	inbox      *inbox.Inbox
+	archive    domain.ArchiveRepository
+	minimum    domain.AmountRule
 }
 
 // Pay charges before the transaction, then commits the order and its events.
@@ -119,5 +121,19 @@ func (a *Application) CancelAndNotify(ctx context.Context, messageID, id string)
 			return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
 		})
 		return err
+	})
+}
+
+// Archive checks the order's total and archives it in one transaction.
+func (a *Application) Archive(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if !a.minimum.Allow(order.Total) { // allowed: the domain implements AmountRule with Minimum
+			return nil
+		}
+		return a.archive.Save(ctx, order) // allowed: ArchiveRepository is a Repository whose Save comes from Saver
 	})
 }

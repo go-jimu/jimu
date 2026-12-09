@@ -98,7 +98,8 @@ func (e *Exemption) validate(registry []rules.Rule) []string {
 	r, known := rules.Find(registry, e.Rule)
 	switch {
 	case !ruleID.MatchString(e.Rule) || !known:
-		issues = append(issues, fmt.Sprintf("rule %q names a registered rule ID; pick one from go tool jimu explain", e.Rule))
+		group, _, _ := strings.Cut(e.Rule, "/")
+		issues = append(issues, fmt.Sprintf("rule %q matches no registered rule ID; rules renamed or split in a jimu release take new IDs, which jimu's CHANGELOG.md lists; go tool jimu explain %s lists the current IDs of that group, and go tool jimu explain lists the groups", e.Rule, group))
 	case r.Group() == "contract":
 		issues = append(issues, e.Rule+" takes no exemptions. A breaking contract change ships as a new package version (v2); move the change into a v2 package and delete this entry")
 	}

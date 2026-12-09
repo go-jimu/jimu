@@ -9,7 +9,9 @@ const (
 	// StatePaid is a paid order.
 	StatePaid fsm.StateLabel = "paid" // want `state label "paid" lacks its aggregate prefix`
 	// StateRefunded is a refunded order.
-	StateRefunded fsm.StateLabel = "Order.Refunded" // want `state label "Order.Refunded" lacks its aggregate prefix`
+	StateRefunded fsm.StateLabel = "Order.Refunded" // want `state label "Order.Refunded" departs from lowercase snake_case.*Rename the label to order\.refunded`
+	// StatePartlyPaid is a partly paid order.
+	StatePartlyPaid fsm.StateLabel = "order.PartlyPaid" // want `state label "order.PartlyPaid" departs from lowercase snake_case.*Rename the label to order\.partly_paid`
 )
 
 var orderMachine = fsm.MustFreeze(newOrderMachine())

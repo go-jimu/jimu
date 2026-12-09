@@ -27,3 +27,8 @@ func Force(order *domain.Order) *string {
 func Move(addr *domain.Address, city string) {
 	addr.City = city // want `assigns domain.Address.City outside domain`
 }
+
+// Discount adjusts plain data that only domain operations combine.
+func Discount(m *domain.Money) {
+	m.Cents -= 10 // allowed: Money has no factory, Sum is an operation
+}

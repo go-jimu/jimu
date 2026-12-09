@@ -58,7 +58,8 @@ A table lacking `version` or timestamps is an aggregate missing its
 concurrency columns, or rows of another role left unmarked. What does each
 row hold? `-- Role:` above `CREATE TABLE` names it:
 
-- aggregate, the default: the generated schema's standard columns;
+- `aggregate`, the default when the line is absent: the generated
+  schema's standard columns;
 - `child`: an aggregate's child entities, such as `order_items`, saved with
   the root whose `version` covers them; any columns, composite keys
   included;

@@ -12,14 +12,15 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-// tagField is one field of a struct type declared in the package under analysis.
+// tagField is one field of a struct type declared in the package under analysis; JSONSkipped marks a field inside an anonymous struct whose holding field is tagged json:"-".
 type tagField struct {
-	Type     *ast.TypeSpec
-	Field    *ast.Field
-	Name     string
-	Tag      reflect.StructTag
-	Exported bool
-	Embedded bool
+	Type        *ast.TypeSpec
+	Field       *ast.Field
+	Name        string
+	Tag         reflect.StructTag
+	Exported    bool
+	Embedded    bool
+	JSONSkipped bool
 }
 
 // tagFinding is a diagnostic a tag row derives from a struct type or one of its fields.
@@ -87,11 +88,11 @@ func runTagPolicy(pass *analysis.Pass, m *project.Model, rows []tagRow) {
 }
 
 func structFields(spec *ast.TypeSpec, st *ast.StructType) []tagField {
-	return appendFields(nil, spec, "", true, st)
+	return appendFields(nil, spec, "", true, false, st)
 }
 
 // appendFields appends the fields of st, and of the anonymous structs their types hold, with names qualified by prefix.
-func appendFields(out []tagField, spec *ast.TypeSpec, prefix string, exported bool, st *ast.StructType) []tagField {
+func appendFields(out []tagField, spec *ast.TypeSpec, prefix string, exported, skipped bool, st *ast.StructType) []tagField {
 	for _, field := range st.Fields.List {
 		var tag reflect.StructTag
 		if field.Tag != nil {
@@ -101,13 +102,13 @@ func appendFields(out []tagField, spec *ast.TypeSpec, prefix string, exported bo
 		}
 		if len(field.Names) == 0 {
 			name := embeddedName(field.Type)
-			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name, Tag: tag, Embedded: true, Exported: exported && ast.IsExported(name)})
+			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name, Tag: tag, Embedded: true, Exported: exported && ast.IsExported(name), JSONSkipped: skipped})
 			continue
 		}
 		for _, name := range field.Names {
-			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name.Name, Tag: tag, Exported: exported && name.IsExported()})
+			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name.Name, Tag: tag, Exported: exported && name.IsExported(), JSONSkipped: skipped})
 			if inner := anonymousStruct(field.Type); inner != nil {
-				out = appendFields(out, spec, prefix+name.Name+".", exported && name.IsExported(), inner)
+				out = appendFields(out, spec, prefix+name.Name+".", exported && name.IsExported(), skipped || tag.Get("json") == "-", inner)
 			}
 		}
 	}

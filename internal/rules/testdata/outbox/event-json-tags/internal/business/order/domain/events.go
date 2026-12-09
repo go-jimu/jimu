@@ -63,3 +63,78 @@ type Tracking struct {
 type Parcel struct {
 	Weight int // want `event payload Parcel\.Weight has an implicit json name`
 }
+
+// OrderRepriced is a Domain Event whose payload sits behind named slice, map, array and generic types.
+type OrderRepriced struct {
+	Lines   LineList           `json:"lines"`   // allowed
+	Entries EntriesByID        `json:"entries"` // allowed
+	Corners Corners            `json:"corners"` // allowed
+	Items   Page[RepricedItem] `json:"items"`   // allowed
+	Fees    Page[Fee]          `json:"fees"`    // allowed
+	Audit   Audit              `json:"-"`       // allowed: JSON skips the field
+	Hidden  struct {
+		Ref string // allowed: JSON skips the field holding it
+	} `json:"-"`
+	draft Draft
+	Price Price `json:"price"` // allowed
+}
+
+// Kind names the event.
+func (OrderRepriced) Kind() event.Kind { return "order.repriced" }
+
+// LineList is a named slice of payload structs.
+type LineList []Line
+
+// Line is reached through LineList.
+type Line struct {
+	SKU string // want `event payload Line\.SKU has an implicit json name`
+}
+
+// EntriesByID is a named map of payload structs.
+type EntriesByID map[string]Entry
+
+// Entry is reached through EntriesByID.
+type Entry struct {
+	Note string // want `event payload Entry\.Note has an implicit json name`
+}
+
+// Corners is a named array of payload structs.
+type Corners [2]Point
+
+// Point is reached through Corners.
+type Point struct {
+	X int // want `event payload Point\.X has an implicit json name`
+}
+
+// Page is a generic payload wrapper.
+type Page[T any] struct {
+	Data []T `json:"data"` // allowed
+}
+
+// RepricedItem is reached through Page[RepricedItem].
+type RepricedItem struct {
+	Qty int // want `event payload RepricedItem\.Qty has an implicit json name`
+}
+
+// Fee is reached through Page[Fee], a second instantiation of Page.
+type Fee struct {
+	Cents int // want `event payload Fee\.Cents has an implicit json name`
+}
+
+// Audit is held only by a field JSON skips.
+type Audit struct {
+	By string // allowed: outside the JSON payload
+}
+
+// Draft is held only by an unexported field.
+type Draft struct {
+	Body string // allowed: outside the JSON payload
+}
+
+// Price shapes its own JSON through MarshalJSON.
+type Price struct {
+	Amount int64 // allowed: MarshalJSON decides the JSON shape
+}
+
+// MarshalJSON writes the price as a string.
+func (p Price) MarshalJSON() ([]byte, error) { return []byte(`"0"`), nil }

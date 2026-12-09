@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"go/token"
 	"go/types"
 	"reflect"
 	"sort"
@@ -127,7 +128,7 @@ func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Val
 		tx[cb.Params[0]] = true
 	}
 	for i, b := range bindings {
-		if i < len(cb.FreeVars) && outer != nil && originOf(b, outer, 0) == ctxTx {
+		if i < len(cb.FreeVars) && outer != nil && originOf(b, outer) == ctxTx {
 			tx[cb.FreeVars[i]] = true
 		}
 	}
@@ -159,12 +160,12 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 		}
 		inner := map[ssa.Value]bool{}
 		for i, arg := range common.Args {
-			if i < len(callee.Params) && originOf(arg, tx, 0) == ctxTx {
+			if i < len(callee.Params) && originOf(arg, tx) == ctxTx {
 				inner[callee.Params[i]] = true
 			}
 		}
 		for i, b := range bindings {
-			if i < len(callee.FreeVars) && originOf(b, tx, 0) == ctxTx {
+			if i < len(callee.FreeVars) && originOf(b, tx) == ctxTx {
 				inner[callee.FreeVars[i]] = true
 			}
 		}
@@ -246,37 +247,72 @@ func funcValue(v ssa.Value) (*ssa.Function, []ssa.Value) {
 func firstCtx(common *ssa.CallCommon, tx map[ssa.Value]bool) ctxOrigin {
 	for _, arg := range common.Args {
 		if isContext(arg.Type()) {
-			return originOf(arg, tx, 0)
+			return originOf(arg, tx)
 		}
 	}
 	return ctxNone
 }
 
-func originOf(v ssa.Value, tx map[ssa.Value]bool, depth int) ctxOrigin {
-	if tx[v] {
-		return ctxTx
-	}
-	if depth > 8 {
-		return ctxOther
-	}
-	switch v := v.(type) {
-	case *ssa.Call:
-		return callOrigin(&v.Call, tx, depth)
-	case *ssa.Extract:
-		return originOf(v.Tuple, tx, depth+1)
-	case *ssa.ChangeInterface:
-		return originOf(v.X, tx, depth+1)
-	case *ssa.MakeInterface:
-		return originOf(v.X, tx, depth+1)
-	case *ssa.ChangeType:
-		return originOf(v.X, tx, depth+1)
-	case *ssa.Phi:
-		return phiOrigin(v, tx, depth)
+func originOf(v ssa.Value, tx map[ssa.Value]bool) ctxOrigin {
+	if o := (ctxTrace{tx: tx, busy: map[ssa.Value]bool{}}).origin(v); o != ctxNone {
+		return o
 	}
 	return ctxOther
 }
 
-func callOrigin(common *ssa.CallCommon, tx map[ssa.Value]bool, depth int) ctxOrigin {
+// ctxTrace follows a context value back to where it was made; busy holds the values on the current trace, so a value met again through a loop adds ctxNone.
+type ctxTrace struct {
+	tx   map[ssa.Value]bool
+	busy map[ssa.Value]bool
+}
+
+func (t ctxTrace) origin(v ssa.Value) ctxOrigin {
+	if t.tx[v] {
+		return ctxTx
+	}
+	if t.busy[v] {
+		return ctxNone
+	}
+	t.busy[v] = true
+	defer delete(t.busy, v)
+	switch v := v.(type) {
+	case *ssa.Call:
+		return t.call(&v.Call)
+	case *ssa.Extract:
+		return t.origin(v.Tuple)
+	case *ssa.ChangeInterface:
+		return t.origin(v.X)
+	case *ssa.MakeInterface:
+		return t.origin(v.X)
+	case *ssa.ChangeType:
+		return t.origin(v.X)
+	case *ssa.UnOp:
+		if v.Op == token.MUL {
+			return t.origin(v.X)
+		}
+	case *ssa.Alloc:
+		return t.stored(v)
+	case *ssa.Phi:
+		out := ctxNone
+		for _, e := range v.Edges {
+			out = joinOrigin(out, t.origin(e))
+		}
+		return out
+	}
+	return ctxOther
+}
+
+func (t ctxTrace) stored(cell *ssa.Alloc) ctxOrigin {
+	out := ctxNone
+	for _, ref := range *cell.Referrers() {
+		if st, ok := ref.(*ssa.Store); ok && st.Addr == cell {
+			out = joinOrigin(out, t.origin(st.Val))
+		}
+	}
+	return out
+}
+
+func (t ctxTrace) call(common *ssa.CallCommon) ctxOrigin {
 	callee := calleeFunc(common)
 	if callee != nil && isSymbol(callee, "transaction.Detach") {
 		return ctxDetached
@@ -284,28 +320,28 @@ func callOrigin(common *ssa.CallCommon, tx map[ssa.Value]bool, depth int) ctxOri
 	if callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == "context" && (callee.Name() == "Background" || callee.Name() == "TODO") {
 		return ctxBackground
 	}
+	out := ctxOther
 	for _, arg := range common.Args {
 		if isContext(arg.Type()) {
-			if o := originOf(arg, tx, depth+1); o == ctxTx || o == ctxDetached || o == ctxBackground {
+			switch o := t.origin(arg); o {
+			case ctxTx, ctxDetached, ctxBackground:
 				return o
+			case ctxNone:
+				out = ctxNone
 			}
 		}
 	}
-	return ctxOther
+	return out
 }
 
-func phiOrigin(phi *ssa.Phi, tx map[ssa.Value]bool, depth int) ctxOrigin {
-	out := ctxNone
-	for _, e := range phi.Edges {
-		o := originOf(e, tx, depth+1)
-		switch {
-		case out == ctxNone:
-			out = o
-		case out != o:
-			return ctxOther
-		}
+func joinOrigin(a, b ctxOrigin) ctxOrigin {
+	switch {
+	case a == ctxNone:
+		return b
+	case b == ctxNone || a == b:
+		return a
 	}
-	return out
+	return ctxOther
 }
 
 func eachCall(fn *ssa.Function, visit func(ssa.CallInstruction)) {

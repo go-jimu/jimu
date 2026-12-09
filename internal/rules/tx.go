@@ -130,7 +130,7 @@ func runsBefore(a, b ssa.Instruction) bool {
 var singleAggregatePerWithin = Rule{
 	ID:        "tx/single-aggregate-per-within",
 	Kind:      KindDesign,
-	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one Repository `Save`, and a `Save` in a loop counts as many",
+	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one `Save` called on a Repository, and a `Save` in a loop, or in a helper called in a loop, counts as many",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -145,11 +145,11 @@ var singleAggregatePerWithin = Rule{
 		}
 		for _, region := range r.Regions {
 			saves := newPathCounter(func(call ssa.CallInstruction) bool {
-				return isRepositorySave(calleeFunc(call.Common()))
+				return isRepositorySave(call.Common())
 			}, regionInline(r.SSA.Pkg))
 			for _, save := range saves.Repeats(region.Callback) {
 				found := "a second Repository Save runs on the same path of the transaction"
-				if inLoop(save.Block()) {
+				if saves.Looped(save) {
 					found = "Repository Save runs in a loop inside the transaction"
 				}
 				rep.report(save.Pos(), found, g)
@@ -182,7 +182,7 @@ var noBackgroundCtxInWithin = Rule{
 	ID:        "tx/no-background-ctx-in-within",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/transaction"},
-	Checks:    "inside a transaction callback, repositories and dispatchers get the callback's ctx",
+	Checks:    "inside a transaction callback, the same-package functions and func literals it calls included, repositories and dispatchers get the callback's ctx or a ctx derived from it; func literals handed to other functions lie outside the check",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -192,12 +192,12 @@ var noBackgroundCtxInWithin = Rule{
 		rep := newReporter(pass)
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
-				if !takesTxCtx(c.Callee) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
+				if !takesTxCtx(c.Site.Common()) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
 					continue
 				}
-				found := callName(c.Callee) + " inside a transaction callback gets a ctx from outside the callback"
+				found := siteName(c.Site.Common()) + " inside a transaction callback gets a ctx from outside the callback"
 				if c.Ctx == ctxBackground {
-					found = callName(c.Callee) + " inside a transaction callback gets context.Background() or TODO()"
+					found = siteName(c.Site.Common()) + " inside a transaction callback gets context.Background() or TODO()"
 				}
 				rep.report(c.Site.Pos(), found, Guidance{
 					Design: "A ctx from outside the callback lies outside the transaction, so the call runs on the connection pool and its write commits even when the transaction rolls back",
@@ -208,17 +208,18 @@ var noBackgroundCtxInWithin = Rule{
 	}),
 }
 
-func takesTxCtx(f *types.Func) bool {
+func takesTxCtx(common *ssa.CallCommon) bool {
+	f := calleeFunc(common)
 	if f == nil {
 		return false
 	}
-	return isRepositoryType(recvType(f)) || isDispatch(f) || isSymbol(f, "outbox.MarkDone", "inbox.Inbox.JoinTx")
+	return isRepositoryType(siteRecv(common)) || isDispatch(f) || isSymbol(f, "outbox.MarkDone", "inbox.Inbox.JoinTx")
 }
 
 var noExternalIOInWithin = Rule{
 	ID:        "tx/no-external-io-in-within",
 	Kind:      KindDesign,
-	Checks:    "`Within`/`DoWithin` callbacks call Repositories, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` and idempotency, and domain code, Ports the context's `domain` package implements included; other Domain and Application Ports and `task.Enqueuer.Enqueue` run before the transaction or after commit",
+	Checks:    "`Within`/`DoWithin` callbacks call Repositories, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` and idempotency, and domain code, Ports the context's `domain` package implements included, generic types among them; other Domain and Application Ports, named by the interface the call is made on, and `task.Enqueuer.Enqueue` run before the transaction or after commit",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -235,8 +236,8 @@ var noExternalIOInWithin = Rule{
 						Principle: externalIOPrinciple,
 						Change:    "Raise a Domain Event in the transaction and enqueue the task from a must-run Event Handler after commit",
 					})
-				case isOutboundPort(m, pass.Pkg, c.Callee):
-					rep.report(c.Site.Pos(), "the Port call "+callName(c.Callee)+" runs inside a transaction callback", Guidance{
+				case isOutboundPort(m, pass.Pkg, siteRecv(c.Site.Common())):
+					rep.report(c.Site.Pos(), "the Port call "+siteName(c.Site.Common())+" runs inside a transaction callback", Guidance{
 						Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
 						Principle: externalIOPrinciple,
 						Change:    "Call the Port before Within and pass its answer to the domain command, or call it after commit from a must-run Event Handler; a Port that writes in this transaction is a Repository and carries the Repository suffix",
@@ -249,8 +250,8 @@ var noExternalIOInWithin = Rule{
 
 const externalIOPrinciple = "a transaction callback holds the work that commits together, and other systems are called before it or after commit"
 
-func isOutboundPort(m *project.Model, from *types.Package, f *types.Func) bool {
-	n := namedTypeOf(recvType(f))
+func isOutboundPort(m *project.Model, from *types.Package, recv types.Type) bool {
+	n := namedTypeOf(recv)
 	if n == nil || n.Obj().Pkg() == nil || !types.IsInterface(n) || isRepositoryType(n) {
 		return false
 	}
@@ -290,11 +291,59 @@ func implementsIn(pkg *types.Package, iface *types.Interface) bool {
 			continue
 		}
 		n, named := tn.Type().(*types.Named)
-		if !named || types.IsInterface(n) || n.TypeParams().Len() > 0 {
+		if !named || types.IsInterface(n) {
 			continue
 		}
-		if types.Implements(n, iface) || types.Implements(types.NewPointer(n), iface) {
+		if n.TypeParams().Len() > 0 && genericImplements(n, iface) || types.Implements(n, iface) || types.Implements(types.NewPointer(n), iface) {
 			return true
+		}
+	}
+	return false
+}
+
+// genericImplements reports whether some instantiation of the generic type n can have iface's methods, a type parameter matching any type.
+func genericImplements(n *types.Named, iface *types.Interface) bool {
+	for m := range iface.Methods() {
+		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(n), false, m.Pkg(), m.Name())
+		f, ok := obj.(*types.Func)
+		if !ok || !sameShape(f.Signature().Params(), m.Signature().Params()) || !sameShape(f.Signature().Results(), m.Signature().Results()) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameShape(got, want *types.Tuple) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for i := range got.Len() {
+		if !types.Identical(got.At(i).Type(), want.At(i).Type()) && !mentionsTypeParam(got.At(i).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+func mentionsTypeParam(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Pointer:
+		return mentionsTypeParam(t.Elem())
+	case *types.Slice:
+		return mentionsTypeParam(t.Elem())
+	case *types.Array:
+		return mentionsTypeParam(t.Elem())
+	case *types.Chan:
+		return mentionsTypeParam(t.Elem())
+	case *types.Map:
+		return mentionsTypeParam(t.Key()) || mentionsTypeParam(t.Elem())
+	case *types.Named:
+		for arg := range t.TypeArgs().Types() {
+			if mentionsTypeParam(arg) {
+				return true
+			}
 		}
 	}
 	return false

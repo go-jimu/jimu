@@ -30,10 +30,33 @@ func ShipTo(line string) (domain.Address, error) {
 
 // Blank starts orders and emails from their zero values.
 func Blank(id string) (*domain.Order, domain.Email, *domain.Order, domain.OrderDraft) {
-	order := new(domain.Order)  // want `new\(domain.Order\) creates a zero domain.Order outside domain without its factory.*declare a value assigned later as \*domain.Order`
-	var email domain.Email      // want `var email declares a zero domain.Email outside domain without its factory`
+	order := new(domain.Order)  // want `new\(domain.Order\) creates a zero domain.Order outside domain without its factory.*where its inputs are known`
+	var email domain.Email      // allowed: a variable a factory assigns later
 	var later *domain.Order     // allowed: a pointer filled in later
 	var draft domain.OrderDraft // allowed: plain data
 	draft.ID = id
 	return order, email, later, draft
+}
+
+// Destination assigns the address from its factory on every path.
+func Destination(line string, home bool) (domain.Address, error) {
+	var addr domain.Address // allowed: every path assigns it from the factory
+	var err error
+	if home {
+		addr, err = domain.ParseAddress("home")
+	} else {
+		addr, err = domain.ParseAddress(line)
+	}
+	return addr, err
+}
+
+// Unset starts an address from an empty literal.
+func Unset() domain.Address {
+	return domain.Address{} // want `domain.Address is built outside domain without its factory`
+}
+
+// Total combines Money values with a domain operation.
+func Total(a, b domain.Money) domain.Money {
+	extra := domain.Money{Cents: 50} // allowed: Sum takes Money, so it is an operation and Money has no factory
+	return domain.Sum(domain.Sum(a, b), extra)
 }

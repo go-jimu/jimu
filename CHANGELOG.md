@@ -19,54 +19,73 @@ Review of the principles and rules (go-jimu/jimu#14).
   `ddd/outcome-unknown-before-cancel` → `tx/outcome-unknown-before-cancel`,
   `ddd/no-validate-tags-outside-domain` →
   `ddd/validate-tags-in-domain-or-transport`, `ddd/one-port-per-authority`
-  → `ddd/one-port-per-collaborator`. Exemptions under an old ID need the
-  new one.
+  → `ddd/one-port-per-collaborator`. Exemptions under an old ID, or on a
+  rule split below (`schema/table-owner-exclusive`,
+  `health/retracted-deps`, `fsm/contract-rules`), move to the new ID; an
+  unknown ID in `jimu.lint.json` now says so and points here.
 - Changed: severity is fixed per rule; a finding no longer carries its own.
   The constant-SQL heuristic of `schema/table-owner-exclusive` moves to the
   new `schema/sql-cross-owner` (warning); retractions that only warned and
   deprecated modules move from `health/retracted-deps` to the new
   `health/stale-deps` (warning). An unreachable module proxy is a skip
-  notice locally and an environment error (exit 2) under `CI=true`, not a
-  finding.
+  notice locally and an environment error (exit 2), reported once, under
+  `CI=true`, not a finding; so are unknown changed files under `CI=true`
+  when a non-critical retraction needs them (fetch the base or pass
+  `--base`).
 - Changed: `fsm/contract-rules` is split into `fsm/must-freeze` (contract),
   `fsm/state-label-format` (style) and `fsm/transitions-outside-infra`
   (design).
 - Changed: `tx/no-external-io-in-within` reports calls to Domain and
   Application Ports (interfaces without the `Repository` suffix, unless the
-  context's domain implements them) and `task.Enqueuer.Enqueue` inside
-  transaction callbacks; its Publish, `net/http` and RPC-client checks,
-  which layer rules already cover, are removed.
+  context's domain implements them, generic implementers included) and
+  `task.Enqueuer.Enqueue` inside transaction callbacks; its Publish,
+  `net/http` and RPC-client checks, which layer rules already cover, are
+  removed. Calls are classified by the interface they are made on, so a
+  Repository composed of embedded interfaces is recognised.
 - Changed: `ddd/handler-single-delegation` and
-  `tx/single-aggregate-per-within` count per execution path: one use case
-  or one `Save` per branch passes; a call or `Save` in a loop is reported.
+  `tx/single-aggregate-per-within` count per execution path, following
+  same-package helpers: one use case or one `Save` per branch passes; a
+  call or `Save` in a loop is reported. A use case is an exported
+  application method taking `ctx` first, so command `Validate`, error
+  `Code` and result accessors no longer count; func literals handed to
+  other code, such as mux routes, are checked as separate handlers.
 - Changed: `outbox/markdone-tail` is a contract rule (error): MarkDone may
-  sit anywhere in its transaction callback, and a call with effects after
-  the transaction holding it is reported, as its go doc requires.
+  sit anywhere in its transaction callback, and an effect (a Repository,
+  Port, publisher or enqueuer call, a dispatch or a transaction) after the
+  transaction holding it is reported, as its go doc requires; logging and
+  a retry loop's next attempt are not.
 - Changed: `tx/no-raw-db-in-business` and `tx/no-background-ctx-in-within`
-  are contract rules pointing at their go doc.
+  are contract rules pointing at their go doc. Fixed:
+  `tx/no-background-ctx-in-within` follows the callback's ctx through
+  closures and loops.
+- Fixed: `tx/outcome-unknown-before-cancel` reports only a function that
+  matches both errors in the wrong order, and recognises `switch` cases.
 - Changed: `ddd/create-through-factory` leaves infrastructure to restore
   with literals and check structure only; business invariants hold at
-  creation and change. Any exported domain function returning the type
-  (such as `ParseEmail`) is a factory, also for
-  `ddd/change-through-methods`; `new(T)` and `var x T` of such types are
-  reported in application and transport.
+  creation and change. Any exported domain function returning the type and
+  taking no value of it (such as `ParseEmail`) is a factory, also for
+  `ddd/change-through-methods`; `new(T)` and literals of such types,
+  `T{}` included, are reported in application and transport.
 - Changed: `ddd/pure-mapping` leaves alone a mapping that creates an
   aggregate through its factory.
 - Changed: `ddd/validate-tags-in-domain-or-transport` allows `validate` tags
-  on transport request types.
+  on transport types.
 - Changed: `ddd/no-infra-tags-in-domain` and `outbox/event-json-tags` cover
-  every struct an event's fields reach in its domain package; tag rules
-  also check fields of anonymous nested structs.
+  every struct an event's serialised fields reach in its domain package,
+  through named, generic, slice, map and pointer types, stopping at types
+  with their own `MarshalJSON`/`MarshalText`; tag rules also check fields
+  of anonymous nested structs.
 - Changed: `ddd/cqrs-query-read-only` also reports `task.Enqueuer` and
   `message/inbox` types in `application/query`.
-- Changed: `wiring/context-module-shape` also requires each context's
-  `Module` to be composed by a `cmd` entry.
+- Changed: `wiring/context-module-shape` requires each context's module in
+  `var Module`, composed by a `cmd` entry.
 - Changed: `schema/columns-by-table-role` accepts `-- Role: child` (no
   required columns) and `-- Role: append-only` (`id`, `created_at`), and
   reports an unknown role.
 - Changed: `arch/entrypoint-and-pkg-isolation` lets `internal/pkg` use
-  contracts from other modules, such as the identity contract
-  `internal/pkg/actor` verifies.
+  message contracts from other modules, such as the identity contract
+  `internal/pkg/actor` verifies; another service's RPC contract stays in a
+  context's infrastructure.
 - Changed: `tx/app-transactor-only` checks `*transaction.Manager` in
   application and transaction machinery in transport; a domain import of
   `transaction` is reported by `arch/domain-denylist`, a Transactor held in
@@ -75,7 +94,7 @@ Review of the principles and rules (go-jimu/jimu#14).
   capability (`Billing.Authorize`, `BillingPort`), in every diagnostic and
   document; Checks of `arch/provider-placement`,
   `arch/core-no-contrib-or-sdk` and the registered-value rules state what
-  they check.
+  they check, and the latter points Kafka and asynq at `internal/pkg`.
 - Fixed: `jimu new --with messaging` observes Kafka message handling
   (`kafka.WithObserver`), as the other async runtimes are.
 

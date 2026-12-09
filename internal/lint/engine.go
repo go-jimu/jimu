@@ -112,9 +112,11 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Warnings = unknownBuildTags(l.Model.Root, l.Units)
 	mode := loadMode(active)
 	pl := newPlan(l.Model, active)
-	env := rules.NewEnv(l.Model, cfg.Base, func(file string) bool {
-		return cfg.Changes != nil && slices.Contains(cfg.Changes.Files, file)
-	})
+	var changed func(string) bool
+	if cfg.Changes != nil {
+		changed = func(file string) bool { return slices.Contains(cfg.Changes.Files, file) }
+	}
+	env := rules.NewEnv(l.Model, cfg.Base, changed)
 	out, err := analyze(ctx, l, mode, pl, openStore(cfg, pl, mode, l.Model), env)
 	if err != nil {
 		return nil, err

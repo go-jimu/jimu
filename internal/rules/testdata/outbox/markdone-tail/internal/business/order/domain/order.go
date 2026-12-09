@@ -3,9 +3,13 @@ package domain
 
 import (
 	"context"
+	"errors"
 
 	"github.com/go-jimu/components/event"
 )
+
+// ErrConcurrentModification reports a Save that lost an optimistic-locking race.
+var ErrConcurrentModification = errors.New("order: concurrent modification")
 
 // OrderPlaced records a placed order.
 type OrderPlaced struct {
@@ -59,5 +63,6 @@ type Repository interface {
 
 // InvoiceRepository stores invoices.
 type InvoiceRepository interface {
+	Find(ctx context.Context, orderID string) (*Invoice, error)
 	Save(ctx context.Context, invoice *Invoice) error
 }

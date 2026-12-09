@@ -196,20 +196,37 @@ func TestAnUnreachableProxySkipsLocallyAndIsAnEnvironmentErrorInCI(t *testing.T)
 		}
 	}
 
-	t.Setenv("CI", "true")
-	res = runHealth(t, dir, []string{"./..."}, nil)
-	if len(res.Diagnostics) != 0 || len(res.Environment) != 2 {
-		t.Fatalf("CI=true: diagnostics %+v, environment %v; want one environment error per health rule", res.Diagnostics, res.Environment)
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "GOPROXY=off") }) {
+		t.Errorf("CI unset: warnings %q lack the advice to set GOPROXY=off offline", res.Warnings)
 	}
-	for _, err := range res.Environment {
-		if !strings.Contains(err.Error(), "module proxy") {
-			t.Errorf("environment error %q does not name the module proxy", err)
-		}
+
+	t.Setenv("CI", "true")
+	res = runHealth(t, dir, []string{"./..."}, &lint.Changes{})
+	if len(res.Diagnostics) != 0 || len(res.Environment) != 1 {
+		t.Fatalf("CI=true: diagnostics %+v, environment %v; want one environment error for the run", res.Diagnostics, res.Environment)
+	}
+	if text := res.Environment[0].Error(); !strings.Contains(text, "module proxy") || strings.Contains(text, "GOPROXY=off") {
+		t.Errorf("CI=true: environment error %q, want the module proxy named and the advice to make it reachable", text)
 	}
 	for _, text := range append(res.Warnings, errors.Join(res.Environment...).Error()) {
 		if strings.Contains(text, "s3cret") {
 			t.Errorf("output leaks the proxy credentials: %q", text)
 		}
+	}
+}
+
+func TestUnknownChangesInCIAreAnEnvironmentError(t *testing.T) {
+	dir := healthModule(t, startProxy(t))
+	t.Setenv("CI", "true")
+
+	res := runHealth(t, dir, []string{"./..."}, nil)
+	if len(res.Environment) != 1 || !strings.Contains(res.Environment[0].Error(), retracted+": ") || !strings.Contains(res.Environment[0].Error(), "fetch-depth: 0") {
+		t.Errorf("CI=true, changes unknown: environment %v; want one %s error that asks for the base to be fetched", res.Environment, retracted)
+	}
+
+	res = runHealth(t, dir, []string{"./..."}, &lint.Changes{Files: []string{"go.mod"}})
+	if len(res.Environment) != 0 || findings(res)["plain"].Rule != retracted {
+		t.Errorf("CI=true, go.mod changed: environment %v, findings %+v; want plain failing %s", res.Environment, res.Diagnostics, retracted)
 	}
 }
 

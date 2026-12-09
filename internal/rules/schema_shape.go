@@ -22,7 +22,7 @@ var prohibitedTypesAndDDL = Rule{
 var columnsByTableRole = Rule{
 	ID:        "schema/columns-by-table-role",
 	Kind:      KindDesign,
-	Checks:    "each table carries the columns of its role, named by `-- Role:`: an aggregate (the default) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns",
+	Checks:    "each table carries the columns of its role, named by `-- Role:`: `aggregate` (the default when the line is absent) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,

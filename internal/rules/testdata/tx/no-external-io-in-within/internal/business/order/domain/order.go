@@ -67,3 +67,32 @@ type LoyaltyDiscount struct {
 
 // Discount returns Percent of the order's total.
 func (d LoyaltyDiscount) Discount(order *Order) int64 { return order.Total * d.Percent / 100 }
+
+// Loader reads an order.
+type Loader interface {
+	Get(ctx context.Context, id string) (*Order, error)
+}
+
+// Saver writes an order.
+type Saver interface {
+	Save(ctx context.Context, order *Order) error
+}
+
+// ArchiveRepository stores archived orders, composed from Loader and Saver.
+type ArchiveRepository interface {
+	Loader
+	Saver
+}
+
+// AmountRule decides whether an amount is acceptable.
+type AmountRule interface {
+	Allow(amount int64) bool
+}
+
+// Minimum accepts values at or above Min, the domain's AmountRule as Minimum[int64].
+type Minimum[T int64 | float64] struct {
+	Min T
+}
+
+// Allow reports whether v reaches the minimum.
+func (m Minimum[T]) Allow(v T) bool { return v >= m.Min }

@@ -67,13 +67,30 @@ func checkFSMLabels(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 				return true
 			}
 			if label := strings.Trim(lit.Value, "\"`"); !fsmLabel.MatchString(label) {
-				reportAt(pass, lit.Pos(), "state label "+lit.Value+" lacks its aggregate prefix", Guidance{
-					Design: "State labels read <aggregate>.<state>, so a stored state or a log line names the aggregate it belongs to",
-					Change: "Rename the label to <aggregate>." + strings.ToLower(label),
-				})
+				found, g := labelFinding(lit.Value, label)
+				reportAt(pass, lit.Pos(), found, g)
 			}
 			return true
 		})
+	}
+}
+
+// labelFinding describes how label, written as lit, departs from <aggregate>.<state> and the label to rename it to.
+func labelFinding(lit, label string) (string, Guidance) {
+	aggregate, state, prefixed := strings.Cut(label, ".")
+	if !prefixed {
+		return "state label " + lit + " lacks its aggregate prefix", Guidance{
+			Design: "State labels read <aggregate>.<state>, so a stored state or a log line names the aggregate it belongs to",
+			Change: "Rename the label to <aggregate>." + toSnake(label),
+		}
+	}
+	target := "<aggregate>.<state> in lowercase snake_case"
+	if renamed := toSnake(aggregate) + "." + toSnake(state); fsmLabel.MatchString(renamed) {
+		target = renamed
+	}
+	return "state label " + lit + " departs from lowercase snake_case", Guidance{
+		Design: "State labels read <aggregate>.<state> in lowercase snake_case, so stored states and log lines compare as one spelling",
+		Change: "Rename the label to " + target,
 	}
 }
 

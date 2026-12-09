@@ -41,10 +41,17 @@ const (
 	contractPrinciple  = "a published contract is served by its owner and reached by others through their own adapters"
 )
 
-var coreGuidance = Guidance{
-	Design:    "The use case or handler depends on a provider, so the contract between them is missing",
-	Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
-	Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg or infrastructure supply the adapter",
+// coreGuidance guides an application or transport import of provider t towards the components contract and the layer that adapts the provider.
+func coreGuidance(_ Source, t Target) Guidance {
+	g := Guidance{
+		Design:    "The use case or handler depends on a provider, so the contract between them is missing",
+		Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
+		Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg or infrastructure supply the adapter",
+	}
+	if t.Is(project.CatKafka, project.CatTaskQueue) {
+		g.Change = "Depend on the components interface the client implements (message.Publisher and message.Bind for Kafka, task.Enqueuer and task.Bind for the task queue), and let a runtime module in internal/pkg supply the adapter"
+	}
+	return g
 }
 
 var coreNoContribOrSDK = Rule{
@@ -57,9 +64,9 @@ var coreNoContribOrSDK = Rule{
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/core-no-contrib-or-sdk", "Application and transport stay on component contracts.", []importRow{
 		{
-			from:     inLayer(project.LayerApplication, project.LayerTransport),
-			to:       toCategory(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker),
-			Guidance: coreGuidance,
+			from:  inLayer(project.LayerApplication, project.LayerTransport),
+			to:    toCategory(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker),
+			guide: coreGuidance,
 		},
 		{
 			from: inLayer(project.LayerApplication),

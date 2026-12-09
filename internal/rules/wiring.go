@@ -80,7 +80,7 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 		return
 	}
 	module := "business." + role.Context
-	var found []ast.Expr
+	var found []moduleDecl
 	for _, f := range files {
 		found = append(found, moduleDecls(f, module)...)
 	}
@@ -90,9 +90,22 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 			Principle: modulePrinciple,
 			Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) in the root package with the context's fx.Provide and fx.Invoke options, as jimu add generates it",
 		})
+		return
 	}
-	for _, extra := range found[min(1, len(found)):] {
-		reportAt(pass, extra.Pos(), "the root package of context "+role.Context+" declares a second fx.Module named "+module, Guidance{
+	first := slices.IndexFunc(found, func(d moduleDecl) bool { return d.name == "Module" })
+	if first < 0 {
+		reportAt(pass, found[0].call.Pos(), "the root package of context "+role.Context+" holds fx.Module named "+module+" in "+found[0].name, Guidance{
+			Design:    "The context exports its module as " + found[0].name + ", so the check that every entry composes the context's Module skips it",
+			Principle: modulePrinciple + ", exported as Module",
+			Change:    "Rename " + found[0].name + " to Module and compose " + role.Context + ".Module in the entry",
+		})
+		first = 0
+	}
+	for i, extra := range found {
+		if i == first {
+			continue
+		}
+		reportAt(pass, extra.call.Pos(), "the root package of context "+role.Context+" declares a second fx.Module named "+module, Guidance{
 			Design:    "The context composes itself in two places, so the entry can miss or duplicate part of it",
 			Principle: modulePrinciple,
 			Change:    "Merge the options into the one Module and let the entry list that Module",
@@ -100,8 +113,14 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 	}
 }
 
-func moduleDecls(f *ast.File, module string) []ast.Expr {
-	var out []ast.Expr
+// moduleDecl is a package variable whose value is an fx.Module call.
+type moduleDecl struct {
+	name string
+	call *ast.CallExpr
+}
+
+func moduleDecls(f *ast.File, module string) []moduleDecl {
+	var out []moduleDecl
 	imports := importNames(f)
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
@@ -110,14 +129,14 @@ func moduleDecls(f *ast.File, module string) []ast.Expr {
 		}
 		for _, spec := range gd.Specs {
 			vs, ok := spec.(*ast.ValueSpec)
-			if !ok {
+			if !ok || len(vs.Values) != len(vs.Names) {
 				continue
 			}
-			for _, v := range vs.Values {
+			for i, v := range vs.Values {
 				call, ok := ast.Unparen(v).(*ast.CallExpr)
 				if ok && isPkgCall(imports, call, fxPath, "Module") && len(call.Args) > 0 {
 					if name, ok := stringLit(call.Args[0]); ok && name == module {
-						out = append(out, call)
+						out = append(out, moduleDecl{name: vs.Names[i].Name, call: call})
 					}
 				}
 			}

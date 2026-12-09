@@ -23,7 +23,7 @@ var eventJSONTags = Rule{
 	ID:        "outbox/event-json-tags",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox"},
-	Checks:    "exported fields of domain types implementing `event.Event`, and of their payload types (the struct types of the same domain package that their fields reach through pointers, slices, arrays, maps and nested structs), carry explicit snake_case `json` tags",
+	Checks:    "exported fields of domain types implementing `event.Event`, and of their payload types (the struct types of the same domain package that their JSON-encoded fields reach through pointers, slices, arrays, maps, named and generic types and nested structs; a type with its own `MarshalJSON` or `MarshalText` shapes its JSON and ends the walk), carry explicit snake_case `json` tags",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
@@ -36,7 +36,7 @@ var eventJSONTags = Rule{
 				role := eventPayloadRole(pass, spec)
 				var out []tagFinding
 				for _, f := range fields {
-					if !f.Exported || f.Embedded {
+					if !f.Exported || f.Embedded || f.JSONSkipped {
 						continue
 					}
 					name, ok := jsonName(f.Tag)
@@ -113,6 +113,7 @@ func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
 			events = append(events, tn)
 		}
 	}
+	seen := map[string]bool{}
 	var reach func(types.Type)
 	reach = func(t types.Type) {
 		switch u := types.Unalias(t).(type) {
@@ -126,23 +127,44 @@ func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
 			reach(u.Elem())
 		case *types.Struct:
 			for i := range u.NumFields() {
-				reach(u.Field(i).Type())
+				if f := u.Field(i); jsonEncodes(f, reflect.StructTag(u.Tag(i))) {
+					reach(f.Type())
+				}
 			}
 		case *types.Named:
 			obj := u.Origin().Obj()
-			if _, seen := out[obj]; seen || obj.Pkg() != pass.Pkg {
+			key := types.TypeString(u, nil)
+			if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg || marshalsItself(u) {
 				return
 			}
-			if st, ok := u.Underlying().(*types.Struct); ok {
+			seen[key] = true
+			if _, ok := u.Underlying().(*types.Struct); ok {
 				out[obj] = "event payload"
-				reach(st)
 			}
+			reach(u.Underlying())
 		}
 	}
 	for _, tn := range events {
 		reach(tn.Type().Underlying())
 	}
 	return out
+}
+
+// jsonEncodes reports whether encoding/json writes field f, tagged tag, into the enclosing object.
+func jsonEncodes(f *types.Var, tag reflect.StructTag) bool {
+	return (f.Exported() || f.Embedded()) && tag.Get("json") != "-"
+}
+
+// marshalsItself reports whether t or *t implements json.Marshaler or encoding.TextMarshaler, so its methods rather than its fields shape its JSON.
+func marshalsItself(t types.Type) bool {
+	for _, name := range []string{"MarshalJSON", "MarshalText"} {
+		if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name); obj != nil {
+			if _, ok := obj.(*types.Func); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
@@ -160,7 +182,7 @@ func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
 var validateTagsInDomainOrTransport = Rule{
 	ID:        "ddd/validate-tags-in-domain-or-transport",
 	Kind:      KindDesign,
-	Checks:    "in `internal/business`, `validate:\"...\"` tags state business invariants on domain types and wire checks on transport request types; application and infrastructure types carry plain fields",
+	Checks:    "in `internal/business`, `validate:\"...\"` tags state business invariants on domain types and wire checks on transport types; application and infrastructure types carry plain fields",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostSyntax,

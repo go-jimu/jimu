@@ -3,8 +3,9 @@
 An aggregate is a domain struct holding `event.Events`: its factory
 creates it, its methods check the invariants and record Domain Events, and
 infrastructure restores it from stored rows. Any domain type with a factory
-(an exported function of its package returning it, such as `NewOrder` or
-`ParseEmail`) or a `Validate()` method guards invariants the same way.
+(an exported function of its package returning it, whose parameters are
+all of other types, such as `NewOrder` or `ParseEmail`) or a `Validate()`
+method guards invariants the same way.
 Other models (data object, DTO, contract, read model) sit at boundaries and
 translate by value. The context `jimu add`
 generated is the reference shape.
@@ -38,11 +39,12 @@ raise an event that a handler applies in its own transaction.
 
 ## ddd/create-through-factory
 
-Application or transport building such a type as a literal, converting
-into it as in `domain.Email(s)`, or declaring its zero value with `new(T)`
-or `var x T`, skips the checks its factory makes. Which inputs does creating
-it take? Pass them to the factory, grouped in a plain parameter type when
-there are many; a value filled in later starts as a pointer (`var x *T`).
+Application or transport building such a type as a literal (`T{}`
+included), converting into it as in `domain.Email(s)`, or creating its
+zero value with `new(T)`, skips the checks its factory makes. Which inputs
+does creating it take? Pass them to the factory, grouped in a plain
+parameter type when there are many; a variable the factory assigns later
+is declared with `var x T`.
 Infrastructure restores stored state with a literal and checks only its
 structure, such as a non-empty ID and `version >= 1`: the invariants held
 when the state was created and changed, and tightening one for stored data
@@ -54,8 +56,9 @@ A function mapping between a domain type and a DTO or data object that
 holds a Repository or Transactor, or does I/O, mixes loading with
 translation. Which caller needs the data? The repository, use case or
 handler loads it and passes the result to the mapping. Application maps
-entities to DTOs; a mapping from an application type to an entity calls the
-entity's factory, and a stored entity comes from its repository.
+aggregates to DTOs; a mapping from an application type to an aggregate
+calls the aggregate's factory, and a stored aggregate comes from its
+repository.
 
 ## ddd/convert-copy-mutable-fields
 

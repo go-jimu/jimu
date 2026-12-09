@@ -121,9 +121,9 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 		name := mp.decl.Name.Name
 		if role.Layer == project.LayerApplication && mp.toDomain != nil && !callsFactory(pass.TypesInfo, mp.decl, mp.toDomain) {
 			reportAt(pass, mp.decl.Name.Pos(), name+" assembles "+typeName(mp.toDomain)+" from an application type", Guidance{
-				Design:    "Application rebuilds an entity from a DTO, so the entity's own factory and stored state are bypassed",
+				Design:    "Application rebuilds an aggregate from a DTO, so the aggregate's own factory and stored state are bypassed",
 				Principle: mappingPrinciple + "; application maps aggregates to DTOs and takes an aggregate from its repository or a factory",
-				Change:    "Load the entity through its repository or create it through its factory" + factoryHint(namedTypeOf(mp.toDomain)) + ", and map it to the DTO for the caller",
+				Change:    "Load the aggregate through its repository or create it through its factory" + factoryHint(namedTypeOf(mp.toDomain)) + ", and map it to the DTO for the caller",
 			})
 		}
 		ast.Inspect(mp.decl, func(n ast.Node) bool {

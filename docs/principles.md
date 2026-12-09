@@ -76,14 +76,16 @@ What lint expects of a service, independent of the directories `new` and
   `transport/connectrpc`, ...); lint does not require them.
 - **Domain objects.** A domain type with invariants has a factory (an
   exported function of its domain package returning the type or a pointer
-  to it, optionally with an error, such as `NewOrder` or `ParseEmail`) or a
-  `Validate()` method. Application and transport create such a type, its
-  zero value (`new(T)`, `var x T`) included, through a factory and change it
-  through its methods; application maps entities to DTOs and takes an
-  entity from its repository or a factory. A type with neither is plain
+  to it, optionally with an error, whose parameters are all of other types,
+  such as `NewOrder` or `ParseEmail`; `Sum(a, b Money) Money` is an
+  operation) or a `Validate()` method. Application and transport create
+  such a type, its zero value (`new(T)`, `T{}`) included, through a factory
+  and change it through its methods; a variable a factory assigns later is
+  declared with `var x T`. Application maps aggregates to DTOs and takes an
+  aggregate from its repository or a factory. A type with neither is plain
   data, such as a factory's parameter type (`domain.UserDraft`), which any
   layer builds freely. `validate` tags state business invariants on domain
-  fields and wire-format checks on transport request types, such as a
+  fields and wire-format checks on transport types, such as a
   `transport/http` request body in a service without a contract for it.
 - **Restoring.** Infrastructure restores persisted state with literals and
   checks its structural integrity, such as a non-empty ID and
@@ -111,11 +113,12 @@ What lint expects of a service, independent of the directories `new` and
   authentication interceptor) and capability components built on those
   (event bus, outbox, task, idempotency). Each top-level package exports a
   `Module` that an entry composes. It reaches a context only through what
-  that context's module registers, and uses a contract from another
-  module, such as the identity contract its issuer publishes, directly.
-  Domain and
-  application import none of it; transport, infrastructure and other
-  runtime modules may. A reusable value
+  that context's module registers, and uses a message contract from
+  another module, such as the identity contract its issuer publishes,
+  directly; another service's RPC contract belongs to a Port adapter in
+  the infrastructure of the context that calls it. Domain and application
+  import none of it; transport, infrastructure and other runtime modules
+  may. A reusable value
   with no runtime role goes elsewhere: a business concept to the context
   that owns it (other contexts reach it through that context's contract), a
   format shared across services to a contract in the IDL repository, a small
@@ -130,9 +133,11 @@ What lint expects of a service, independent of the directories `new` and
 ## Rule lifecycle
 
 - Severity is fixed per rule and is the only dimension: `error` fails lint,
-  `warning` informs. A rule ships once its false positives are fixed; a
-  service adopting a new or tightened rule (at least a minor version)
-  records its existing findings as exemptions with a reason and `until`.
+  `warning` informs. An `error` rule ships once its false positives are
+  fixed; a `warning` rule may be a heuristic whose known false positives
+  its `docs/rules.md` row names, such as `schema/sql-cross-owner`. A
+  service adopting a new or tightened rule records its existing findings
+  as exemptions with a reason and `until`.
 - An ID names its rule and changes whenever a clearer name helps.
 - Implementing, renaming, changing or deprecating a rule updates its row in
   `docs/rules.md` and the `CHANGELOG.md` in the same change.

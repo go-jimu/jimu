@@ -3,6 +3,7 @@ package connectrpc
 
 import (
 	"context"
+	"errors"
 
 	"example.com/svc/internal/business/order/application"
 	"example.com/svc/internal/business/order/application/query"
@@ -63,4 +64,42 @@ func (h *Handler) PayAll(ctx context.Context, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// Checkout pays through a method of the handler, then ships.
+func (h *Handler) Checkout(ctx context.Context, id string) error {
+	if err := h.pay(ctx, id); err != nil {
+		return err
+	}
+	return h.app.Ship(ctx, id) // want `Checkout calls a second use case on one path, application.Application.Ship`
+}
+
+func (h *Handler) pay(ctx context.Context, id string) error {
+	return h.app.Pay(ctx, id)
+}
+
+// PayCommand validates the command, delegates once and maps a missing order to its code.
+func (h *Handler) PayCommand(ctx context.Context, id string) (int, error) {
+	cmd := &application.PayOrder{ID: id}
+	if err := cmd.Validate(); err != nil {
+		return 3, err
+	}
+	err := h.app.PayOrder(ctx, cmd) // allowed: validating the command runs no use case
+	var notFound *application.NotFoundError
+	if errors.As(err, &notFound) {
+		return notFound.Code(), err // allowed: reading the error runs no use case
+	}
+	return 0, err
+}
+
+// Quote prices an order, or returns an empty quote for a cached request.
+func (h *Handler) Quote(ctx context.Context, id string, cached bool) (string, error) {
+	res, err := h.app.Quote(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if cached {
+		res = &application.QuoteResult{}
+	}
+	return res.Token(), nil // allowed: reading the result runs no use case
 }

@@ -48,3 +48,31 @@ type Weight struct {
 type Address struct {
 	City string `json:"city"` // want `field Address\.City has a json tag`
 }
+
+// OrderRepriced is a Domain Event whose payload sits behind a named slice.
+type OrderRepriced struct {
+	Lines LineList `json:"lines"` // allowed
+	Audit Audit    `json:"-"`     // allowed
+	draft Draft
+}
+
+// Kind names the event.
+func (OrderRepriced) Kind() event.Kind { return "order.repriced" }
+
+// LineList is a named slice of payload structs.
+type LineList []Line
+
+// Line is reached through LineList.
+type Line struct {
+	SKU string `json:"sku"` // allowed: an event payload type
+}
+
+// Audit is held only by a field JSON skips.
+type Audit struct {
+	By string `json:"by"` // want `field Audit\.By has a json tag`
+}
+
+// Draft is held only by an unexported field.
+type Draft struct {
+	Body string `json:"body"` // want `field Draft\.Body has a json tag`
+}

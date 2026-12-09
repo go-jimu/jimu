@@ -10,7 +10,7 @@ import (
 
 // decodeCustomer decodes a customer straight into the domain type.
 func decodeCustomer(body io.Reader) (domain.Customer, error) {
-	var c domain.Customer // want `var c declares a zero domain.Customer outside domain without its factory.*\(NewCustomer\)`
+	c := domain.Customer{} // want `domain.Customer is built outside domain without its factory.*\(NewCustomer\)`
 	err := json.NewDecoder(body).Decode(&c)
 	return c, err
 }

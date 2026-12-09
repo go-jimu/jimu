@@ -40,7 +40,7 @@ func factories(n *types.Named) []string {
 	return out
 }
 
-// isFactoryOf reports whether fn is an exported function of n's package returning n or a pointer to it, optionally with an error.
+// isFactoryOf reports whether fn is an exported function of n's package returning n or a pointer to it, optionally with an error, whose parameters are all of other types.
 func isFactoryOf(fn *types.Func, n *types.Named) bool {
 	sig := fn.Signature()
 	if !fn.Exported() || fn.Pkg() != n.Obj().Pkg() || sig.Recv() != nil {
@@ -52,7 +52,15 @@ func isFactoryOf(fn *types.Func, n *types.Named) bool {
 	case results.Len() != 1:
 		return false
 	}
-	return namedTypeOf(results.At(0).Type()) == n
+	if namedTypeOf(results.At(0).Type()) != n {
+		return false
+	}
+	for p := range sig.Params().Variables() {
+		if namedTypeOf(p.Type()) == n {
+			return false
+		}
+	}
+	return true
 }
 
 func hasValidate(n *types.Named) bool {
@@ -64,7 +72,7 @@ func hasValidate(n *types.Named) bool {
 var changeThroughMethods = Rule{
 	ID:        "ddd/change-through-methods",
 	Kind:      KindDesign,
-	Checks:    "outside domain and infrastructure, domain types with invariants (a type with a factory, an exported function of its domain package returning it or a pointer to it, optionally with an error, such as `NewOrder` or `ParseEmail`, or with a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt",
+	Checks:    "outside domain and infrastructure, domain types with invariants (a type with a factory, an exported function of its domain package returning it or a pointer to it, optionally with an error, whose parameters are all of other types, such as `NewOrder` or `ParseEmail`, or with a `Validate()` method) change through their methods: assignment, index assignment and address-of on their fields stay in domain; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -129,7 +137,7 @@ func invariantField(info *types.Info, m *project.Model, expr ast.Expr) (types.Ty
 var createThroughFactory = Rule{
 	ID:        "ddd/create-through-factory",
 	Kind:      KindDesign,
-	Checks:    "application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals, conversions such as `domain.Email(s)`, `new(T)` and `var x T` belong to domain and infrastructure, which restores persisted state with literals; test support packages (`*test`) are exempt",
+	Checks:    "application and transport create domain types with invariants (as `ddd/change-through-methods` defines them) through a factory, zero values included; struct literals (`T{}` included), conversions such as `domain.Email(s)` and `new(T)` belong to domain and infrastructure, which restores persisted state with literals; `var x T` declares a variable a factory assigns later; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -164,7 +172,7 @@ func checkCreateThroughFactory(pass *analysis.Pass, m *project.Model, role proje
 				name := typeName(named)
 				change := "Create " + name + " through its domain factory" + factoryHint(named) + ", and pass the factory a plain parameter type when it needs many inputs"
 				if c.zero {
-					change = "Create " + name + " through its domain factory" + factoryHint(named) + " where its inputs are known, and declare a value assigned later as *" + name
+					change = "Create " + name + " through its domain factory" + factoryHint(named) + " where its inputs are known; a variable the factory assigns later is declared as var x " + name
 				}
 				reportAt(pass, c.pos, fmt.Sprintf(c.found, name), Guidance{
 					Design:    "The caller assembles the domain value itself, so the factory that enforces its invariants is bypassed",
@@ -190,19 +198,6 @@ func createdValues(info *types.Info, n ast.Node) []created {
 				return []created{{pos: n.Pos(), typ: tv.Type, found: "new(%[1]s) creates a zero %[1]s outside domain without its factory", zero: true}}
 			}
 		}
-	case *ast.ValueSpec:
-		if n.Type == nil || len(n.Values) > 0 {
-			return nil
-		}
-		t := info.TypeOf(n.Type)
-		if _, isPointer := types.Unalias(t).(*types.Pointer); isPointer || t == nil {
-			return nil
-		}
-		var out []created
-		for _, name := range n.Names {
-			out = append(out, created{pos: name.Pos(), typ: t, found: "var " + name.Name + " declares a zero %s outside domain without its factory", zero: true})
-		}
-		return out
 	}
 	return nil
 }

@@ -1,8 +1,6 @@
 package rules
 
 import (
-	"go/types"
-
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
 
@@ -55,11 +53,10 @@ func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruc
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
 		eachCall(f, func(call ssa.CallInstruction) {
-			callee := calleeFunc(call.Common())
 			switch {
-			case isRepositorySave(callee):
+			case isRepositorySave(call.Common()):
 				saves = append(saves, call)
-			case isDispatch(callee):
+			case isDispatch(calleeFunc(call.Common())):
 				dispatches = append(dispatches, call)
 			}
 		})
@@ -75,14 +72,15 @@ var markDoneTail = Rule{
 	ID:        "outbox/markdone-tail",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox", Symbol: "MarkDone"},
-	Checks:    "`outbox.MarkDone(ctx)` runs inside a transaction callback, and the `Within`/`DoWithin` that holds it is the last call with effects in its function, such as the Event Handler's `Handle`",
+	Checks:    "`outbox.MarkDone(ctx)` runs inside a transaction callback, and the `Within`/`DoWithin` that holds it is the last effect of the function that opens it, such as the Event Handler's `Handle`: an effect is a transaction, a dispatch, or a call on a Repository, a Port, `message.Publisher` or `task.Enqueuer`, made directly or through same-package functions; a retry loop's next attempt, deferred calls and the function's callers lie outside the check",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapOutbox},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("outbox/markdone-tail", "The transaction that calls MarkDone completes the event.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
+	Analyzer: regionRule("outbox/markdone-tail", "The transaction that calls MarkDone completes the event.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
+		fx := &effects{m: m, pkg: r.SSA.Pkg, memo: map[*ssa.Function]bool{}}
 		for _, fn := range r.SSA.SrcFuncs {
 			eachCall(fn, func(call ssa.CallInstruction) {
 				if !isSymbol(calleeFunc(call.Common()), "outbox.MarkDone") {
@@ -96,8 +94,8 @@ var markDoneTail = Rule{
 					})
 					return
 				}
-				if after := effectAfter(region.Open); after != nil {
-					rep.report(after.Pos(), callName(calleeFunc(after.Common()))+" runs after the transaction that calls outbox.MarkDone", Guidance{
+				if after := fx.after(region.Open); after != nil {
+					rep.report(after.Pos(), siteName(after.Common())+" runs after the transaction that calls outbox.MarkDone", Guidance{
 						Design: "That transaction completes the event, so the outbox records it done and a failure of this call is lost",
 						Change: "Run this effect before the transaction that calls outbox.MarkDone, and make that transaction the last thing Handle does",
 					})
@@ -107,35 +105,91 @@ var markDoneTail = Rule{
 	}),
 }
 
-var errorPackages = map[string]bool{"errors": true, "fmt": true, "github.com/samber/oops": true}
+// effects classifies calls by whether they reach a system: a transaction, a dispatch, a Repository, a Port, a publisher or a task queue.
+//
+// A Port is an interface declared in a context's domain or application
+// package and implemented outside the domain, as tx/no-external-io-in-within
+// defines it. A same-package function is an effect when its body, func
+// literals included, holds one; memo records each function's answer.
+type effects struct {
+	m    *project.Model
+	pkg  *ssa.Package
+	memo map[*ssa.Function]bool
+}
 
-func effectAfter(call ssa.CallInstruction) ssa.CallInstruction {
+// after returns the first effect reachable from open before control returns to the head of a loop around it.
+func (e *effects) after(open ssa.CallInstruction) ssa.CallInstruction {
 	var found ssa.CallInstruction
-	eachAfter(call, func(instr ssa.Instruction) {
-		if c, ok := instr.(ssa.CallInstruction); ok && found == nil && significantCall(c) {
+	eachAfterOnce(open, func(instr ssa.Instruction) {
+		if c, ok := instr.(ssa.CallInstruction); ok && found == nil && e.call(c) {
 			found = c
 		}
 	})
 	return found
 }
 
-func significantCall(instr ssa.Instruction) bool {
-	call, ok := instr.(ssa.CallInstruction)
-	if !ok {
-		return false
-	}
-	if _, builtin := call.Common().Value.(*ssa.Builtin); builtin {
-		return false
-	}
-	f := calleeFunc(call.Common())
-	if f == nil {
+func (e *effects) call(call ssa.CallInstruction) bool {
+	common := call.Common()
+	if kind, _, _ := txCallback(call); kind != 0 {
 		return true
 	}
-	if f.Pkg() != nil && errorPackages[f.Pkg().Path()] {
+	f := calleeFunc(common)
+	recv := siteRecv(common)
+	if isDispatch(f) || isSymbol(f, "message.Publisher.Publish", "task.Enqueuer.Enqueue") || isRepositoryType(recv) || isOutboundPort(e.m, e.pkg.Pkg, recv) {
+		return true
+	}
+	callee, _ := funcValue(common.Value)
+	if common.IsInvoke() || callee == nil || !followsIn(e.pkg, callee) {
 		return false
 	}
-	if sig, ok := f.Type().(*types.Signature); ok && sig.Recv() != nil && f.Name() == "Error" {
-		return false
+	return e.holds(callee)
+}
+
+func (e *effects) holds(fn *ssa.Function) bool {
+	if out, ok := e.memo[fn]; ok {
+		return out
 	}
-	return true
+	e.memo[fn] = false
+	out := false
+	eachCall(fn, func(c ssa.CallInstruction) { out = out || e.call(c) })
+	for _, anon := range fn.AnonFuncs {
+		out = out || e.holds(anon)
+	}
+	e.memo[fn] = out
+	return out
+}
+
+// eachAfterOnce visits the instructions reachable from start without following an edge back to the head of a loop.
+func eachAfterOnce(start ssa.Instruction, visit func(ssa.Instruction)) {
+	after := false
+	for _, instr := range start.Block().Instrs {
+		if after {
+			visit(instr)
+		}
+		if instr == start {
+			after = true
+		}
+	}
+	seen := map[*ssa.BasicBlock]bool{}
+	var queue []*ssa.BasicBlock
+	push := func(from *ssa.BasicBlock) {
+		for _, succ := range from.Succs {
+			if !succ.Dominates(from) {
+				queue = append(queue, succ)
+			}
+		}
+	}
+	push(start.Block())
+	for len(queue) > 0 {
+		blk := queue[0]
+		queue = queue[1:]
+		if seen[blk] {
+			continue
+		}
+		seen[blk] = true
+		for _, instr := range blk.Instrs {
+			visit(instr)
+		}
+		push(blk)
+	}
 }

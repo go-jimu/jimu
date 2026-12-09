@@ -16,6 +16,7 @@ require (
 	github.com/pkg/errors v0.0.0
 	xorm.io/xorm v0.0.0
 	example.com/identityidl v0.0.0
+	example.com/billingidl v0.0.0
 )
 
 replace (
@@ -32,4 +33,5 @@ replace (
 	github.com/pkg/errors => ../../../../testdata/stubs/pkgerrors
 	xorm.io/xorm => ../../../../testdata/stubs/xorm
 	example.com/identityidl => ../../../../testdata/stubs/identityidl
+	example.com/billingidl => ../../../../testdata/stubs/billingidl
 )

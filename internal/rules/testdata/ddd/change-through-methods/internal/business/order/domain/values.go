@@ -39,3 +39,11 @@ func ParseAddress(line string) (Address, error) {
 	}
 	return Address{City: line}, nil
 }
+
+// Money is plain data that domain operations combine.
+type Money struct {
+	Cents int64
+}
+
+// Sum adds two amounts; it takes Money, so it is an operation, not a factory.
+func Sum(a, b Money) Money { return Money{Cents: a.Cents + b.Cents} }

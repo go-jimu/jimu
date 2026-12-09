@@ -10,6 +10,26 @@ CREATE TABLE `order` ( -- allowed
 ) ENGINE=InnoDB COMMENT='Orders';
 
 -- Owner: order
+-- Role: aggregate
+-- Invoices, written out like the default role.
+CREATE TABLE `invoice` ( -- allowed
+  `id` varchar(36) NOT NULL COMMENT 'ID',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Version',
+  `created_at` bigint NOT NULL COMMENT 'Created',
+  `updated_at` bigint NOT NULL COMMENT 'Updated',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB COMMENT='Invoices';
+
+-- Owner: order
+-- Role: aggregate
+CREATE TABLE `refund` ( -- want "aggregate table refund lacks version"
+  `id` varchar(36) NOT NULL COMMENT 'ID',
+  `created_at` bigint NOT NULL COMMENT 'Created',
+  `updated_at` bigint NOT NULL COMMENT 'Updated',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB COMMENT='Refunds';
+
+-- Owner: order
 CREATE TABLE `shipment` ( -- want "aggregate table shipment lacks version and updated_at.*-- Role: projection"
   `id` varchar(36) NOT NULL COMMENT 'ID',
   `created_at` bigint NOT NULL COMMENT 'Created',

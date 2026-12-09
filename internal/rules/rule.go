@@ -116,7 +116,7 @@ type Global struct {
 	Command func(ctx context.Context, env Env) ([]Finding, []string, error)
 }
 
-// Env is what a Command runs against: the model, the git revision a change is compared with, and whether the change touches a module-relative file.
+// Env is what a Command runs against: the model, the git revision a change is compared with, and whether the change touches a module-relative file, with Changed nil when the changed files are unknown.
 //
 // NewEnv also gives the run one module-proxy answer that the health rules
 // share; an Env built as a literal queries the proxy per rule.
@@ -133,7 +133,7 @@ func NewEnv(m *project.Model, base string, changed func(file string) bool) Env {
 	return Env{Model: m, Base: base, Changed: changed, proxy: &proxyQuery{}}
 }
 
-// Finding is a global-phase diagnostic; it carries its rule's severity.
+// Finding is a global-phase diagnostic; the lint driver gives it its rule's ID and severity.
 type Finding struct {
 	Position token.Position
 	Message  string

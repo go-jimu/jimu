@@ -57,20 +57,25 @@ each save a different aggregate commit one per run. Must both change
 atomically? When they must, the aggregate is drawn too small (see
 `aggregate-boundaries`); when eventual consistency is enough, a must-run
 Event Handler saves the second aggregate after the first one's event
-commits.
+commits. The check follows the callback, the package functions it calls and
+the func literals it calls in place; a func literal handed to another
+function, such as a range-over-func iterator's body, lies outside it.
 
 ## tx/no-external-io-in-within
 
 The callback holds what commits together: the gate, the load and domain
-command after it, Repository writes and `DispatchAll`. A Port declared in
-`domain` or `application`, or `task.Enqueuer.Enqueue`, reaches a system
-outside the rollback. Does the command need the answer, or does the effect
+command after it, Repository writes and `DispatchAll`; the check reads the
+callback with the package functions and func literals it calls in place,
+and a func literal handed to another function lies outside it. A Port
+declared in `domain` or `application`, or `task.Enqueuer.Enqueue`, reaches
+a system outside the rollback. Does the command need the answer, or does the effect
 need the committed data? An answer the command needs comes from the Port
 called before `Within`; an effect of the committed change runs after commit
 in a must-run Event Handler the outbox drives (see `best-effort-vs-must-run`).
 A Port whose writes belong to this database's transaction is a Repository
-and carries the `Repository` suffix; a policy the `domain` package
-implements is domain code and runs anywhere.
+and carries the `Repository` suffix on the interface the call is made on,
+such as one composed from a `Saver`; a policy the `domain` package implements, through a generic type too, is
+domain code and runs anywhere.
 
 ## outbox/dispatch-inside-tx
 
@@ -83,4 +88,6 @@ follow it.
 Error mapping that matches `context.Canceled` before
 `transaction.ErrOutcomeUnknown` reports a possibly committed write as
 cancelled; the generated `transport/connectrpc/error.go` matches the
-unknown outcome first, so follow it.
+unknown outcome first, so follow it. The rule reads a function that matches
+both, through `errors.Is`, `==` or a switch case; a stream loop that ends
+on `context.Canceled` maps no commit and stays as it is.
