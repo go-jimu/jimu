@@ -13,3 +13,8 @@ type AdminServiceHandler interface {
 
 // RegisterOrderServiceHandler mounts the handler.
 func RegisterOrderServiceHandler(h OrderServiceHandler) {}
+
+// OrderServiceClient is the generated client interface, with the methods of the handler.
+type OrderServiceClient interface {
+	Place() error
+}

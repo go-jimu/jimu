@@ -62,3 +62,21 @@ func (a *Application) Cancel(ctx context.Context, id string) error {
 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
 	})
 }
+
+func once(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
+// Refund saves and dispatches in a callback that a helper runs inside the transaction.
+func (a *Application) Refund(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return once(ctx, func(ctx context.Context) error {
+			if err := a.orders.Save(ctx, order); err != nil { // allowed
+				return err
+			}
+			return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // allowed: the helper runs the callback with the transaction's context
+		})
+	})
+}

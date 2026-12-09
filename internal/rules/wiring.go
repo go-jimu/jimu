@@ -161,7 +161,7 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
 	Kind:      KindDesign,
-	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
+	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers; a generated connect client is a client), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,

@@ -154,6 +154,11 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 			w.enterCallback(call, tx)
 			return
 		}
+		if firstCtx(common, tx) == ctxTx {
+			for _, arg := range common.Args {
+				w.walkHanded(arg, tx)
+			}
+		}
 		callee, bindings := funcValue(common.Value)
 		if common.IsInvoke() || callee == nil || !followsIn(w.pkg, callee) {
 			return
@@ -171,6 +176,21 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 		}
 		w.walk(callee, inner)
 	})
+}
+
+// walkHanded walks the package function or closure arg names, when it takes a context first, as code the transaction runs: a call given the transaction's context runs the callbacks it is handed with it.
+func (w *regionWalker) walkHanded(arg ssa.Value, tx map[ssa.Value]bool) {
+	fn, bindings := funcValue(arg)
+	if fn == nil || !followsIn(w.pkg, fn) || len(fn.Params) == 0 || fn.Signature.Recv() != nil || !isContext(fn.Params[0].Type()) {
+		return
+	}
+	inner := map[ssa.Value]bool{fn.Params[0]: true}
+	for i, b := range bindings {
+		if i < len(fn.FreeVars) && originOf(b, tx) == ctxTx {
+			inner[fn.FreeVars[i]] = true
+		}
+	}
+	w.walk(fn, inner)
 }
 
 func followsIn(pkg *ssa.Package, fn *ssa.Function) bool {
@@ -220,6 +240,9 @@ func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
 		}
 	}
 	if kind == 0 {
+		kind = restatedInbox(callee)
+	}
+	if kind == 0 {
 		return 0, nil, nil
 	}
 	for i := len(common.Args) - 1; i >= 0; i-- {
@@ -229,6 +252,33 @@ func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
 		}
 	}
 	return kind, nil, nil
+}
+
+// restatedInbox returns how f relates to the transaction when it is an interface method with the name and signature of inbox.Inbox.Within or JoinTx, and 0 otherwise.
+func restatedInbox(f *types.Func) txKind {
+	sig := f.Signature()
+	if sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) {
+		return 0
+	}
+	want := "func(context.Context, string, string, func(context.Context) error) (bool, error)"
+	if types.TypeString(types.NewSignatureType(nil, nil, nil, unnamed(sig.Params()), unnamed(sig.Results()), false), nil) != want {
+		return 0
+	}
+	switch f.Name() {
+	case "Within":
+		return txOpens
+	case "JoinTx":
+		return txJoins
+	}
+	return 0
+}
+
+func unnamed(t *types.Tuple) *types.Tuple {
+	vars := make([]*types.Var, t.Len())
+	for i := range t.Len() {
+		vars[i] = types.NewVar(token.NoPos, nil, "", t.At(i).Type())
+	}
+	return types.NewTuple(vars...)
 }
 
 func funcValue(v ssa.Value) (*ssa.Function, []ssa.Value) {

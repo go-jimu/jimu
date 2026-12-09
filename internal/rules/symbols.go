@@ -108,7 +108,7 @@ func siteName(common *ssa.CallCommon) string {
 
 func isRepositorySave(common *ssa.CallCommon) bool {
 	f := calleeFunc(common)
-	return f != nil && f.Name() == "Save" && isRepositoryType(siteRecv(common))
+	return f != nil && f.Name() == "Save" && (isRepositoryType(siteRecv(common)) || isRepositoryType(recvType(f)))
 }
 
 func isDispatch(f *types.Func) bool {

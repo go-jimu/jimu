@@ -40,6 +40,29 @@ False positives found by running `jimu lint` on four services.
   through a type alias or promoted from an embedded type, and compared
   `message.Bind` kinds with `kafka.topics` in a `defaults.yml` without that
   key.
+- Fixed: the transaction rules stopped at a callback handed to a helper,
+  such as `received.Once(ctx, inbox, msg, fn)` inside `Within`, so
+  `outbox/dispatch-inside-tx` reported a `Save` and `DispatchAll` there as
+  outside the transaction and the other `tx` rules saw none of the code. A
+  call given the transaction's context now runs the callbacks it is handed
+  inside the transaction. Expect findings the rules could not see before,
+  such as a Port call or `Enqueue` in such a callback.
+- Fixed: `tx/no-external-io-in-within` reported `JoinTx` and `Within` behind
+  an interface restating `inbox.Inbox`, and a `Save` promoted from a
+  Repository an interface embeds, as Port calls.
+- Fixed: `wiring/handlers-bound-in-module` took a generated connect client,
+  which has the methods of its handler, for a handler left unbound.
+- Fixed: `outbox/handler-name-unique` and the other registered-value rules
+  reported a constant as computed when a variable assigned once holds it or
+  an unexported function of the package forwards it from its callers.
+- Fixed: `ddd/one-port-per-collaborator` gave every Port of an adapter every
+  collaborator the adapter holds; a Port now reaches what the methods
+  implementing it read. A Port that embeds another extends it.
+- Changed: `ddd/one-port-per-collaborator` counts the contracts of one
+  context as one collaborator, so two Ports reaching its private and its
+  public contract are reported once, as sharing the context.
+- Changed: `github.com/ClickHouse/clickhouse-go` is a database client, which
+  `arch/provider-placement` keeps in infrastructure and `internal/pkg`.
 - Changed: `ddd/create-through-factory` lets `T{}` pass where it creates no
   value a caller uses: returned beside an error other than `nil`, or as
   what a value is compared with (`docs/principles.md`, Domain objects).

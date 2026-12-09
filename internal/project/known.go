@@ -75,7 +75,7 @@ var categoryIndex = []knownPackages{
 	{CatHTTP, []string{"net/http"}},
 	{CatLog, []string{"log"}},
 	{CatSQL, []string{"database/sql"}},
-	{CatDatabase, []string{"xorm.io/", "gorm.io/", "github.com/jmoiron/sqlx", "github.com/go-sql-driver/mysql", "github.com/jackc/pgx", "github.com/lib/pq"}},
+	{CatDatabase, []string{"xorm.io/", "gorm.io/", "github.com/jmoiron/sqlx", "github.com/go-sql-driver/mysql", "github.com/jackc/pgx", "github.com/lib/pq", "github.com/ClickHouse/clickhouse-go"}},
 	{CatDriver, []string{"github.com/go-sql-driver/mysql", "github.com/jackc/pgx/v5/stdlib", "github.com/lib/pq"}},
 	{CatContrib, []string{contrib}},
 	{CatKafka, []string{"github.com/twmb/franz-go", "github.com/segmentio/kafka-go", "github.com/IBM/sarama", "github.com/Shopify/sarama", "github.com/confluentinc/confluent-kafka-go", contrib + "/message/kafka"}},

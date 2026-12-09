@@ -137,3 +137,37 @@ func (a *Application) Archive(ctx context.Context, id string) error {
 		return a.archive.Save(ctx, order) // allowed: ArchiveRepository is a Repository whose Save comes from Saver
 	})
 }
+
+// Received records a received message in the caller's transaction, as inbox.Inbox.JoinTx does.
+type Received interface {
+	JoinTx(ctx context.Context, consumer, messageID string, fn func(context.Context) error) (duplicate bool, err error)
+}
+
+// Apply saves an order once per received message.
+func (a *Application) Apply(ctx context.Context, received Received, order *domain.Order, messageID string) error {
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		_, err := received.JoinTx(ctx, "order", messageID, func(ctx context.Context) error { // allowed: an interface restating inbox.Inbox.JoinTx joins the transaction
+			if err := a.notifier.NotifyCancelled(ctx, order.ID); err != nil { // want `the Port call application.NotificationPort.NotifyCancelled runs inside a transaction callback`
+				return err
+			}
+			return a.orders.Save(ctx, order)
+		})
+		return err
+	})
+}
+
+// Store adds a lease to the order Repository.
+type Store interface {
+	domain.Repository
+	Lease(ctx context.Context, orderID string) error
+}
+
+// Keep saves through an interface that embeds the Repository.
+func (a *Application) Keep(ctx context.Context, store Store, order *domain.Order) error {
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := store.Lease(ctx, order.ID); err != nil { // want `the Port call application.Store.Lease runs inside a transaction callback`
+			return err
+		}
+		return store.Save(ctx, order) // allowed: Save is the Repository's method, promoted through the embedding
+	})
+}

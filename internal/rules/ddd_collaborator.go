@@ -2,8 +2,10 @@ package rules
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -17,7 +19,7 @@ import (
 var onePortPerCollaborator = Rule{
 	ID:        "ddd/one-port-per-collaborator",
 	Kind:      KindDesign,
-	Checks:    "a context reaches each collaborator, the other context or system known by the contract or client module its Port adapters depend on, through one Port per layer (domain, application) named after the collaborator; adapters reaching only `net/http` stay out of scope",
+	Checks:    "a context reaches each collaborator, the other context, whose contracts count as one, or the system known by the client module, that its Port adapters read in the methods implementing the Port, through one Port per layer (domain, application) named after the collaborator; a Port that embeds another extends it; adapters reaching only `net/http` stay out of scope",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -103,24 +105,101 @@ func portAdapters(pass *analysis.Pass, m *project.Model, role project.Role) []po
 			}
 		}
 	}
+	methods := methodDecls(pass)
 	var out []portAdapter
 	for _, ts := range typeSpecs(productionFiles(pass)) {
 		obj, ok := pass.TypesInfo.Defs[ts.Name].(*types.TypeName)
 		if !ok || isPort(obj) {
 			continue
 		}
-		a := portAdapter{Collaborators: collaboratorsOf(m, obj.Type())}
+		whole := collaboratorsOf(m, obj.Type())
+		if len(whole) == 0 {
+			continue
+		}
+		var implemented []*types.TypeName
 		for _, port := range candidates {
 			iface := port.Type().Underlying().(*types.Interface)
 			if types.Implements(obj.Type(), iface) || types.Implements(types.NewPointer(obj.Type()), iface) {
-				a.Ports = append(a.Ports, port.Pkg().Path()+"."+port.Name())
+				implemented = append(implemented, port)
 			}
 		}
-		if len(a.Ports) > 0 && len(a.Collaborators) > 0 {
-			out = append(out, a)
+		for _, port := range implemented {
+			if slices.ContainsFunc(implemented, func(other *types.TypeName) bool { return embeds(other, port) }) {
+				continue
+			}
+			reached := reachedBy(pass, m, obj, port, methods)
+			if len(reached) == 0 {
+				reached = whole
+			}
+			out = append(out, portAdapter{Ports: []string{port.Pkg().Path() + "." + port.Name()}, Collaborators: reached})
 		}
 	}
 	return out
+}
+
+// embeds reports whether the interface outer names embeds the interface inner names.
+func embeds(outer, inner *types.TypeName) bool {
+	iface, ok := outer.Type().Underlying().(*types.Interface)
+	if !ok || outer == inner {
+		return false
+	}
+	for t := range iface.EmbeddedTypes() {
+		if n := namedTypeOf(t); n != nil && n.Obj() == inner {
+			return true
+		}
+	}
+	return false
+}
+
+// methodDecls returns the method declarations of the package by receiver type and method name.
+func methodDecls(pass *analysis.Pass) map[*types.TypeName]map[string]*ast.FuncDecl {
+	out := map[*types.TypeName]map[string]*ast.FuncDecl{}
+	for _, f := range productionFiles(pass) {
+		for _, decl := range f.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || fd.Body == nil {
+				continue
+			}
+			fn, ok := pass.TypesInfo.Defs[fd.Name].(*types.Func)
+			if !ok {
+				continue
+			}
+			n := namedTypeOf(recvType(fn))
+			if n == nil {
+				continue
+			}
+			if out[n.Obj()] == nil {
+				out[n.Obj()] = map[string]*ast.FuncDecl{}
+			}
+			out[n.Obj()][fd.Name.Name] = fd
+		}
+	}
+	return out
+}
+
+// reachedBy returns the collaborators behind the fields of adapter that its methods implementing port read.
+func reachedBy(pass *analysis.Pass, m *project.Model, adapter, port *types.TypeName, methods map[*types.TypeName]map[string]*ast.FuncDecl) []string {
+	iface := port.Type().Underlying().(*types.Interface)
+	found := map[string]bool{}
+	for method := range iface.Methods() {
+		fd := methods[adapter][method.Name()]
+		if fd == nil {
+			continue
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if s := pass.TypesInfo.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
+				if n := namedTypeOf(s.Recv()); n != nil && n.Obj() == adapter {
+					collectCollaborators(m, s.Obj().Type(), false, found)
+				}
+			}
+			return true
+		})
+	}
+	return slices.Sorted(maps.Keys(found))
 }
 
 func collaboratorsOf(m *project.Model, t types.Type) []string {
@@ -164,6 +243,9 @@ func collaboratorOf(m *project.Model, n *types.Named, pointer bool) string {
 		return ""
 	}
 	if c, ok := m.Contract(pkg.Path()); ok {
+		if c.Conventional() {
+			return "the " + c.Context + " context"
+		}
 		return "contract " + c.ProtoPackage
 	}
 	_, isInterface := n.Underlying().(*types.Interface)
