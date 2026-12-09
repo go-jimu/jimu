@@ -110,6 +110,9 @@
 - Added: the skeleton's `make verify` runs `make lint`
   (`go tool jimu lint ./...`), so a new service checks itself with the jimu
   version it pins; `make e2e` runs it for every capability combination.
+  The skeleton CI's verify job checks out the full history, so lint's
+  merge-base comparisons (`contract/breaking`, expired exemptions,
+  `go.mod` retractions) run in CI.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu
