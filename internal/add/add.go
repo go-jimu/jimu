@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/plan"
@@ -129,6 +134,26 @@ func checkClean(ctx context.Context, dir string, git Git, paths []string) error 
 	}
 	if len(changed) > 0 {
 		return usage.Wrap(fmt.Errorf("add edits %s, which have uncommitted changes:\n  %s\ncommit or stash them first, so git can restore an interrupted run", strings.Join(paths, ", "), strings.Join(changed, "\n  ")))
+	}
+	return nil
+}
+
+func checkBufGen(dir, name string) error {
+	data, err := os.ReadFile(filepath.Join(dir, "buf.gen.yaml")) //nolint:gosec // The service's own buf.gen.yaml.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var gen struct {
+		Clean bool `yaml:"clean"`
+	}
+	if err := yaml.Unmarshal(data, &gen); err != nil {
+		return usage.Wrap(fmt.Errorf("buf.gen.yaml: %w", err))
+	}
+	if gen.Clean {
+		return usage.Wrap(fmt.Errorf("buf.gen.yaml sets clean: true, so buf generate --path proto/%s would delete the code generated for every other contract, which add cannot restore; remove clean: true, since add generates one contract at a time and make generate regenerates them all", name))
 	}
 	return nil
 }

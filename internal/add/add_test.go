@@ -243,6 +243,12 @@ func TestPlanRefuses(t *testing.T) {
 			req: add.Request{Name: "order"}, want: "older than BUF_VERSION v1.70.0",
 			prepare: func(t *testing.T, dir string) { write(t, dir, "Makefile", "BUF_VERSION := v1.70.0\n") },
 		},
+		"buf.gen.yaml that cleans its outputs": {
+			req: add.Request{Name: "order"}, want: "clean: true",
+			prepare: func(t *testing.T, dir string) {
+				write(t, dir, "buf.gen.yaml", "version: v2\nclean: true\nplugins:\n  - local: protoc-gen-go\n    out: gen\n")
+			},
+		},
 		"several entries without --cmd": {
 			req: add.Request{Name: "order"}, want: "--cmd",
 			prepare: func(t *testing.T, dir string) { write(t, dir, "cmd/worker/main.go", "package main\n") },

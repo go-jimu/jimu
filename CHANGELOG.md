@@ -258,6 +258,9 @@
 - Fixed: the skeleton's `make integration` runs only the tests declared in
   files behind `//go:build integration`, passed to `go test -run`, instead
   of every unit test again.
+- Fixed: `add` with a local contract exits 2 before writing when the
+  service's `buf.gen.yaml` sets `clean: true`, since `buf generate --path`
+  would then delete the code generated for every other contract.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

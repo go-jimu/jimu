@@ -6,8 +6,9 @@
 // migrations/), refuses what it would have to overwrite or what git could not
 // restore (uncommitted changes in the entry's main.go, schema.sql, go.mod or
 // go.sum), checks buf against the Makefile's BUF_VERSION for a local
-// contract or loads an external one with package contract, and renders every
-// change without writing:
+// contract and refuses a buf.gen.yaml with clean: true, which would delete
+// other contracts' generated code, or loads an external contract with
+// package contract, and renders every change without writing:
 //
 //   - the context layer, plus context-local (proto, handler with Create and
 //     Get) or context-external (a handler method per contract method);

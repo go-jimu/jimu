@@ -61,6 +61,9 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 		if err := checkBuf(ctx, req.Dir, tools.Buf); err != nil {
 			return Context{}, err
 		}
+		if err := checkBufGen(req.Dir, n.Name); err != nil {
+			return Context{}, err
+		}
 		data.Message = contract.Import{Alias: n.Name + "v1", Path: svc.module + "/gen/" + n.Name + "/private/v1"}
 		data.Contract = contract.Contract{
 			Connect:      data.Message.Path + "/" + n.Name + "v1connect",
