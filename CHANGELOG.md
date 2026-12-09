@@ -238,6 +238,11 @@
   by `contract/breaking`; both check buf through one toolchain check, and
   a skeleton Makefile without `BUF_VERSION` is an error instead of a
   silently skipped check.
+- Fixed: lint stops on files it cannot read where it used to treat them
+  as empty: a Go file whose generated-code header decides contract
+  recognition, and the context directories `wiring/context-module-shape`
+  looks for a root package in, which the project model now records
+  (`Artifacts.BusinessDirs`) for partial runs too.
 - Added: jimu's CI runs `make budget`: it adds jimu to a checkout of the
   template, fails when that brings more than three modules into its
   `go.mod`, and fails when the service's `go` directive or a module jimu

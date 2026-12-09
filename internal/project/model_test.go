@@ -2,6 +2,7 @@ package project_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/project"
@@ -62,6 +63,12 @@ func TestLoadDescribesTheService(t *testing.T) {
 	}
 	if got := p.Model.ModuleOf("github.com/go-jimu/components/transaction"); got != "github.com/go-jimu/components" {
 		t.Errorf("ModuleOf(components/transaction) = %q, want github.com/go-jimu/components", got)
+	}
+	if got, want := p.Model.Artifacts.BusinessDirs["order"], []string{"internal/business/order/application", "internal/business/order/transport/connectrpc"}; !slices.Equal(got, want) {
+		t.Errorf("BusinessDirs[order] = %q, want %q", got, want)
+	}
+	if partial := load(t, "./internal/business/order/application"); !slices.Equal(partial.Model.Artifacts.BusinessDirs["order"], p.Model.Artifacts.BusinessDirs["order"]) {
+		t.Errorf("a partial load sees BusinessDirs %q, want every directory of the context", partial.Model.Artifacts.BusinessDirs)
 	}
 	if got := p.Model.ModuleOf("context"); got != "" {
 		t.Errorf("ModuleOf(context) = %q, want none for the standard library", got)

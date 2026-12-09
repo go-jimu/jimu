@@ -3,10 +3,8 @@ package rules
 import (
 	"go/ast"
 	"go/types"
-	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -96,19 +94,9 @@ func declaresModule(f *ast.File, module string) bool {
 }
 
 func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.Role, first *ast.File) {
-	ctxDir := filepath.Join(m.Root, "internal", "business", role.Context)
-	if hasGoFile(ctxDir) {
-		return
-	}
-	var dirs []string
-	_ = filepath.WalkDir(ctxDir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() && hasGoFile(p) {
-			dirs = append(dirs, p)
-		}
-		return nil
-	})
-	sort.Strings(dirs)
-	if len(dirs) == 0 || dirs[0] != filepath.Dir(pass.Fset.Position(first.Package).Filename) {
+	dirs := m.Artifacts.BusinessDirs[role.Context]
+	rel, err := filepath.Rel(m.Root, filepath.Dir(pass.Fset.Position(first.Package).Filename))
+	if len(dirs) == 0 || dirs[0] == "internal/business/"+role.Context || err != nil || dirs[0] != filepath.ToSlash(rel) {
 		return
 	}
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
@@ -116,19 +104,6 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 		Principle: modulePrinciple,
 		Change:    "Create internal/business/" + role.Context + "/" + role.Context + ".go declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
 	})
-}
-
-func hasGoFile(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
-			return true
-		}
-	}
-	return false
 }
 
 var handlersBoundInModule = Rule{

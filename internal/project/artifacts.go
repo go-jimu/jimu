@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -28,6 +29,8 @@ type Artifacts struct {
 	BufYAML    string
 	BufVersion string
 	Readme     *Readme
+	// BusinessDirs maps each context to the sorted directories under internal/business/<ctx> holding non-test Go files.
+	BusinessDirs map[string][]string
 }
 
 // GenFile is a Go file under gen/ and whether it carries a generated-code header.
@@ -149,9 +152,25 @@ func (a *Artifacts) readSources(dir string) error {
 				return err
 			}
 			a.Gen = append(a.Gen, GenFile{Path: rel, Generated: generated})
+		case strings.HasPrefix(rel, "internal/business/") && strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go"):
+			a.addBusinessDir(path.Dir(rel))
 		}
 		return nil
 	})
+}
+
+func (a *Artifacts) addBusinessDir(dir string) {
+	ctx, _, _ := strings.Cut(strings.TrimPrefix(dir, "internal/business/"), "/")
+	if dir == "internal/business" {
+		return
+	}
+	if a.BusinessDirs == nil {
+		a.BusinessDirs = map[string][]string{}
+	}
+	dirs := a.BusinessDirs[ctx]
+	if i, found := slices.BinarySearch(dirs, dir); !found {
+		a.BusinessDirs[ctx] = slices.Insert(dirs, i, dir)
+	}
 }
 
 func skipDir(root *os.Root, rel, name string) bool {

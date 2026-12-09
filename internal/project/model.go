@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -121,7 +122,7 @@ func (m *Model) addImport(path string) {
 	}
 }
 
-func (m *Model) recogniseContracts(roots []*packages.Package) {
+func (m *Model) recogniseContracts(roots []*packages.Package) error {
 	listed := map[string]*packages.Package{}
 	packages.Visit(roots, nil, func(pkg *packages.Package) {
 		if _, ok := listed[pkg.PkgPath]; !ok || pkg.ForTest == "" {
@@ -134,20 +135,30 @@ func (m *Model) recogniseContracts(roots []*packages.Package) {
 			continue
 		}
 		seen[pkg.PkgPath] = true
-		m.addContract(pkg.PkgPath, pkg.GoFiles)
+		if err := m.addContract(pkg.PkgPath, pkg.GoFiles); err != nil {
+			return err
+		}
 	}
 	for path := range m.imported {
 		if pkg, ok := listed[path]; ok && !seen[path] && !isStandard(path) {
 			m.names[path] = pkg.Name
-			m.addContract(path, pkg.GoFiles)
+			if err := m.addContract(path, pkg.GoFiles); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
-func (m *Model) addContract(path string, files []string) {
-	if c, ok := recogniseContract(files); ok {
+func (m *Model) addContract(path string, files []string) error {
+	c, ok, err := recogniseContract(files)
+	if err != nil {
+		return fmt.Errorf("recognise the contract in %s: %w", path, err)
+	}
+	if ok {
 		m.contracts[path] = c
 	}
+	return nil
 }
 
 func analysisUnits(pkgs []*packages.Package) []*packages.Package {
