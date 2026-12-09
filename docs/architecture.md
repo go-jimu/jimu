@@ -46,22 +46,27 @@ Upgrading jimu is a dependency PR in the service:
 
 ## Packages
 
-Planned layout; `cli`, `create`, `add`, `contract`, `render`, `plan`,
-`skeleton`, `toolchain`, `lint` (the engine), `rules`, `project` and
-`explain` (with the embedded documents) exist so far, all under
-`internal/`. `contract` loads an external contract for `add --contract`
-with `go list` (`go/packages`).
+All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
+`render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
+`project`, `explain` (with the embedded documents) and `usage`. `contract`
+loads an external contract for `add --contract` with `go list`
+(`go/packages`). `usage` marks the errors every command exits 2 on; every
+package that reports one imports it, so the diagram leaves it out. The
+arrows are the imports.
 
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
     cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
-    create --> render & plan & toolchain
-    addc --> render & plan & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
-    lintc --> project & ruleset["rules"] & toolchain
-    explainc --> docsfs[("docs/ embed")]
+    cli -. "selectors, capability names, default base" .-> ruleset & skel & toolchain
+    create --> render & plan & skel
+    addc --> render & plan & skel & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
+    lintc --> project & ruleset["rules"]
+    ruleset --> project & toolchain & skel
+    explainc --> ruleset & docsfs[("docs/ embed")]
     ruleset -. "every ID has a doc (tested)" .-> docsfs
-    render["render<br/>text/template, gofmt"] --> skel[("skeleton/ embed<br/>base, capabilities, context")]
+    skel[("skeleton/ embed<br/>base, capabilities, context")] --> project
+    render["render<br/>text/template, gofmt"]
     plan["plan<br/>file operations, rollback"]
     project["project<br/>facts read from the repository"]
     toolchain["toolchain<br/>go, git, buf subprocesses"]
