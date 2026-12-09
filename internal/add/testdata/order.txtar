@@ -874,6 +874,21 @@ breaking:
   ignore_unstable_packages: true
 modules:
 - path: proto
+-- migrations/mysql/patches/0001_create_order.sql --
+-- Intent: create the order table, which stores the Order Aggregate of the order context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `order`;
+CREATE TABLE `order` (
+  `id` varchar(36) NOT NULL COMMENT 'Order UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'Order name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='Order Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
 // configs/server, tags logs with the trace of their ctx, and runs the

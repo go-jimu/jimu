@@ -26,6 +26,9 @@ const CodeOwners = "codeowners"
 // Table is the CREATE TABLE statement add appends to schema.sql, a template outside every layer's files.
 const Table = "context/table.sql.tmpl"
 
+// Patch is the Intent, Compatibility and Reversal header of the patch that creates Table, a template outside every layer's files.
+const Patch = "context/patch.sql.tmpl"
+
 // FS holds every layer, one top-level directory each.
 //
 //go:embed all:base all:outbox all:idempotency all:messaging all:tasks all:context all:context-local all:context-external all:buf all:codeowners

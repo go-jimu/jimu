@@ -40,5 +40,6 @@
 // proto and a handler serving it) or ContextExternal (a handler with every
 // method of an external contract), and Buf (buf.yaml and buf.gen.yaml, each
 // only when the service has none). Table is the CREATE TABLE add appends to
-// schema.sql; add edits main.go itself.
+// schema.sql and writes, under the header Patch renders, into a new patch;
+// add edits main.go itself.
 package skeleton

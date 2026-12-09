@@ -755,6 +755,21 @@ func (h *Handler) Get(ctx context.Context, request *commonv1.Ref) (*billingv1.In
 func (h *Handler) Watch(ctx context.Context, request *commonv1.Ref, stream billingv1connect.InvoiceServiceWatchServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Watch is not implemented")
 }
+-- migrations/mysql/patches/0001_create_billing.sql --
+-- Intent: create the billing table, which stores the InvoiceLine Aggregate of the billing context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `billing`;
+CREATE TABLE `billing` (
+  `id` varchar(36) NOT NULL COMMENT 'InvoiceLine UUIDv7; sorts in creation order',
+  `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'InvoiceLine name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+  `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+  `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci
+  COMMENT='InvoiceLine Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
 // configs/server, tags logs with the trace of their ctx, and runs the
