@@ -20,8 +20,8 @@ in go-jimu/jimu#1.
   becomes stable (error) in the next minor version.
 - **Docs**: write for agents. Package docs live in `doc.go`; a function doc
   is one sentence; no comments inside function bodies.
-- **Wording**: diagnostics, `explain` documents and generated `AGENTS.md`
-  state the target and the change that reaches it; see "Guiding wording" in
+- **Wording**: diagnostics, `explain` documents and command output state
+  the target and the change that reaches it; see "Guiding wording" in
   `docs/architecture.md`.
 - **Releases**: the branch prefix picks the version bump (`major/` or
   `breaking/` major, `release/` minor, anything else patch). The

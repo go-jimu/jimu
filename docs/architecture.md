@@ -231,10 +231,14 @@ flowchart LR
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`).
 - No prompts; existing files are never overwritten.
+- jimu writes no agent instruction file (`AGENTS.md`, `CLAUDE.md`); a
+  service owns its own. The workflow (scaffold with `new`/`add`, `make
+  verify` is done, `explain` before a judgment call) is the
+  `jimu explain workflow` topic, and `new` names it in its next steps.
 
 ## Guiding wording
 
-Diagnostics, `explain` documents and generated `AGENTS.md` are read by agents,
+Diagnostics, `explain` documents and command output are read by agents,
 which act on the words they see. A prohibition names the unwanted behaviour
 and makes it more available, so every message states the target: what the
 code should be, and the change that gets it there.
