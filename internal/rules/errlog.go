@@ -14,7 +14,8 @@ import (
 
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
-	Checks:    "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
+	Kind:      KindStyle,
+	Checks:    "an error becomes an `oops` error once, where it starts: an error from outside the module is wrapped where the module first takes it over, and errors returned by the module's own functions pass up unchanged",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -43,7 +44,45 @@ func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
 				Change: "Return the error as it is, and add any context with oops.With where " + callName(origin) + " creates it",
 			})
 		})
+		checkTakenOver(m, rep, fn)
 	}
+}
+
+func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
+	if fn.Signature.Results().Len() == 0 || !isErrorType(fn.Signature.Results().At(fn.Signature.Results().Len()-1).Type()) {
+		return
+	}
+	for _, b := range fn.Blocks {
+		ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		if !ok || len(ret.Results) == 0 {
+			continue
+		}
+		for _, origin := range externalOrigins(m, fn, ret.Results[len(ret.Results)-1], map[ssa.Value]bool{}) {
+			rep.report(ret.Pos(), fn.Name()+" returns the error "+callName(origin)+" returns without oops", Guidance{
+				Design: "An error from outside the module becomes an oops error where the module takes it over, so it carries a stack trace and context from that point",
+				Change: "Wrap it once with oops.Wrap, or oops.With(...).Wrap to add context, before returning it",
+			})
+		}
+	}
+}
+
+func externalOrigins(m *project.Model, fn *ssa.Function, v ssa.Value, seen map[ssa.Value]bool) []*types.Func {
+	if seen[v] {
+		return nil
+	}
+	seen[v] = true
+	if phi, ok := v.(*ssa.Phi); ok {
+		var out []*types.Func
+		for _, e := range phi.Edges {
+			out = append(out, externalOrigins(m, fn, e, seen)...)
+		}
+		return out
+	}
+	origin := errorOrigin(v)
+	if origin == nil || origin.Pkg() == nil || inModule(m, origin.Pkg().Path()) || origin.Pkg().Path() == "github.com/samber/oops" || origin.Name() == fn.Name() {
+		return nil
+	}
+	return []*types.Func{origin}
 }
 
 func returnsWrapped(m *project.Model, pkg *ssa.Package, f *types.Func, depth int) bool {

@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/types"
 	"regexp"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/typeutil"
@@ -113,7 +114,7 @@ var kindUniqueAndPeriodic = Rule{
 	ID:        "task/kind-unique-and-periodic",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/task", Symbol: "Definition"},
-	Checks:    "`task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID`",
+	Checks:    "`task.Definition.Kind` is unique and reads `<ctx>.<segments>.v<N>`, starting with the owning context and ending with the payload version; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID`",
 	Severity:  SeverityError,
 	Mechanism: MechRegistry,
 	Cost:      CostTypes,
@@ -123,18 +124,40 @@ var kindUniqueAndPeriodic = Rule{
 	Global:    registryGlobal(taskKinds),
 }
 
+var (
+	taskSegment  = `[a-z][a-z0-9]*([-_][a-z0-9]+)*`
+	taskVersion  = regexp.MustCompile(`\.v[1-9][0-9]*$`)
+	taskNonIdent = regexp.MustCompile(`[^a-z0-9_.-]+`)
+)
+
 func taskKindFormat(ctx, value string) (Guidance, bool) {
 	prefix, owner := `[a-z][a-z0-9_]*`, "<ctx>"
 	if ctx != "" {
 		prefix, owner = regexp.QuoteMeta(ctx), ctx
 	}
-	if regexp.MustCompile(`^` + prefix + `\.[a-z][a-z0-9]*([-_][a-z0-9]+)*\.v[1-9][0-9]*$`).MatchString(value) {
+	if regexp.MustCompile(`^` + prefix + `(\.` + taskSegment + `)+\.v[1-9][0-9]*$`).MatchString(value) {
 		return Guidance{}, false
 	}
 	return Guidance{
-		Design: "Task kinds read <ctx>.<name>.v<N>, naming the owning context, the job and the payload version",
-		Change: `Rename the kind to "` + owner + `.<name>.v1"`,
+		Design: "The task queue routes and retries by kind, so a kind outside <ctx>.<segments>.v<N> hides which context owns the job and which payload version a worker decodes",
+		Change: `Rename the kind to "` + suggestTaskKind(owner, value) + `"`,
 	}, true
+}
+
+func suggestTaskKind(owner, value string) string {
+	version := ".v1"
+	if v := taskVersion.FindString(value); v != "" {
+		version = v
+	}
+	body := taskNonIdent.ReplaceAllString(strings.ToLower(taskVersion.ReplaceAllString(value, "")), "_")
+	segments := strings.FieldsFunc(body, func(r rune) bool { return r == '.' })
+	if len(segments) > 1 || len(segments) == 1 && segments[0] == owner {
+		segments = segments[1:]
+	}
+	if len(segments) == 0 {
+		segments = []string{"<name>"}
+	}
+	return owner + "." + strings.Join(segments, ".") + version
 }
 
 func periodicFindings(pass *analysis.Pass, s Source, u symbolUse) []symbolFinding {

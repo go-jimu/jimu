@@ -3,6 +3,7 @@ package application
 
 import (
 	"context"
+	"io"
 	"strconv"
 
 	"github.com/samber/oops"
@@ -18,7 +19,7 @@ type Application struct {
 // Get reads an order by its numeric ID.
 func (a *Application) Get(ctx context.Context, raw string) (*domain.Order, error) {
 	if _, err := parseID(raw); err != nil {
-		return nil, oops.With("id", raw).Wrap(err) // allowed
+		return nil, err // allowed: parseID wrapped it where it was taken over
 	}
 	order, err := a.orders.Get(ctx, raw)
 	if err != nil {
@@ -37,5 +38,33 @@ func (a *Application) Pay(ctx context.Context, id string) error {
 }
 
 func parseID(raw string) (int, error) {
-	return strconv.Atoi(raw)
+	id, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, oops.With("id", raw).Wrap(err) // allowed
+	}
+	return id, nil
+}
+
+func parseCount(raw string) (int, error) {
+	return strconv.Atoi(raw) // want `parseCount returns the error strconv.Atoi returns without oops`
+}
+
+func parseLimit(raw string) (int, error) {
+	n, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil {
+		return 0, err // want `parseLimit returns the error strconv.ParseInt returns without oops`
+	}
+	return int(n), nil
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+// Read counts the bytes it passes through.
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err // allowed: a delegating Read keeps io.EOF comparable
 }

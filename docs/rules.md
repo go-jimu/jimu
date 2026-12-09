@@ -87,7 +87,7 @@ the same change as the rule.
 | `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | implemented |
 | `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | implemented |
 | `wiring/context-module-shape` | design | each context's root package exposes one `fx.Module("business.<ctx>", ...)` | error | custom | syntax | always | implemented |
-| `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
+| `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
 
 ## DDD model and placement
 
