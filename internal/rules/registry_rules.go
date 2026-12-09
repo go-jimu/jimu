@@ -25,16 +25,17 @@ var handlerNames = registryRow{
 }
 
 var handlerNameUnique = Rule{
-	ID:          "outbox/handler-name-unique",
-	Checks:      "`outbox.Bind`, `outbox.NewHandler` and `publish.Bind` handler names are constants, unique in the repository",
-	Severity:    SeverityError,
-	Mechanism:   MechRegistry,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapOutbox},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Analyzer:    registeredValues("outbox/handler-name-unique", "Outbox handler names are constant and unique.", handlerNames),
-	Global:      registryGlobal(handlerNames),
+	ID:        "outbox/handler-name-unique",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox", Symbol: "Bind"},
+	Checks:    "`outbox.Bind`, `outbox.NewHandler` and `publish.Bind` handler names are constants, unique in the repository",
+	Severity:  SeverityError,
+	Mechanism: MechRegistry,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapOutbox},
+	Scope:     ScopeGlobal,
+	Analyzer:  registeredValues("outbox/handler-name-unique", "Outbox handler names are constant and unique.", handlerNames),
+	Global:    registryGlobal(handlerNames),
 }
 
 var idempotencyScopes = registryRow{
@@ -51,16 +52,17 @@ var idempotencyScopes = registryRow{
 }
 
 var scopeUnique = Rule{
-	ID:          "idempotency/scope-unique",
-	Checks:      "`idempotency.Request.Scope` is a constant, unique in the repository",
-	Severity:    SeverityError,
-	Mechanism:   MechRegistry,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapIdempotency},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Analyzer:    registeredValues("idempotency/scope-unique", "Idempotency scopes are constant and unique.", idempotencyScopes),
-	Global:      registryGlobal(idempotencyScopes),
+	ID:        "idempotency/scope-unique",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "Request"},
+	Checks:    "`idempotency.Request.Scope` is a constant, unique in the repository",
+	Severity:  SeverityError,
+	Mechanism: MechRegistry,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapIdempotency},
+	Scope:     ScopeGlobal,
+	Analyzer:  registeredValues("idempotency/scope-unique", "Idempotency scopes are constant and unique.", idempotencyScopes),
+	Global:    registryGlobal(idempotencyScopes),
 }
 
 var inboxConsumers = registryRow{
@@ -77,16 +79,17 @@ var inboxConsumers = registryRow{
 }
 
 var consumerUnique = Rule{
-	ID:          "inbox/consumer-unique",
-	Checks:      "`inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository",
-	Severity:    SeverityError,
-	Mechanism:   MechRegistry,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapInbox},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Analyzer:    registeredValues("inbox/consumer-unique", "Inbox consumer names are constant and unique.", inboxConsumers),
-	Global:      registryGlobal(inboxConsumers),
+	ID:        "inbox/consumer-unique",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/message/inbox", Symbol: "Inbox"},
+	Checks:    "`inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository",
+	Severity:  SeverityError,
+	Mechanism: MechRegistry,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapInbox},
+	Scope:     ScopeGlobal,
+	Analyzer:  registeredValues("inbox/consumer-unique", "Inbox consumer names are constant and unique.", inboxConsumers),
+	Global:    registryGlobal(inboxConsumers),
 }
 
 var taskKinds = registryRow{
@@ -107,16 +110,17 @@ var taskKinds = registryRow{
 }
 
 var kindUniqueAndPeriodic = Rule{
-	ID:          "task/kind-unique-and-periodic",
-	Checks:      "`task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID`",
-	Severity:    SeverityError,
-	Mechanism:   MechRegistry,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapTasks},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Analyzer:    registeredValues("task/kind-unique-and-periodic", "Task kinds are unique and versioned; periodic tasks follow their schedule.", taskKinds),
-	Global:      registryGlobal(taskKinds),
+	ID:        "task/kind-unique-and-periodic",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/task", Symbol: "Definition"},
+	Checks:    "`task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID`",
+	Severity:  SeverityError,
+	Mechanism: MechRegistry,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapTasks},
+	Scope:     ScopeGlobal,
+	Analyzer:  registeredValues("task/kind-unique-and-periodic", "Task kinds are unique and versioned; periodic tasks follow their schedule.", taskKinds),
+	Global:    registryGlobal(taskKinds),
 }
 
 func taskKindFormat(ctx, value string) (Guidance, bool) {
@@ -225,58 +229,28 @@ func builtWithID(pass *analysis.Pass, e ast.Expr, stack []ast.Node) bool {
 	return found
 }
 
-const lifecyclePrinciple = "business code holds business behaviour, and runtimes contributed to pkg.Lifecycle own starting and stopping"
-
 var runtimeNames = registryRow{
 	what:  "runtime name",
 	sites: []valueSite{moduleFieldSite("internal/pkg", "Runtime", "Name"), moduleCallSite("internal/pkg", "Background", 0)},
 	constant: Guidance{
-		Design:    "The runtime's name is computed, so the component it stands for lacks a stable identity in logs, health checks and shutdown errors",
-		Principle: lifecyclePrinciple,
-		Change:    "Name the runtime with a const or a string literal",
+		Design: "A computed name can change between runs and collide unseen, so logs, health checks and shutdown errors lose track of the component",
+		Change: "Name the runtime with a const or a string literal",
 	},
 	unique: Guidance{
-		Design:    "Two runtimes share a name, so a failure points at two components",
-		Principle: lifecyclePrinciple,
-		Change:    "Give each runtime its own name, such as <ctx>.<job>",
+		Design: "Lifecycle starts and stops runtimes by name, so a failure or shutdown error points at two components",
+		Change: "Give each runtime its own name, such as <ctx>.<job>",
 	},
-	local: goAndInitFindings,
 }
 
-var noGoOrInitInBusiness = Rule{
-	ID:        "lifecycle/no-go-or-init-in-business",
-	Checks:    "`internal/business` runs background work as runtimes contributed through `pkg.Contribute` and sets up state in constructors, free of `go` statements and `init()`; `Runtime.Name` values are unique",
+var runtimeNameUnique = Rule{
+	ID:        "lifecycle/runtime-name-unique",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Runtime"},
+	Checks:    "`Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository",
 	Severity:  SeverityError,
 	Mechanism: MechRegistry,
 	Cost:      CostTypes,
 	Scope:     ScopeGlobal,
-	Analyzer:  registeredValues("lifecycle/no-go-or-init-in-business", "Background work and setup follow the service lifecycle.", runtimeNames),
+	Analyzer:  registeredValues("lifecycle/runtime-name-unique", "Runtime names are constant and unique.", runtimeNames),
 	Global:    registryGlobal(runtimeNames),
-}
-
-func goAndInitFindings(pass *analysis.Pass, m *project.Model) {
-	for _, f := range moduleFiles(pass, m) {
-		if f.Test || f.Role.Area != project.AreaBusiness {
-			continue
-		}
-		for _, decl := range f.File.Decls {
-			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "init" {
-				pass.Reportf(fd.Name.Pos(), "%s", Message(f.Rel+" declares func init", Guidance{
-					Design:    "The context sets itself up at import time, outside the composition root",
-					Principle: lifecyclePrinciple,
-					Change:    "Build the state in a constructor and provide it from " + f.Role.Context + ".go",
-				}))
-			}
-		}
-		ast.Inspect(f.File, func(n ast.Node) bool {
-			if g, ok := n.(*ast.GoStmt); ok {
-				pass.Reportf(g.Pos(), "%s", Message(f.Rel+" starts a goroutine", Guidance{
-					Design:    "Business code runs background work of its own, so the runtime that starts, drains and stops it is missing",
-					Principle: lifecyclePrinciple,
-					Change:    "Model the loop as a runtime contributed through pkg.Contribute, or as a task or an outbox handler the context binds",
-				}))
-			}
-			return true
-		})
-	}
 }

@@ -12,15 +12,14 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-var oopsNoDoubleWrap = Rule{
-	ID:          "err/oops-no-double-wrap",
-	Checks:      "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
-	Severity:    SeverityWarning,
-	Mechanism:   MechCustom,
-	Cost:        CostSSA,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    ssaRule("err/oops-no-double-wrap", "Errors are wrapped once, at their origin.", checkDoubleWrap),
+var oopsAtOrigin = Rule{
+	ID:        "err/oops-at-origin",
+	Checks:    "an error becomes an `oops` error once, where it starts; errors returned by the module's own functions pass up unchanged",
+	Severity:  SeverityWarning,
+	Mechanism: MechCustom,
+	Cost:      CostSSA,
+	Scope:     ScopePackage,
+	Analyzer:  ssaRule("err/oops-at-origin", "Errors are wrapped once, at their origin.", checkDoubleWrap),
 }
 
 func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
@@ -130,14 +129,14 @@ func sensitiveKey(key string) bool {
 }
 
 var noPIIInLogsOrOops = Rule{
-	ID:          "log/no-pii-in-logs-or-oops",
-	Checks:      "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostSyntax,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
+	ID:        "log/no-pii-in-logs-or-oops",
+	Kind:      KindStyle,
+	Checks:    "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("log/no-pii-in-logs-or-oops", "Logs and error context carry no secrets.", checkPIIKeys),
 }
 
 var slogAttrs = map[string]bool{"String": true, "Int": true, "Int64": true, "Uint64": true, "Float64": true, "Bool": true, "Time": true, "Duration": true, "Any": true, "Group": true}
@@ -207,14 +206,14 @@ func kvKeys(imports map[string]string, args []ast.Expr, start int) []ast.Expr {
 }
 
 var noLogAndReturn = Rule{
-	ID:          "log/no-log-and-return-or-silent-drop",
-	Checks:      "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
-	Severity:    SeverityWarning,
-	Mechanism:   MechCustom,
-	Cost:        CostSSA,
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
+	ID:        "log/no-log-and-return-or-silent-drop",
+	Kind:      KindStyle,
+	Checks:    "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
+	Severity:  SeverityWarning,
+	Mechanism: MechCustom,
+	Cost:      CostSSA,
+	Scope:     ScopePackage,
+	Analyzer:  ssaRule("log/no-log-and-return-or-silent-drop", "Each error is logged exactly once.", checkLogAndReturn),
 }
 
 func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {

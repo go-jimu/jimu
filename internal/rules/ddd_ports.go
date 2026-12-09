@@ -16,6 +16,7 @@ var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown":
 
 var portNoLifecycleMethods = Rule{
 	ID:        "ddd/port-no-lifecycle-methods",
+	Kind:      KindDesign,
 	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -71,6 +72,7 @@ func typeSpecs(files []*ast.File) []*ast.TypeSpec {
 
 var outcomeUnknownBeforeCancel = Rule{
 	ID:        "ddd/outcome-unknown-before-cancel",
+	Kind:      KindDesign,
 	Checks:    "connectrpc error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -136,52 +138,6 @@ func matchedErrors(info *types.Info, n ast.Node) []types.Object {
 		}
 	}
 	return out
-}
-
-var interfaceCompileAssertion = Rule{
-	ID:        "ddd/interface-compile-assertion",
-	Checks:    "infrastructure adapters and connectrpc handlers assert `var _ Port = (*impl)(nil)` and `New*` returns the interface",
-	Severity:  SeverityWarning,
-	Mechanism: MechCustom,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/interface-compile-assertion", "Adapters assert the port they implement.", checkCompileAssertions),
-}
-
-func checkCompileAssertions(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if role.Layer != project.LayerInfrastructure && (role.Layer != project.LayerTransport || role.Sub != "connectrpc") {
-		return
-	}
-	files := productionFiles(pass)
-	structs := map[string]bool{}
-	for _, ts := range typeSpecs(files) {
-		if _, ok := ts.Type.(*ast.StructType); ok {
-			structs[ts.Name.Name] = true
-		}
-	}
-	asserted := assertedTypes(files)
-	for _, fd := range funcDecls(files) {
-		if fd.Recv != nil || !strings.HasPrefix(fd.Name.Name, "New") || fd.Type.Results == nil || len(fd.Type.Results.List) == 0 {
-			continue
-		}
-		if name := localTypeName(fd.Type.Results.List[0].Type); structs[name] {
-			reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns the concrete type "+name, Guidance{
-				Design:    "The constructor hands out the adapter itself, so callers can bypass the port it implements",
-				Principle: "an adapter is reached only through the port it implements",
-				Change:    "Return the port interface from " + fd.Name.Name + " and assert it with var _ Port = (*" + name + ")(nil) next to " + name + ", as the generated adapters do",
-			})
-			continue
-		}
-		for _, name := range returnedLiterals(fd) {
-			if structs[name] && !asserted[name] {
-				reportAt(pass, fd.Name.Pos(), fd.Name.Name+" returns "+name+", which has no compile-time assertion of its port", Guidance{
-					Design:    "The adapter's tie to its port is implicit, so a port change surfaces only where the adapter is wired",
-					Principle: "an adapter states the port it implements",
-					Change:    "Add var _ Port = (*" + name + ")(nil) next to " + name + ", naming the interface " + fd.Name.Name + " returns, as the generated adapters do",
-				})
-			}
-		}
-	}
 }
 
 func assertedTypes(files []*ast.File) map[string]bool {
@@ -253,6 +209,7 @@ func returnedLiterals(fd *ast.FuncDecl) []string {
 
 var noWrapperForAdoptedContracts = Rule{
 	ID:        "ddd/no-wrapper-for-adopted-contracts",
+	Kind:      KindDesign,
 	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,

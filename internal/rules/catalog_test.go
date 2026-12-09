@@ -1,16 +1,20 @@
 package rules_test
 
 import (
+	"io/fs"
 	"os"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/rules"
+	"github.com/go-jimu/jimu/internal/skeleton"
 )
 
 type catalogRow struct {
-	checks, severity, mechanism, cost, when, status string
+	kind, checks, severity, mechanism, cost, when, status string
 }
 
 func readCatalog(t *testing.T) map[string]catalogRow {
@@ -25,7 +29,7 @@ func readCatalog(t *testing.T) map[string]catalogRow {
 			continue
 		}
 		cells := strings.Split(strings.Trim(line, "|"), " | ")
-		if len(cells) != 7 {
+		if len(cells) != 8 {
 			continue
 		}
 		for i := range cells {
@@ -35,7 +39,7 @@ func readCatalog(t *testing.T) map[string]catalogRow {
 		if _, dup := rows[id]; dup {
 			t.Errorf("docs/rules.md lists %s twice", id)
 		}
-		rows[id] = catalogRow{cells[1], cells[2], cells[3], cells[4], cells[5], cells[6]}
+		rows[id] = catalogRow{cells[1], cells[2], cells[3], cells[4], cells[5], cells[6], cells[7]}
 	}
 	return rows
 }
@@ -50,7 +54,7 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 			t.Errorf("%s is registered but has no row in docs/rules.md", r.ID)
 			continue
 		}
-		want := catalogRow{r.Checks, string(r.Severity), string(r.Mechanism), string(r.Cost), r.WhenText(), "implemented"}
+		want := catalogRow{string(r.Kind), r.Checks, string(r.Severity), string(r.Mechanism), string(r.Cost), r.WhenText(), "implemented"}
 		if row != want {
 			t.Errorf("docs/rules.md row for %s = %+v, registry says %+v", r.ID, row, want)
 		}
@@ -69,9 +73,9 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 }
 
 func TestSelect(t *testing.T) {
-	got, unknown, notices := rules.Select("arch/*, test/no-prod-import-test-pkgs,nope/*")
+	got, unknown, notices := rules.Select("arch/*, hygiene/readme-pointers,nope/*")
 	if len(got) != len(rules.InGroup("arch"))+1 {
-		t.Errorf("Select picked %d rules, want every arch rule and one test rule", len(got))
+		t.Errorf("Select picked %d rules, want every arch rule and one hygiene rule", len(got))
 	}
 	if len(unknown) != 1 || unknown[0] != "nope/*" {
 		t.Errorf("unknown = %q, want [nope/*]", unknown)
@@ -118,4 +122,47 @@ func TestChecksStateTheTarget(t *testing.T) {
 			t.Errorf("%s: Checks %q names what to avoid; state the target layout", r.ID, r.Checks)
 		}
 	}
+}
+
+func TestEveryContractRulePointsAtAnExistingGoDocTarget(t *testing.T) {
+	for _, r := range rules.All() {
+		target := r.GoDoc
+		switch {
+		case r.Kind != rules.KindContract && target != (rules.GoDoc{}):
+			t.Errorf("%s is a %s rule with go doc target %+v; its reason is an explain section", r.ID, r.Kind, target)
+		case r.Kind != rules.KindContract:
+		case target.Package == "":
+			t.Errorf("%s is a contract rule without a go doc target", r.ID)
+		case strings.HasPrefix(target.Package, "./"):
+			if !skeletonDeclares(t, strings.TrimPrefix(target.Package, "./"), target.Symbol) {
+				t.Errorf("%s points at %s, which the skeleton does not declare", r.ID, target.Command())
+			}
+		case target.Symbol == "" && !project.KnownPackage(target.Package):
+			t.Errorf("%s points at %s, a package outside the known-symbol index", r.ID, target.Command())
+		case target.Symbol != "" && !project.KnownSymbol(target.Package, target.Symbol):
+			t.Errorf("%s points at %s, a symbol outside the known-symbol index", r.ID, target.Command())
+		}
+	}
+}
+
+func skeletonDeclares(t *testing.T, dir, symbol string) bool {
+	t.Helper()
+	decl := regexp.MustCompile(`(?m)^(func|type|var|const) ` + regexp.QuoteMeta(symbol) + `\b`)
+	found := false
+	err := fs.WalkDir(skeleton.FS, ".", func(p string, d fs.DirEntry, err error) error {
+		_, rel, ok := strings.Cut(p, "/files/")
+		if err != nil || d.IsDir() || !ok || path.Dir(rel) != dir || !strings.HasSuffix(rel, ".go.tmpl") {
+			return err
+		}
+		data, err := fs.ReadFile(skeleton.FS, p)
+		if err != nil {
+			return err
+		}
+		found = found || symbol == "" || decl.Match(data)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
 }

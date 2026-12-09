@@ -1,5 +1,5 @@
 {
   "exemptions": [
-    {"rule": "arch/forbidden-deps", "scope": "internal/pkg/clock", "count": 1, "reason": "pkg/errors left over from the migration."}
+    {"rule": "arch/provider-placement", "scope": "internal/pkg/clock", "count": 1, "reason": "Redis client left over from the migration."}
   ]
 }

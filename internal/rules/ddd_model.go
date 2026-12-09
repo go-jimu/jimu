@@ -36,14 +36,14 @@ func typeName(t types.Type) string {
 
 const aggregatePrinciple = "an aggregate guards its invariants and records its events"
 
-var aggregateMutateViaMethods = Rule{
-	ID:        "ddd/aggregate-mutate-via-methods",
+var changeThroughMethods = Rule{
+	ID:        "ddd/change-through-methods",
 	Checks:    "outside domain, aggregates (domain structs holding `event.Events`) change through their methods: assignment, index assignment and address-of on their fields stay in domain",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/aggregate-mutate-via-methods", "Aggregates change through their methods.", checkAggregateMutation),
+	Analyzer:  customRule("ddd/change-through-methods", "Aggregates change through their methods.", checkAggregateMutation),
 }
 
 func checkAggregateMutation(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -98,14 +98,14 @@ func aggregateField(info *types.Info, m *project.Model, expr ast.Expr) (types.Ty
 	}
 }
 
-var noLiteralAggregateNew = Rule{
-	ID:        "ddd/no-literal-aggregate-new",
+var createThroughFactory = Rule{
+	ID:        "ddd/create-through-factory",
 	Checks:    "aggregate struct literals live in domain, `infrastructure/convert.go` and `application/assembler.go`; restored values call `Validate()`; new ones use domain factories",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/no-literal-aggregate-new", "Aggregates come from factories or validated restores.", checkAggregateLiterals),
+	Analyzer:  customRule("ddd/create-through-factory", "Aggregates come from factories or validated restores.", checkAggregateLiterals),
 }
 
 func checkAggregateLiterals(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -164,6 +164,7 @@ func callsValidate(info *types.Info, m *project.Model, node ast.Node) bool {
 
 var pureMapping = Rule{
 	ID:        "ddd/pure-mapping",
+	Kind:      KindDesign,
 	Checks:    "`convert.go` and `assembler.go` map values only: Repositories, Transactors and I/O live in the callers",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -223,6 +224,7 @@ func doesIO(fn *types.Func) bool {
 
 var convertCopyMutableFields = Rule{
 	ID:        "ddd/convert-copy-mutable-fields",
+	Kind:      KindDesign,
 	Checks:    "`convert.go` copies `[]byte`, slices and maps",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,

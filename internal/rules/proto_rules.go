@@ -10,6 +10,7 @@ import (
 
 var protoLayout = Rule{
 	ID:        "proto/layout-and-no-internal",
+	Kind:      KindDesign,
 	Checks:    "local contracts live under `proto/<ctx>/{private,public,integration,task}/v<N>` with `go_package` under `<module>/gen`; `gen/` holds only generated code",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
@@ -21,6 +22,7 @@ var protoLayout = Rule{
 
 var publicNoSecretFields = Rule{
 	ID:        "proto/public-no-secret-fields",
+	Kind:      KindDesign,
 	Checks:    "public contracts expose what callers may see; `password`, `secret` and `token` fields belong to private contracts",
 	Severity:  SeverityWarning,
 	Mechanism: MechArtifact,

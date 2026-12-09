@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/hibiken/asynq v0.0.0
-	github.com/go-jimu/components v0.0.0
+	github.com/go-jimu/components v1.0.0
 	connectrpc.com/connect/v2 v2.0.0
 	github.com/go-jimu/contrib v0.0.0
 	github.com/twmb/franz-go v0.0.0

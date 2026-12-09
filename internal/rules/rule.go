@@ -47,6 +47,30 @@ const (
 	CostNetwork   Cost = "network"
 )
 
+// Kind is what a rule guards; it decides how the rule's diagnostics read and where its reason is documented.
+type Kind string
+
+// Kinds, as listed in docs/principles.md "Rule kinds".
+const (
+	KindDesign   Kind = "design"
+	KindContract Kind = "contract"
+	KindStyle    Kind = "style"
+)
+
+// GoDoc is a contract rule's go doc target: a package (an import path, or a module-relative path such as ./internal/pkg for a package the skeleton generates) and an optional symbol.
+type GoDoc struct {
+	Package string
+	Symbol  string
+}
+
+// Command returns the go doc command that prints the target.
+func (g GoDoc) Command() string {
+	if g.Symbol == "" {
+		return "go doc " + g.Package
+	}
+	return "go doc " + g.Package + " " + g.Symbol
+}
+
 // Scope is where a rule runs: per package, or in the global phase of a full run.
 type Scope string
 
@@ -60,23 +84,24 @@ const (
 //
 // Severity is fixed per rule: an error fails lint, a warning informs.
 // Aliases are deprecated IDs that still resolve to the rule, since IDs are
-// a public contract. Engineering marks a rule with no domain abstraction behind it (tooling,
-// hygiene, security, serialization); its diagnostics and explain document
-// state the target state where the others name a design misfit and its
-// DDD principle.
+// a public contract. Kind decides the diagnostic's shape: a design rule
+// names a design misfit and its DDD principle and points at its explain
+// section, a contract rule names the runtime consequence and points at
+// GoDoc, and a style rule names the convention and its reason and points at
+// its section of the style document.
 type Rule struct {
-	ID          string
-	Checks      string
-	Aliases     []string
-	Severity    Severity
-	Mechanism   Mechanism
-	Cost        Cost
-	When        []project.Capability
-	Scope       Scope
-	Fix         bool
-	Engineering bool
-	Analyzer    func(*project.Model) *analysis.Analyzer
-	Global      *Global
+	ID        string
+	Checks    string
+	Aliases   []string
+	Severity  Severity
+	Mechanism Mechanism
+	Cost      Cost
+	When      []project.Capability
+	Scope     Scope
+	Kind      Kind
+	GoDoc     GoDoc
+	Analyzer  func(*project.Model) *analysis.Analyzer
+	Global    *Global
 }
 
 // Global is the global-phase part of a rule: it reads per-package facts and artifact facts, never source.
@@ -138,12 +163,21 @@ func (r Rule) WhenText() string {
 	return strings.Join(parts, " or ")
 }
 
-// Guidance leads a diagnostic from its finding to a design change.
+// See returns where a diagnostic of the rule points for its reason: the go doc target of a contract rule, else its explain section.
+func (r Rule) See() string {
+	if r.Kind == KindContract {
+		return r.GoDoc.Command()
+	}
+	return "go tool jimu explain " + r.ID
+}
+
+// Guidance leads a diagnostic from its finding to a change.
 //
-// Design names the abstraction the finding reveals as missing or misplaced,
-// Principle the DDD principle behind the rule, and Change the design
-// adjustment that resolves it. An engineering rule leaves Principle empty
-// and states its target state in Design.
+// For a design rule, Design names the abstraction the finding reveals as
+// missing or misplaced, Principle the DDD principle behind the rule, and
+// Change the design adjustment that resolves it. A contract rule leaves
+// Principle empty and states the runtime consequence in Design; a style
+// rule leaves it empty and states the convention and its reason.
 type Guidance struct {
 	Design    string
 	Principle string

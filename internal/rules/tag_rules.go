@@ -33,13 +33,14 @@ var infraTagKeys = []string{"xorm", "db", "gorm", "sql", "yaml", "toml", "protob
 func inDomain(s Source) bool { return inLayer(project.LayerDomain)(s) }
 
 var eventJSONTags = Rule{
-	ID:          "outbox/event-json-tags",
-	Checks:      "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
-	Severity:    SeverityError,
-	Mechanism:   MechTag,
-	Cost:        CostTypes,
-	Scope:       ScopePackage,
-	Engineering: true,
+	ID:        "outbox/event-json-tags",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event", Symbol: "Event"},
+	Checks:    "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
+	Severity:  SeverityError,
+	Mechanism: MechTag,
+	Cost:      CostTypes,
+	Scope:     ScopePackage,
 	Analyzer: tagPolicy("outbox/event-json-tags", "Stored and published events keep a stable JSON shape.", []tagRow{
 		{
 			where: inDomain,
@@ -67,6 +68,7 @@ var eventJSONTags = Rule{
 
 var noInfraTagsInDomain = Rule{
 	ID:        "ddd/no-infra-tags-in-domain",
+	Kind:      KindDesign,
 	Checks:    "domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
@@ -108,6 +110,7 @@ func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
 
 var noValidateTagsOutsideDomain = Rule{
 	ID:        "ddd/no-validate-tags-outside-domain",
+	Kind:      KindDesign,
 	Checks:    "`validate:\"...\"` tags state business invariants on domain types",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
@@ -134,94 +137,11 @@ var noValidateTagsOutsideDomain = Rule{
 	}),
 }
 
-var quotedColumnTag = Rule{
-	ID:          "xorm/quoted-column-tag",
-	Checks:      "`xorm` tags are `-`, `'col'` or `'col' pk`",
-	Severity:    SeverityError,
-	Mechanism:   MechTag,
-	Cost:        CostSyntax,
-	When:        []project.Capability{project.CapXorm},
-	Scope:       ScopePackage,
-	Fix:         true,
-	Engineering: true,
-	Analyzer: tagPolicy("xorm/quoted-column-tag", "xorm tags name columns only.", []tagRow{
-		{
-			where: anywhere,
-			tests: true,
-			field: func(s Source, f tagField) []tagFinding {
-				value, ok := f.Tag.Lookup("xorm")
-				if !ok || quotedColumn.MatchString(value) {
-					return nil
-				}
-				fixed, safe := quoteColumn(value)
-				change := "Quote the column name and move the behaviour the other words switched on into the repository"
-				if safe {
-					change = `Write xorm:"` + fixed + `"`
-				}
-				t := tagFinding{
-					Pos:   f.pos(),
-					Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + ` has xorm tag "` + value + `"`,
-					Guidance: Guidance{
-						Design: "An xorm tag is '-', a quoted column name, or a quoted column name with pk, so a column called version or created stays a plain column",
-						Change: change,
-					},
-				}
-				if safe {
-					t.Fixes = retag(f, "xorm", value, fixed)
-				}
-				return []tagFinding{t}
-			},
-		},
-	}),
-}
-
-func quoteColumn(value string) (string, bool) {
-	words := strings.Fields(value)
-	var col string
-	pk := false
-	for _, w := range words {
-		switch {
-		case w == "pk" && !pk:
-			pk = true
-		case col == "" && strings.HasPrefix(w, "'") && strings.HasSuffix(w, "'") && plainColumn.MatchString(strings.Trim(w, "'")):
-			col = strings.Trim(w, "'")
-		case col == "" && plainColumn.MatchString(w) && !xormTagWords[w]:
-			col = w
-		default:
-			return "", false
-		}
-	}
-	if col == "" {
-		return "", false
-	}
-	if pk {
-		return "'" + col + "' pk", true
-	}
-	return "'" + col + "'", true
-}
-
-func retag(f tagField, key, from, to string) []analysis.SuggestedFix {
-	raw := f.Field.Tag.Value
-	if !strings.HasPrefix(raw, "`") {
-		return nil
-	}
-	old := key + `:"` + from + `"`
-	if strings.Count(raw, old) != 1 {
-		return nil
-	}
-	return []analysis.SuggestedFix{{
-		Message: "write " + key + `:"` + to + `"`,
-		TextEdits: []analysis.TextEdit{{
-			Pos: f.Field.Tag.Pos(), End: f.Field.Tag.End(),
-			NewText: []byte(strings.Replace(raw, old, key+`:"`+to+`"`, 1)),
-		}},
-	}}
-}
-
 const doPrinciple = "infrastructure owns the persistence model and translates it to the domain"
 
 var doHasTableName = Rule{
 	ID:        "xorm/do-has-table-name",
+	Kind:      KindDesign,
 	Checks:    "structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string`",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
@@ -290,14 +210,15 @@ func jsonTagState(tag reflect.StructTag) string {
 }
 
 var snapshotJSONTags = Rule{
-	ID:          "idempotency/snapshot-json-tags",
-	Checks:      "exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags",
-	Severity:    SeverityError,
-	Mechanism:   MechTag,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapIdempotency},
-	Scope:       ScopePackage,
-	Engineering: true,
+	ID:        "idempotency/snapshot-json-tags",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "DoWithin"},
+	Checks:    "exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags",
+	Severity:  SeverityError,
+	Mechanism: MechTag,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapIdempotency},
+	Scope:     ScopePackage,
 	Analyzer: symbolPolicy("idempotency/snapshot-json-tags", "Replayed idempotent results keep a stable JSON shape.", []symbolRow{
 		{
 			match: known("idempotency.Do", "idempotency.DoWithin"),

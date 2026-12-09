@@ -14,9 +14,11 @@ const (
 	CatLog               Category = "standard logging"
 	CatSQL               Category = "database/sql"
 	CatDatabase          Category = "database driver or ORM"
+	CatDriver            Category = "database driver"
 	CatContrib           Category = "go-jimu/contrib adapter"
 	CatKafka             Category = "Kafka client"
-	CatTaskQueue         Category = "task queue or Redis client"
+	CatTaskQueue         Category = "task queue"
+	CatCache             Category = "cache client"
 	CatBroker            Category = "message broker client"
 	CatConnect           Category = "connect"
 	CatRPC               Category = "RPC or protobuf runtime"
@@ -74,9 +76,11 @@ var categoryIndex = []knownPackages{
 	{CatLog, []string{"log"}},
 	{CatSQL, []string{"database/sql"}},
 	{CatDatabase, []string{"xorm.io/", "gorm.io/", "github.com/jmoiron/sqlx", "github.com/go-sql-driver/mysql", "github.com/jackc/pgx", "github.com/lib/pq"}},
+	{CatDriver, []string{"github.com/go-sql-driver/mysql", "github.com/jackc/pgx/v5/stdlib", "github.com/lib/pq"}},
 	{CatContrib, []string{contrib}},
 	{CatKafka, []string{"github.com/twmb/franz-go", "github.com/segmentio/kafka-go", "github.com/IBM/sarama", "github.com/Shopify/sarama", "github.com/confluentinc/confluent-kafka-go", contrib + "/message/kafka"}},
-	{CatTaskQueue, []string{"github.com/hibiken/asynq", "github.com/redis/go-redis", "github.com/go-redis/redis", "github.com/gomodule/redigo", contrib + "/task/asynq"}},
+	{CatTaskQueue, []string{"github.com/hibiken/asynq", contrib + "/task/asynq"}},
+	{CatCache, []string{"github.com/redis/go-redis", "github.com/go-redis/redis", "github.com/gomodule/redigo"}},
 	{CatBroker, []string{"github.com/nats-io/", "github.com/rabbitmq/amqp091-go", "github.com/streadway/amqp"}},
 	{CatConnect, []string{"connectrpc.com/"}},
 	{CatRPC, []string{"google.golang.org/grpc", "google.golang.org/protobuf", "github.com/golang/protobuf", "net/rpc"}},
@@ -201,6 +205,8 @@ var symbolIndex = map[string]Symbol{
 	"xorm.Session.CreateTable":              {"xorm.io/xorm", "Session.CreateTable"},
 	"sql.DB":                                {"database/sql", "DB"},
 	"pgxpool.Pool":                          {"github.com/jackc/pgx/v5/pgxpool", "Pool"},
+	"loader.Load":                           {components + "/config/loader", "Load"},
+	"kafka.NewConsumer":                     {contrib + "/message/kafka", "NewConsumer"},
 }
 
 // Store is a contrib store whose table the service's schema carries as the store defines it.
@@ -261,6 +267,42 @@ func Replacement(importPath string) string {
 func LookupSymbol(name string) (Symbol, bool) {
 	s, ok := symbolIndex[name]
 	return s, ok
+}
+
+// KnownSymbol reports whether the known-symbol index holds the symbol name of the package at path.
+func KnownSymbol(path, name string) bool {
+	for _, s := range symbolIndex {
+		if s.Path == path && s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// KnownPackage reports whether the known-symbol index holds a symbol of the package at path or of a package below it.
+func KnownPackage(path string) bool {
+	for _, s := range symbolIndex {
+		if within(s.Path, path) {
+			return true
+		}
+	}
+	return false
+}
+
+// ComponentsModule is the module path of go-jimu components, whose v1 package layout the rules read.
+const ComponentsModule = components
+
+func componentsCapability(c Capability) bool {
+	for _, k := range capabilityIndex {
+		if k.capability == c {
+			for _, p := range k.prefixes {
+				if within(p, components) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func capabilitiesOf(importPath string) []Capability {

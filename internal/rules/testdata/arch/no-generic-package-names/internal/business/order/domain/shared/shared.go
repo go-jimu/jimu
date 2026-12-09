@@ -1,1 +1,1 @@
-package shared // want "Place each type in the layer whose responsibility it carries"
+package shared // want "package internal/business/order/domain/shared has a generic name"

@@ -84,8 +84,8 @@ the same change as the rule.
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
 | `lifecycle/last-in-fx-options` | contract | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | implemented |
-| `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | planned |
-| `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | planned |
+| `lifecycle/runtime-name-unique` | contract | `Runtime.Name` values passed to `pkg.Contribute` are constants, unique in the repository | error | registry | types | always | implemented |
+| `lifecycle/no-init` | style | hand-written packages set up state in constructors that fx provides and register through their `Module`, leaving `init()` to generated code | error | custom | syntax | always | implemented |
 | `wiring/context-module-shape` | design | each context's root package exposes one `fx.Module("business.<ctx>", ...)` | error | custom | syntax | always | implemented |
 | `wiring/handlers-bound-in-module` | design | every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound | error | custom | types | always | implemented |
 
@@ -121,10 +121,10 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | planned |
+| `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | implemented |
 | `schema/table-owner-exclusive` | design | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | implemented |
 | `schema/columns-by-table-role` | design | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | implemented |
-| `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | planned |
+| `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | implemented |
 | `schema/prohibited-types-and-ddl` | style | MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | implemented |
 | `schema/do-ddl-and-capability-sync` | contract | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | implemented |
 | `schema/mysql-storage-and-collation` | contract | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | implemented |
@@ -146,7 +146,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive | error | artifact | artifacts | always | planned |
+| `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive | error | artifact | artifacts | always | implemented |
 | `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns | error | network | network | always | implemented |
 | `hygiene/readme-pointers` | style | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | implemented |
 

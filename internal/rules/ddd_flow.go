@@ -12,6 +12,7 @@ import (
 
 var noStaleAggregateReuse = Rule{
 	ID:        "ddd/no-stale-aggregate-reuse",
+	Kind:      KindDesign,
 	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, `agg` is only read, assembled or drained",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -140,6 +141,7 @@ func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
 
 var handlerSingleDelegation = Rule{
 	ID:        "ddd/handler-single-delegation",
+	Kind:      KindDesign,
 	Checks:    "each transport and eventhandler method calls at most one Application or Query method",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,

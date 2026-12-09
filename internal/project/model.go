@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"golang.org/x/mod/semver"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -208,6 +209,16 @@ func (m *Model) ModuleOf(importPath string) string {
 // Has reports whether the service uses a capability.
 func (m *Model) Has(c Capability) bool {
 	return m.capabilities[c]
+}
+
+// ComponentsBeforeV1 returns the go.mod requirement of go-jimu components when it selects a version below v1, whose package layout the rules misread.
+func (m *Model) ComponentsBeforeV1() (Requirement, bool) {
+	for _, r := range m.Artifacts.GoMod.Requires {
+		if r.Path == ComponentsModule && semver.Compare(r.Version, "v1.0.0-0") < 0 {
+			return r, true
+		}
+	}
+	return Requirement{}, false
 }
 
 // Uses reports whether the service imports the package of the known symbol registered under name.

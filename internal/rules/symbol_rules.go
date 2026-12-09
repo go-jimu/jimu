@@ -1,62 +1,20 @@
 package rules
 
 import (
-	"go/ast"
+	"go/types"
 	"path"
 	"strings"
-
-	"golang.org/x/tools/go/analysis"
 
 	"github.com/go-jimu/jimu/internal/project"
 )
 
 func anywhere(Source) bool { return true }
 
-var uuidV7Only = Rule{
-	ID:          "ddd/uuid-v7-only",
-	Checks:      "new IDs come from `uuid.NewV7()`, written `uuid.Must(uuid.NewV7())`, in place of `uuid.New()` or `NewString()`",
-	Severity:    SeverityError,
-	Mechanism:   MechSymbol,
-	Cost:        CostTypes,
-	Scope:       ScopePackage,
-	Fix:         true,
-	Engineering: true,
-	Analyzer: symbolPolicy("ddd/uuid-v7-only", "New identifiers are time-ordered UUIDv7.", []symbolRow{
-		{
-			match: known("uuid.New", "uuid.NewString"),
-			where: anywhere,
-			fix:   uuidV7Fix,
-			Guidance: Guidance{
-				Design: "New IDs are UUIDv7, ordered by creation time so primary-key inserts stay sequential",
-				Change: "Generate the ID with uuid.Must(uuid.NewV7())",
-			},
-		},
-	}),
-}
-
-func uuidV7Fix(u symbolUse) []analysis.SuggestedFix {
-	sel, ok := u.Expr.(*ast.SelectorExpr)
-	if !ok || u.Call == nil || len(u.Call.Args) > 0 {
-		return nil
-	}
-	pkg, ok := sel.X.(*ast.Ident)
-	if !ok {
-		return nil
-	}
-	text := pkg.Name + ".Must(" + pkg.Name + ".NewV7())"
-	if sel.Sel.Name == "NewString" {
-		text += ".String()"
-	}
-	return []analysis.SuggestedFix{{
-		Message:   "generate the ID with " + text,
-		TextEdits: []analysis.TextEdit{{Pos: u.Call.Pos(), End: u.Call.End(), NewText: []byte(text)}},
-	}}
-}
-
 func notTestSupport(s Source) bool { return !strings.HasSuffix(path.Base(s.Path), "test") }
 
 var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",
+	Kind:      KindDesign,
 	Checks:    "business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -78,7 +36,8 @@ var noRawDBInBusiness = Rule{
 
 var appTransactorOnly = Rule{
 	ID:        "tx/app-transactor-only",
-	Checks:    "application depends on the `transaction.Transactor` port; the module provides `*transaction.Manager` behind it",
+	Kind:      KindDesign,
+	Checks:    "application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport and domain use only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -94,11 +53,34 @@ var appTransactorOnly = Rule{
 				Change:    "Depend on transaction.Transactor and let the context module provide *transaction.Manager as that interface",
 			},
 		},
+		{
+			match: transactionMachinery,
+			where: inLayer(project.LayerTransport, project.LayerDomain),
+			Guidance: Guidance{
+				Design:    "Transport or domain takes part in the transaction, so the use case that owns the unit of work is bypassed",
+				Principle: "application owns each transaction, and the other layers read only its outcome",
+				Change:    "Let an application use case open and run the transaction, and match the transaction package's error values to choose protocol codes",
+			},
+		},
 	}),
+}
+
+func transactionMachinery(_ *project.Model, obj types.Object) (string, bool) {
+	s, ok := symbolOf(obj)
+	if !ok || s.Path != project.ComponentsModule+"/transaction" || isErrorValue(obj) || isSymbol(obj, "transaction.Transactor") {
+		return "", false
+	}
+	return "transaction." + s.Name, true
+}
+
+func isErrorValue(obj types.Object) bool {
+	v, ok := obj.(*types.Var)
+	return ok && v.Parent() == v.Pkg().Scope() && types.Identical(v.Type(), types.Universe.Lookup("error").Type())
 }
 
 var publisherPlacement = Rule{
 	ID:        "message/publisher-placement",
+	Kind:      KindDesign,
 	Checks:    "business code uses `message.Publisher` in infrastructure: `publication` and Port adapters",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -122,6 +104,7 @@ var publisherPlacement = Rule{
 
 var noExecInfoInDomain = Rule{
 	ID:        "task/no-exec-info-in-domain",
+	Kind:      KindDesign,
 	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in `transport/taskhandler` and `internal/pkg`; business decisions take their inputs from the task payload",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -145,6 +128,7 @@ var noExecInfoInDomain = Rule{
 
 var cqrsQueryReadOnly = Rule{
 	ID:        "ddd/cqrs-query-read-only",
+	Kind:      KindDesign,
 	Checks:    "`application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -165,6 +149,7 @@ var cqrsQueryReadOnly = Rule{
 
 var transportThinAdapter = Rule{
 	ID:        "ddd/transport-thin-adapter",
+	Kind:      KindDesign,
 	Checks:    "transport calls application use cases and queries, which own domain Repositories and the Transactor",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -184,14 +169,15 @@ var transportThinAdapter = Rule{
 }
 
 var noORMAutosync = Rule{
-	ID:          "sql/no-orm-autosync",
-	Checks:      "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
-	Severity:    SeverityError,
-	Mechanism:   MechSymbol,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapXorm},
-	Scope:       ScopePackage,
-	Engineering: true,
+	ID:        "sql/no-orm-autosync",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
+	Checks:    "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
+	Severity:  SeverityError,
+	Mechanism: MechSymbol,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapXorm},
+	Scope:     ScopePackage,
 	Analyzer: symbolPolicy("sql/no-orm-autosync", "Migrations own the schema.", []symbolRow{
 		{
 			match: known("xorm.Engine.Sync", "xorm.Engine.Sync2", "xorm.Engine.SyncWithOptions", "xorm.Engine.CreateTables",

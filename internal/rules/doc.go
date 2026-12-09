@@ -18,8 +18,7 @@
 // rule's analyzer returns those facts itself, so a partial run still checks
 // each package. A facts-returning analyzer sets ResultType and returns a
 // value that round-trips through encoding/json (exported fields,
-// token.Position), so the lint cache can serve it. A rule with Fix set offers only fixes that keep behaviour,
-// which jimu lint --fix applies.
+// token.Position), so the lint cache can serve it.
 //
 // Artifact rules (schema/*, config/*, proto/*, hygiene/*) are global rules
 // that join the artifact facts of project.Model with facts small analyzers

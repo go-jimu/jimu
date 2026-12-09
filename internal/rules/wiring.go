@@ -18,6 +18,7 @@ const modulePrinciple = "a bounded context composes itself in its module (<ctx>.
 
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
+	Kind:      KindDesign,
 	Checks:    "each context has `<ctx>.go` exposing `fx.Module(\"business.<ctx>\", ...)`, and `application.go` when it has `application/`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -108,6 +109,7 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
+	Kind:      KindDesign,
 	Checks:    "every eventhandler, messagehandler, taskhandler and connectrpc handler reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in `<context>.go`; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -241,14 +243,15 @@ func containsType(ts []types.Type, t types.Type) bool {
 }
 
 var lastInFxOptions = Rule{
-	ID:          "lifecycle/last-in-fx-options",
-	Engineering: true,
-	Checks:      "the entry's `Lifecycle` module comes after every capability and context module",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostSyntax,
-	Scope:       ScopePackage,
-	Analyzer:    customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
+	ID:        "lifecycle/last-in-fx-options",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Lifecycle"},
+	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer:  customRule("lifecycle/last-in-fx-options", "Lifecycle starts after every module binds its handlers.", checkLifecycleLast),
 }
 
 func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role) {

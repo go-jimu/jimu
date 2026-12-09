@@ -1,5 +1,5 @@
 package order
 
 import (
-	_ "go.uber.org/fx" // want "Code outside the composition root wires itself"
+	_ "go.uber.org/fx" // allowed: any file of the context root package composes
 )

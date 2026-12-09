@@ -41,6 +41,8 @@ var legacyFunc = rules.Rule{
 
 var packageCount = rules.Rule{
 	ID:        "fake/package-count",
+	Kind:      rules.KindContract,
+	GoDoc:     rules.GoDoc{Package: "github.com/go-jimu/components/event", Symbol: "Event"},
 	Severity:  rules.SeverityWarning,
 	Mechanism: rules.MechRegistry,
 	Cost:      rules.CostSyntax,
@@ -71,7 +73,7 @@ func run(t *testing.T, patterns []string, exemptions string, changes []string) *
 		Dir:      dir,
 		Patterns: patterns,
 		Registry: append(rules.All(), legacyFunc, packageCount),
-		Rules:    append(append(rules.InGroup("arch"), rules.InGroup("test")...), legacyFunc, packageCount),
+		Rules:    append(rules.InGroup("arch"), legacyFunc, packageCount),
 		Now:      time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC),
 	}
 	if exemptions != "" {
@@ -94,6 +96,20 @@ func keys(res *lint.Result) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+func TestDiagnosticsPointContractRulesAtGoDocAndOthersAtExplain(t *testing.T) {
+	res := run(t, []string{"./..."}, "", nil)
+	var text strings.Builder
+	lint.WriteText(&text, res)
+	for _, want := range []string{
+		"packages seen See go doc github.com/go-jimu/components/event Event.",
+		"found LegacyTotal See go tool jimu explain fake/legacy-func.",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, text.String())
+		}
+	}
 }
 
 func TestFullRunReportsEveryRuleIncludingGlobalOnes(t *testing.T) {
@@ -325,61 +341,6 @@ func TestGlobalRuleWithAnAnalyzerReadsItsResultsAsFacts(t *testing.T) {
 		if d.File == "go.sum" && d.Message != "example.com/svc/internal/business/billing/domain,example.com/svc/internal/business/order/domain" {
 			t.Errorf("global phase saw facts %q, want both domain packages in package order", d.Message)
 		}
-	}
-}
-
-var legacyRename = rules.Rule{
-	ID:        "fake/legacy-rename",
-	Severity:  rules.SeverityError,
-	Mechanism: rules.MechCustom,
-	Cost:      rules.CostSyntax,
-	Scope:     rules.ScopePackage,
-	Analyzer: func(*project.Model) *analysis.Analyzer {
-		return &analysis.Analyzer{Name: "legacyrename", Doc: "Offers an unsafe rename of Legacy functions.", Run: func(pass *analysis.Pass) (any, error) {
-			for _, f := range pass.Files {
-				for _, d := range f.Decls {
-					if fd, ok := d.(*ast.FuncDecl); ok && strings.HasPrefix(fd.Name.Name, "Legacy") {
-						pass.Report(analysis.Diagnostic{Pos: fd.Name.Pos(), Message: "found " + fd.Name.Name, SuggestedFixes: []analysis.SuggestedFix{{
-							Message:   "rename",
-							TextEdits: []analysis.TextEdit{{Pos: fd.Name.Pos(), End: fd.Name.End(), NewText: []byte("Current")}},
-						}}})
-					}
-				}
-			}
-			return nil, nil
-		}}
-	},
-}
-
-func TestFixAppliesOnlySafeFixesAndRelints(t *testing.T) {
-	stub, err := filepath.Abs("../testdata/stubs/uuid")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	source := "package domain\n\nimport \"github.com/google/uuid\"\n\n// NewID returns a new ID.\nfunc NewID() string { return uuid.NewString() }\n\n// LegacyID returns a new ID.\nfunc LegacyID() uuid.UUID { return uuid.New() }\n"
-	writeFiles(t, dir, map[string]string{
-		"go.mod": "module example.com/fix\n\ngo 1.26.0\n\nrequire github.com/google/uuid v0.0.0\n\nreplace github.com/google/uuid => " + stub + "\n",
-		"internal/business/order/domain/order.go": source,
-	})
-	uuidRule, _ := rules.Lookup("ddd/uuid-v7-only")
-	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Registry: []rules.Rule{uuidRule, legacyRename}, Fix: true})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if res.Fixed != 2 {
-		t.Errorf("Fixed = %d, want the 2 uuid calls", res.Fixed)
-	}
-	if got := keys(res); !slices.Equal(got, []string{"fake/legacy-rename internal/business/order/domain/order.go"}) {
-		t.Errorf("diagnostics after fixing = %q, want only the rule whose fix is not marked safe", got)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "internal/business/order/domain/order.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := strings.NewReplacer("uuid.NewString()", "uuid.Must(uuid.NewV7()).String()", "uuid.New()", "uuid.Must(uuid.NewV7())").Replace(source)
-	if string(data) != want {
-		t.Errorf("fixed file =\n%s\nwant\n%s", data, want)
 	}
 }
 

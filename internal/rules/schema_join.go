@@ -10,6 +10,7 @@ import (
 
 var tableOwnerExclusive = Rule{
 	ID:        "schema/table-owner-exclusive",
+	Kind:      KindDesign,
 	Checks:    "`TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic)",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
@@ -20,15 +21,16 @@ var tableOwnerExclusive = Rule{
 }
 
 var doDDLAndCapabilitySync = Rule{
-	ID:          "schema/do-ddl-and-capability-sync",
-	Checks:      "DO columns match the owning table; each enabled store capability has its tables",
-	Severity:    SeverityError,
-	Mechanism:   MechArtifact,
-	Cost:        CostArtifacts,
-	When:        []project.Capability{project.CapSchema},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
+	ID:        "schema/do-ddl-and-capability-sync",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
+	Checks:    "DO columns match the owning table; each enabled store capability has its tables",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapSchema},
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(persistenceAnalyzer, checkDODDLAndCapabilitySync),
 }
 
 type schemaTable struct {

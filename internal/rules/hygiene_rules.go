@@ -14,14 +14,14 @@ import (
 )
 
 var readmePointers = Rule{
-	ID:          "hygiene/readme-pointers",
-	Checks:      "comments citing `\"<Heading>\" in README.md` point at a real heading",
-	Severity:    SeverityError,
-	Mechanism:   MechArtifact,
-	Cost:        CostArtifacts,
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      joinGlobal(pointerAnalyzer, checkReadmePointers),
+	ID:        "hygiene/readme-pointers",
+	Kind:      KindStyle,
+	Checks:    "comments citing `\"<Heading>\" in README.md` point at a real heading",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(pointerAnalyzer, checkReadmePointers),
 }
 
 type readmePointer struct {

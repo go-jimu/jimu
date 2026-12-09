@@ -10,26 +10,28 @@ import (
 )
 
 var capabilityAndTopicsSync = Rule{
-	ID:          "config/capability-and-topics-sync",
-	Checks:      "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
-	Severity:    SeverityError,
-	Mechanism:   MechArtifact,
-	Cost:        CostArtifacts,
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
+	ID:        "config/capability-and-topics-sync",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/config/loader", Symbol: "Load"},
+	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics`",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	Scope:     ScopeGlobal,
+	Global:    joinGlobal(entryAnalyzer, checkCapabilityAndTopicsSync),
 }
 
 var timeoutBudgets = Rule{
-	ID:          "config/timeout-budgets",
-	Checks:      "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
-	Severity:    SeverityError,
-	Mechanism:   MechArtifact,
-	Cost:        CostArtifacts,
-	When:        []project.Capability{project.CapOutbox, project.CapIdempotency, project.CapMessaging},
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      artifactGlobal(checkTimeoutBudgets),
+	ID:        "config/timeout-budgets",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/message/kafka", Symbol: "NewConsumer"},
+	Checks:    "`max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	When:      []project.Capability{project.CapOutbox, project.CapIdempotency, project.CapMessaging},
+	Scope:     ScopeGlobal,
+	Global:    artifactGlobal(checkTimeoutBudgets),
 }
 
 const messagePackage = "github.com/go-jimu/components/message"

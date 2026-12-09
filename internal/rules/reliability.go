@@ -13,15 +13,16 @@ import (
 )
 
 var eventValidateReceiver = Rule{
-	ID:          "outbox/event-validate-receiver",
-	Checks:      "value-type events implementing `Validate() error` use a value receiver",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapEvent},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
+	ID:        "outbox/event-validate-receiver",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event", Symbol: "Event"},
+	Checks:    "value-type events implementing `Validate() error` use a value receiver",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapEvent},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("outbox/event-validate-receiver", "Value events validate through a value receiver.", checkEventValidateReceiver),
 }
 
 func checkEventValidateReceiver(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -68,6 +69,7 @@ func importedInterface(pkg *types.Package, symbol string) *types.Interface {
 
 var publishPureTranslation = Rule{
 	ID:        "outbox/publish-pure-translation",
+	Kind:      KindDesign,
 	Checks:    "`publish.Bind` translators read the event alone, leaving `time.Now()` out, and set `OccurredAt` and `Payload`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -152,15 +154,16 @@ func funcBody(pass *analysis.Pass, files []*ast.File, expr ast.Expr) *ast.BlockS
 var secretFieldName = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential)`)
 
 var fingerprintNoSecret = Rule{
-	ID:          "idempotency/fingerprint-no-secret",
-	Checks:      "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapIdempotency},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
+	ID:        "idempotency/fingerprint-no-secret",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "Fingerprint"},
+	Checks:    "`idempotency.Fingerprint` arguments carry request fields other than secrets (`Password`, `Secret`, `Token`, `Credential`)",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapIdempotency},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("idempotency/fingerprint-no-secret", "Fingerprints leave secrets out.", checkFingerprintSecrets),
 }
 
 func checkFingerprintSecrets(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -207,15 +210,16 @@ func secretFields(t types.Type, depth int) []string {
 }
 
 var middlewareOrder = Rule{
-	ID:          "async/middleware-order",
-	Checks:      "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapMessaging, project.CapTasks},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
+	ID:        "async/middleware-order",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/task", Symbol: "Chain"},
+	Checks:    "in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover`",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapMessaging, project.CapTasks},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("async/middleware-order", "Logging and observing wrap recovery.", checkMiddlewareOrder),
 }
 
 func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -260,15 +264,16 @@ func checkMiddlewareOrder(pass *analysis.Pass, _ *project.Model, _ project.Role)
 }
 
 var retryPredicateSafety = Rule{
-	ID:          "retry/predicate-safety",
-	Checks:      "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
-	Severity:    SeverityError,
-	Mechanism:   MechCustom,
-	Cost:        CostTypes,
-	When:        []project.Capability{project.CapRetry},
-	Scope:       ScopePackage,
-	Engineering: true,
-	Analyzer:    customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
+	ID:        "retry/predicate-safety",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/retry", Symbol: "Do"},
+	Checks:    "`retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	When:      []project.Capability{project.CapRetry},
+	Scope:     ScopePackage,
+	Analyzer:  customRule("retry/predicate-safety", "Retries name the errors they retry.", checkRetryPredicates),
 }
 
 func checkRetryPredicates(pass *analysis.Pass, _ *project.Model, _ project.Role) {
@@ -343,6 +348,7 @@ const fsmPrinciple = "an aggregate's lifecycle is a domain rule, defined once ne
 
 var fsmContractRules = Rule{
 	ID:        "fsm/contract-rules",
+	Kind:      KindDesign,
 	Checks:    "state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; transitions are defined outside infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,

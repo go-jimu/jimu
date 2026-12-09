@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
@@ -20,15 +21,39 @@ const (
 	proxyTimeout  = time.Minute
 )
 
+var componentsV1 = Rule{
+	ID:        "health/components-v1",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule},
+	Checks:    "`go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	Scope:     ScopeGlobal,
+	Global:    artifactGlobal(checkComponentsV1),
+}
+
+func checkComponentsV1(m *project.Model) []Finding {
+	r, old := m.ComponentsBeforeV1()
+	if !old {
+		return nil
+	}
+	return []Finding{fileFinding(m, "go.mod", r.Line, "go.mod requires "+r.Path+" "+r.Version, Guidance{
+		Design: "The rules read the components v1 package layout, so those for transactions, events, messaging, tasks and the other components stay inactive and their misuse goes unreported",
+		Change: "Upgrade with go get " + r.Path + "@v1 and follow its CHANGELOG to the v1 packages",
+	})}
+}
+
 var retractedDeps = Rule{
-	ID:          "health/retracted-deps",
-	Checks:      "go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
-	Severity:    SeverityError,
-	Mechanism:   MechNetwork,
-	Cost:        CostNetwork,
-	Scope:       ScopeGlobal,
-	Engineering: true,
-	Global:      &Global{Command: checkRetractions},
+	ID:        "health/retracted-deps",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule},
+	Checks:    "go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
+	Severity:  SeverityError,
+	Mechanism: MechNetwork,
+	Cost:      CostNetwork,
+	Scope:     ScopeGlobal,
+	Global:    &Global{Command: checkRetractions},
 }
 
 var proxyCredentials = regexp.MustCompile(`(://)[^/@\s"]+@`)
