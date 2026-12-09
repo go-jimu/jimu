@@ -299,7 +299,10 @@ flowchart LR
   tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`, contracts
-  that do not compile, no merge-base under `CI=true`).
+  that do not compile, no merge-base under `CI=true`). An environment
+  error in one `lint` rule that runs an external tool (`contract/breaking`)
+  stops only that rule: `lint` still prints every other rule's findings and
+  the summary on stdout, then the environment error on stderr, and exits 2.
 - No prompts; existing files are never overwritten.
 - jimu writes no agent instruction file (`AGENTS.md`, `CLAUDE.md`); a
   service owns its own. The workflow (scaffold with `new`/`add`, `make

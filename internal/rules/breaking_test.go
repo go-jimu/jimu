@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,7 +80,14 @@ func lintBreaking(t *testing.T, module string) (*lint.Result, error) {
 	if !ok {
 		t.Fatal("contract/breaking is not registered")
 	}
-	return lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Base: "main"})
+	return withEnvironment(lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Base: "main"}))
+}
+
+func withEnvironment(res *lint.Result, err error) (*lint.Result, error) {
+	if err == nil && res != nil && len(res.Environment) > 0 {
+		err = errors.Join(res.Environment...)
+	}
+	return res, err
 }
 
 func requireBuf(t *testing.T) {
@@ -183,13 +191,36 @@ func TestContractBreakingReportsACompileFailureAsAnEnvironmentError(t *testing.T
 	}
 }
 
+func TestContractBreakingCompileFailureKeepsTheOtherFindings(t *testing.T) {
+	requireBuf(t)
+	repo, module := nestedService(t, map[string]string{"proto/order/public/v1/order.proto": publicOrder})
+	writeFiles(t, module, map[string]string{
+		"proto/order/public/v1/order.proto":   strings.Replace(publicOrder, "option go_package", "import \"admission/v1/admission.proto\";\n\noption go_package", 1),
+		"proto/order/internal/v1/order.proto": "syntax = \"proto3\";\n\npackage order.internal.v1;\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-qm", "import a missing file and misplace a contract")
+	breaking, _ := rules.Lookup("contract/breaking")
+	layout, _ := rules.Lookup("proto/layout-and-no-internal")
+	res, err := lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{breaking, layout}, Base: "main"})
+	if err != nil {
+		t.Fatalf("Run: %v; an environment error belongs in Result.Environment", err)
+	}
+	if len(res.Environment) != 1 || !strings.Contains(res.Environment[0].Error(), "file does not exist") {
+		t.Errorf("Environment = %v, want buf's compile error", res.Environment)
+	}
+	if len(res.Diagnostics) == 0 || res.Diagnostics[0].Rule != "proto/layout-and-no-internal" {
+		t.Errorf("Diagnostics = %+v, want the layout finding reported beside the environment error", res.Diagnostics)
+	}
+}
+
 func TestContractBreakingWithoutAMergeBaseWarnsLocallyAndFailsInCI(t *testing.T) {
 	r, _ := rules.Lookup("contract/breaking")
 	for _, ci := range []string{"", "true"} {
 		t.Run("CI="+ci, func(t *testing.T) {
 			_, module := nestedService(t, map[string]string{"proto/order/public/v1/order.proto": publicOrder})
 			t.Setenv("CI", ci)
-			res, err := lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Base: "origin/main"})
+			res, err := withEnvironment(lint.Run(t.Context(), lint.Config{Dir: module, Patterns: []string{"./..."}, Rules: []rules.Rule{r}, Base: "origin/main"}))
 			if ci == "true" {
 				if err == nil || !strings.Contains(err.Error(), "fetch-depth: 0") {
 					t.Fatalf("Run = %+v, %v; want an environment error naming fetch-depth: 0", res, err)

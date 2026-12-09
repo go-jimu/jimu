@@ -74,6 +74,9 @@ func runLint(env Env, args []string) int {
 	} else {
 		lint.WriteText(env.Stdout, res)
 	}
+	if len(res.Environment) > 0 {
+		return report(env, "lint", *asJSON, ExitUsage, errors.Join(res.Environment...))
+	}
 	if res.Failed() {
 		return ExitFailure
 	}

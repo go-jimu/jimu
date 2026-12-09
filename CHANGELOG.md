@@ -288,6 +288,10 @@
   is `origin/$GITHUB_REF_NAME`, since actions/checkout sets no
   `origin/HEAD`. One usage error (`internal/usage`) marks the usage errors
   of `new`, `add`, external contracts and missing tools for exit 2.
+- Fixed: an environment error in `contract/breaking`, such as contracts
+  that `buf` cannot compile, stops only that rule: `lint` prints every
+  other rule's findings and the summary, then the error on stderr, and
+  exits 2 (`Result.Environment`).
 - Fixed: `health/retracted-deps` treats a retraction as critical only when
   its own rationale starts with `[critical]`, so a rationale that mentions
   the word, or another retraction of the same version, no longer fails
