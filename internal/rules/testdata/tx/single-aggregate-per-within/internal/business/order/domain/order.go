@@ -61,3 +61,13 @@ type Repository interface {
 type InvoiceRepository interface {
 	Save(ctx context.Context, invoice *Invoice) error
 }
+
+// Saver writes an order.
+type Saver interface {
+	Save(ctx context.Context, order *Order) error
+}
+
+// ArchiveRepository stores archived orders through the Saver it embeds.
+type ArchiveRepository interface {
+	Saver
+}

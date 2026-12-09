@@ -83,8 +83,7 @@ const (
 // Rule is a registered lint rule and its metadata.
 //
 // Severity is fixed per rule: an error fails lint, a warning informs.
-// Aliases are deprecated IDs that still resolve to the rule, since IDs are
-// a public contract. Kind decides the diagnostic's shape: a design rule
+// Kind decides the diagnostic's shape: a design rule
 // names a design misfit and its DDD principle and points at its explain
 // section, a contract rule names the runtime consequence and points at
 // GoDoc, and a style rule names the convention and its reason and points at
@@ -92,7 +91,6 @@ const (
 type Rule struct {
 	ID        string
 	Checks    string
-	Aliases   []string
 	Severity  Severity
 	Mechanism Mechanism
 	Cost      Cost
@@ -118,19 +116,28 @@ type Global struct {
 	Command func(ctx context.Context, env Env) ([]Finding, []string, error)
 }
 
-// Env is what a Command runs against: the model, the git revision a change is compared with, and whether the change touches a module-relative file.
+// Env is what a Command runs against: the model, the git revision a change is compared with, and whether the change touches a module-relative file, with Changed nil when the changed files are unknown.
+//
+// NewEnv also gives the run one module-proxy answer that the health rules
+// share; an Env built as a literal queries the proxy per rule.
 type Env struct {
 	Model   *project.Model
 	Base    string
 	Changed func(file string) bool
+
+	proxy *proxyQuery
 }
 
-// Finding is a global-phase diagnostic; Severity warning keeps a heuristic finding of an error rule a warning.
+// NewEnv returns the Env of one run.
+func NewEnv(m *project.Model, base string, changed func(file string) bool) Env {
+	return Env{Model: m, Base: base, Changed: changed, proxy: &proxyQuery{}}
+}
+
+// Finding is a global-phase diagnostic; the lint driver gives it its rule's ID and severity.
 type Finding struct {
 	Position token.Position
 	Message  string
 	Table    string
-	Severity Severity
 }
 
 // Group returns the rule's group, the part of its ID before the slash.

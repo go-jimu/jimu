@@ -41,25 +41,32 @@ const (
 	contractPrinciple  = "a published contract is served by its owner and reached by others through their own adapters"
 )
 
-var coreGuidance = Guidance{
-	Design:    "The use case or handler depends on a provider, so the contract between them is missing",
-	Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
-	Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg or infrastructure supply the adapter",
+// coreGuidance guides an application or transport import of provider t towards the components contract and the layer that adapts the provider.
+func coreGuidance(_ Source, t Target) Guidance {
+	g := Guidance{
+		Design:    "The use case or handler depends on a provider, so the contract between them is missing",
+		Principle: "application and transport depend on contracts, and infrastructure and internal/pkg adapt providers to them",
+		Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg or infrastructure supply the adapter",
+	}
+	if t.Is(project.CatKafka, project.CatTaskQueue) {
+		g.Change = "Depend on the components interface the client implements (message.Publisher and message.Bind for Kafka, task.Enqueuer and task.Bind for the task queue), and let a runtime module in internal/pkg supply the adapter"
+	}
+	return g
 }
 
 var coreNoContribOrSDK = Rule{
 	ID:        "arch/core-no-contrib-or-sdk",
 	Kind:      KindDesign,
-	Checks:    "application and transport depend on components contracts, leaving `go-jimu/contrib` and storage, messaging or task drivers to infrastructure and `internal/pkg`; application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
+	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg` alone (`arch/provider-placement`); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/core-no-contrib-or-sdk", "Application and transport stay on component contracts.", []importRow{
 		{
-			from:     inLayer(project.LayerApplication, project.LayerTransport),
-			to:       toCategory(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker),
-			Guidance: coreGuidance,
+			from:  inLayer(project.LayerApplication, project.LayerTransport),
+			to:    toCategory(project.CatContrib, project.CatDatabase, project.CatSQL, project.CatKafka, project.CatTaskQueue, project.CatCache, project.CatBroker),
+			guide: coreGuidance,
 		},
 		{
 			from: inLayer(project.LayerApplication),
@@ -67,7 +74,7 @@ var coreNoContribOrSDK = Rule{
 			Guidance: Guidance{
 				Design:    "The use case calls another system over HTTP itself, so the Application Port for that system is missing",
 				Principle: "application reaches other systems through Application Ports, and infrastructure adapters translate",
-				Change:    "Name what the use case needs from the system as an Application Port (such as PaymentPort) and implement it with a Port adapter in infrastructure that makes the HTTP call",
+				Change:    "Declare an Application Port named after the system, with a method for each capability the use case needs (such as BillingPort with Authorize), and implement it with a Port adapter in infrastructure that makes the HTTP call",
 			},
 		},
 		{
@@ -92,7 +99,7 @@ var runtimeOnly = func(s Source) bool {
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; connect servers in transport, clients in infrastructure, interceptors and server composition in `internal/pkg`, handler registration in the context root package; fx in the context root package, `internal/pkg` and `cmd`; kafka/franz-go and asynq, which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,

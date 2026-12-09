@@ -28,7 +28,7 @@ func TestWrite(t *testing.T) {
 		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/pkg-runtime-modules"}},
 		{"a group pattern lists its rules", "log/*", []string{"log rules", "log/no-pii-in-logs-or-oops"}},
 		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Kind:      design", "Severity:  error, fails lint", "go tool jimu explain layers", "## arch/domain-denylist"}},
-		{"a style rule prints the style section", "lifecycle/no-init", []string{"Kind:      style", "go tool jimu explain style", "## lifecycle/no-init"}},
+		{"a style rule prints the style section", "wiring/no-init", []string{"Kind:      style", "go tool jimu explain style", "## wiring/no-init"}},
 		{"a contract rule prints its go doc target and no section", "outbox/handler-name-unique", []string{"Kind:      contract", "Contract:  go doc github.com/go-jimu/components/event/outbox"}},
 		{"a topic prints the document opening and its section", "ports", []string{"go tool jimu explain contexts", "## Ports"}},
 		{"a document prints whole", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},

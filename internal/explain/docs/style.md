@@ -30,11 +30,17 @@ The code that handles an error logs it once, usually the transport adapter
 or the runtime at the top; a best-effort event handler is where its errors
 end, so it logs them.
 
-## lifecycle/no-init
+## wiring/no-init
 
 State is built in constructors that fx provides, so setup runs in the order
 the entry composes, its errors stop startup, and tests replace it; an
 `init()` runs before all of that.
+
+## fsm/state-label-format
+
+A state label reads `<aggregate>.<state>` in lowercase snake_case, such as
+`order.paid`, so a stored state or a log line names the aggregate it
+belongs to.
 
 ## schema/patch-header
 

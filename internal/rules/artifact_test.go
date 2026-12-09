@@ -53,6 +53,9 @@ func TestEveryArtifactRuleHasFixturesForAndAgainst(t *testing.T) {
 				}
 				delete(want, key)
 				assertGuiding(t, r, d.Message)
+				if d.Severity != r.Severity {
+					t.Errorf("%s: diagnostic reports %s, want the rule's %s", key, d.Severity, r.Severity)
+				}
 			}
 			for key, pattern := range want {
 				t.Errorf("%s: no diagnostic matched %q", key, pattern)

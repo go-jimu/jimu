@@ -14,7 +14,7 @@ const mappingPrinciple = "a mapping translates values between models, and its ca
 var pureMapping = Rule{
 	ID:        "ddd/pure-mapping",
 	Kind:      KindDesign,
-	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt",
+	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs, and a mapping that returns an aggregate from an application type obtains it from a factory; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -119,11 +119,11 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 	}
 	for _, mp := range mappings(pass, m, role) {
 		name := mp.decl.Name.Name
-		if role.Layer == project.LayerApplication && mp.toDomain != nil {
+		if role.Layer == project.LayerApplication && mp.toDomain != nil && !callsFactory(pass.TypesInfo, mp.decl, mp.toDomain) {
 			reportAt(pass, mp.decl.Name.Pos(), name+" assembles "+typeName(mp.toDomain)+" from an application type", Guidance{
-				Design:    "Application rebuilds an entity from a DTO, so the entity's own factory and stored state are bypassed",
-				Principle: mappingPrinciple + "; application maps aggregates to DTOs in that direction only, and creates domain values from its inputs through their factories; test support packages (`*test`) are exempt",
-				Change:    "Load the entity through its repository or create it through its factory, and map it to the DTO for the caller",
+				Design:    "Application rebuilds an aggregate from a DTO, so the aggregate's own factory and stored state are bypassed",
+				Principle: mappingPrinciple + "; application maps aggregates to DTOs and takes an aggregate from its repository or a factory",
+				Change:    "Load the aggregate through its repository or create it through its factory" + factoryHint(namedTypeOf(mp.toDomain)) + ", and map it to the DTO for the caller",
 			})
 		}
 		ast.Inspect(mp.decl, func(n ast.Node) bool {
@@ -140,6 +140,20 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 			return true
 		})
 	}
+}
+
+func callsFactory(info *types.Info, decl *ast.FuncDecl, t types.Type) bool {
+	n := namedTypeOf(t)
+	found := false
+	ast.Inspect(decl, func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok {
+			if fn, ok := calleeOf(info, call).(*types.Func); ok && isFactoryOf(fn, n) {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 func isStatefulDependency(m *project.Model, t types.Type) bool {

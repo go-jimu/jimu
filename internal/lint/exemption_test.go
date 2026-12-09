@@ -18,7 +18,7 @@ func TestParseExemptionsReportsEveryIssue(t *testing.T) {
 		{"valid symbol scope", `{"rule":"arch/layer-direction","scope":"a/b.go:T.M","count":1,"reason":"r","until":"2027-06-30"}`, ""},
 		{"valid table scope", `{"rule":"arch/layer-direction","scope":"table:order","count":1,"reason":"r"}`, ""},
 		{"contract rule", `{"rule":"contract/breaking","scope":"proto","count":1,"reason":"r"}`, "contract/breaking takes no exemptions"},
-		{"unknown rule", `{"rule":"arch/nope","scope":"a","count":1,"reason":"r"}`, `rule "arch/nope" names a registered rule ID`},
+		{"unknown rule", `{"rule":"arch/nope","scope":"a","count":1,"reason":"r"}`, `rule "arch/nope" matches no registered rule ID; rules renamed or split in a jimu release take new IDs, which jimu's CHANGELOG.md lists; go tool jimu explain arch lists`},
 		{"missing reason", `{"rule":"arch/layer-direction","scope":"a","count":1}`, "reason records why"},
 		{"zero count", `{"rule":"arch/layer-direction","scope":"a","reason":"r"}`, "count is the number of diagnostics"},
 		{"absolute scope", `{"rule":"arch/layer-direction","scope":"/a","count":1,"reason":"r"}`, "is a module-relative package directory"},

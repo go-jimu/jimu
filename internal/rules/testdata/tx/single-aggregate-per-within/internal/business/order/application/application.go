@@ -15,6 +15,7 @@ type Application struct {
 	tx         transaction.Transactor
 	orders     domain.Repository
 	invoices   domain.InvoiceRepository
+	archive    domain.ArchiveRepository
 	dispatcher event.Dispatcher
 }
 
@@ -54,5 +55,104 @@ func (a *Application) PayAndInvoice(ctx context.Context, id string) error {
 }
 
 func (a *Application) invoice(ctx context.Context, invoice *domain.Invoice) error {
-	return a.invoices.Save(ctx, invoice) // want `a second Repository Save runs in the same transaction`
+	return a.invoices.Save(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
+}
+
+// Settle saves the order when it is paid and an invoice otherwise, one aggregate per run.
+func (a *Application) Settle(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if order.Paid() {
+			return a.orders.Save(ctx, order) // allowed: the branches exclude each other
+		}
+		return a.invoices.Save(ctx, domain.NewInvoice(id)) // allowed: the branches exclude each other
+	})
+}
+
+// PayAll pays a batch of orders in one transaction.
+func (a *Application) PayAll(ctx context.Context, ids []string) error {
+	orders := make([]*domain.Order, 0, len(ids))
+	for _, id := range ids {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := order.Pay(); err != nil {
+			return err
+		}
+		orders = append(orders, order)
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		for _, order := range orders {
+			if err := a.orders.Save(ctx, order); err != nil { // want `Repository Save runs in a loop inside the transaction`
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// PayAndArchive saves the order to the archive and the order store in one transaction.
+func (a *Application) PayAndArchive(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.archive.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+	})
+}
+
+// InvoiceAll saves one invoice per order through a helper.
+func (a *Application) InvoiceAll(ctx context.Context, ids []string) error {
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		for _, id := range ids {
+			if err := a.saveInvoice(ctx, domain.NewInvoice(id)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (a *Application) saveInvoice(ctx context.Context, invoice *domain.Invoice) error {
+	return a.invoices.Save(ctx, invoice) // want `Repository Save runs in a loop inside the transaction`
+}
+
+// Split invoices an order's lines and, for a whole split, saves the order.
+func (a *Application) Split(ctx context.Context, id string, whole bool) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if whole {
+			if err := a.splitOrder(ctx, order); err != nil {
+				return err
+			}
+			return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+		}
+		return a.splitLines(ctx, order)
+	})
+}
+
+func (a *Application) splitOrder(ctx context.Context, order *domain.Order) error {
+	if len(order.Lines) == 0 {
+		return nil
+	}
+	return a.splitLines(ctx, order)
+}
+
+func (a *Application) splitLines(ctx context.Context, order *domain.Order) error {
+	rest := &domain.Order{ID: order.ID, Lines: order.Lines[1:]}
+	if err := a.splitOrder(ctx, rest); err != nil {
+		return err
+	}
+	return a.invoices.Save(ctx, domain.NewInvoice(order.Lines[0]))
 }

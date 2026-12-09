@@ -12,14 +12,15 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-// tagField is one field of a struct type declared in the package under analysis.
+// tagField is one field of a struct type declared in the package under analysis; JSONSkipped marks a field inside an anonymous struct whose holding field is tagged json:"-".
 type tagField struct {
-	Type     *ast.TypeSpec
-	Field    *ast.Field
-	Name     string
-	Tag      reflect.StructTag
-	Exported bool
-	Embedded bool
+	Type        *ast.TypeSpec
+	Field       *ast.Field
+	Name        string
+	Tag         reflect.StructTag
+	Exported    bool
+	Embedded    bool
+	JSONSkipped bool
 }
 
 // tagFinding is a diagnostic a tag row derives from a struct type or one of its fields.
@@ -87,7 +88,11 @@ func runTagPolicy(pass *analysis.Pass, m *project.Model, rows []tagRow) {
 }
 
 func structFields(spec *ast.TypeSpec, st *ast.StructType) []tagField {
-	var out []tagField
+	return appendFields(nil, spec, "", true, false, st)
+}
+
+// appendFields appends the fields of st, and of the anonymous structs their types hold, with names qualified by prefix.
+func appendFields(out []tagField, spec *ast.TypeSpec, prefix string, exported, skipped bool, st *ast.StructType) []tagField {
 	for _, field := range st.Fields.List {
 		var tag reflect.StructTag
 		if field.Tag != nil {
@@ -96,14 +101,34 @@ func structFields(spec *ast.TypeSpec, st *ast.StructType) []tagField {
 			}
 		}
 		if len(field.Names) == 0 {
-			out = append(out, tagField{Type: spec, Field: field, Name: embeddedName(field.Type), Tag: tag, Embedded: true, Exported: ast.IsExported(embeddedName(field.Type))})
+			name := embeddedName(field.Type)
+			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name, Tag: tag, Embedded: true, Exported: exported && ast.IsExported(name), JSONSkipped: skipped})
 			continue
 		}
 		for _, name := range field.Names {
-			out = append(out, tagField{Type: spec, Field: field, Name: name.Name, Tag: tag, Exported: name.IsExported()})
+			out = append(out, tagField{Type: spec, Field: field, Name: prefix + name.Name, Tag: tag, Exported: exported && name.IsExported(), JSONSkipped: skipped})
+			if inner := anonymousStruct(field.Type); inner != nil {
+				out = appendFields(out, spec, prefix+name.Name+".", exported && name.IsExported(), skipped || tag.Get("json") == "-", inner)
+			}
 		}
 	}
 	return out
+}
+
+func anonymousStruct(e ast.Expr) *ast.StructType {
+	switch t := e.(type) {
+	case *ast.StructType:
+		return t
+	case *ast.ParenExpr:
+		return anonymousStruct(t.X)
+	case *ast.StarExpr:
+		return anonymousStruct(t.X)
+	case *ast.ArrayType:
+		return anonymousStruct(t.Elt)
+	case *ast.MapType:
+		return anonymousStruct(t.Value)
+	}
+	return nil
 }
 
 func embeddedName(e ast.Expr) string {
@@ -127,21 +152,6 @@ func (f tagField) pos() token.Pos {
 		return f.Field.Tag.Pos()
 	}
 	return f.Field.Pos()
-}
-
-func implementsKnown(name string) func(*analysis.Pass, *ast.TypeSpec) bool {
-	sym, ok := project.LookupSymbol(name)
-	if !ok {
-		panic("rules: unknown symbol " + name + "; register it in internal/project/known.go")
-	}
-	return func(pass *analysis.Pass, spec *ast.TypeSpec) bool {
-		obj, ok := pass.TypesInfo.Defs[spec.Name].(*types.TypeName)
-		if !ok {
-			return false
-		}
-		iface, ok := lookupInterface(pass.Pkg, sym)
-		return ok && (types.Implements(obj.Type(), iface) || types.Implements(types.NewPointer(obj.Type()), iface))
-	}
 }
 
 func lookupInterface(pkg *types.Package, sym project.Symbol) (*types.Interface, bool) {

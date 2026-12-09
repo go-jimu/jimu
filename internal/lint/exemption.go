@@ -25,9 +25,8 @@ type Exemption struct {
 	Reason string `json:"reason"`
 	Until  string `json:"until,omitempty"`
 
-	scope   scope
-	until   time.Time
-	renamed string
+	scope scope
+	until time.Time
 }
 
 type scopeKind int
@@ -99,11 +98,10 @@ func (e *Exemption) validate(registry []rules.Rule) []string {
 	r, known := rules.Find(registry, e.Rule)
 	switch {
 	case !ruleID.MatchString(e.Rule) || !known:
-		issues = append(issues, fmt.Sprintf("rule %q names a registered rule ID; pick one from go tool jimu explain", e.Rule))
+		group, _, _ := strings.Cut(e.Rule, "/")
+		issues = append(issues, fmt.Sprintf("rule %q matches no registered rule ID; rules renamed or split in a jimu release take new IDs, which jimu's CHANGELOG.md lists; go tool jimu explain %s lists the current IDs of that group, and go tool jimu explain lists the groups", e.Rule, group))
 	case r.Group() == "contract":
 		issues = append(issues, e.Rule+" takes no exemptions. A breaking contract change ships as a new package version (v2); move the change into a v2 package and delete this entry")
-	case r.ID != e.Rule:
-		e.renamed, e.Rule = e.Rule, r.ID
 	}
 	s, err := parseScope(e.Scope)
 	if err != nil {
@@ -124,16 +122,6 @@ func (e *Exemption) validate(registry []rules.Rule) []string {
 		e.until = t
 	}
 	return issues
-}
-
-func renameNotices(exemptions []Exemption, registry []rules.Rule) []string {
-	var notices []string
-	for i, e := range exemptions {
-		if r, ok := rules.Find(registry, e.Rule); ok && e.renamed != "" {
-			notices = append(notices, fmt.Sprintf("%s exemptions[%d]: %s", ExemptionFileName, i, rules.Renamed(e.renamed, r)))
-		}
-	}
-	return notices
 }
 
 func parseScope(s string) (scope, error) {

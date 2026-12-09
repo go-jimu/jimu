@@ -23,7 +23,7 @@ var eventJSONTags = Rule{
 	ID:        "outbox/event-json-tags",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/event/outbox"},
-	Checks:    "exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags",
+	Checks:    "exported fields of domain types implementing `event.Event`, and of their payload types (the struct types of the same domain package that their JSON-encoded fields reach through pointers, slices, arrays, maps, named and generic types and nested structs; a type with its own `MarshalJSON` or `MarshalText` shapes its JSON and ends the walk), carry explicit snake_case `json` tags",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
@@ -31,23 +31,28 @@ var eventJSONTags = Rule{
 	Analyzer: tagPolicy("outbox/event-json-tags", "Stored and published events keep a stable JSON shape.", []tagRow{
 		{
 			where: inDomain,
-			owner: implementsKnown("event.Event"),
-			field: func(s Source, f tagField) []tagFinding {
-				if !f.Exported || f.Embedded {
-					return nil
+			owner: func(pass *analysis.Pass, spec *ast.TypeSpec) bool { return eventPayloadRole(pass, spec) != "" },
+			wholeType: func(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
+				role := eventPayloadRole(pass, spec)
+				var out []tagFinding
+				for _, f := range fields {
+					if !f.Exported || f.Embedded || f.JSONSkipped {
+						continue
+					}
+					name, ok := jsonName(f.Tag)
+					if ok && (name == "-" || plainColumn.MatchString(name)) {
+						continue
+					}
+					out = append(out, tagFinding{
+						Pos:   f.pos(),
+						Found: s.Rel + " " + role + " " + f.Type.Name.Name + "." + f.Name + " " + jsonTagState(f.Tag),
+						Guidance: Guidance{
+							Design: "The JSON key follows the Go field name, so renaming the field breaks decoding of stored outbox records and published payloads",
+							Change: `Tag the field json:"` + toSnake(f.Name[strings.LastIndex(f.Name, ".")+1:]) + `"`,
+						},
+					})
 				}
-				name, ok := jsonName(f.Tag)
-				if ok && (name == "-" || plainColumn.MatchString(name)) {
-					return nil
-				}
-				return []tagFinding{{
-					Pos:   f.pos(),
-					Found: s.Rel + " event " + f.Type.Name.Name + "." + f.Name + " " + jsonTagState(f.Tag),
-					Guidance: Guidance{
-						Design: "The JSON key follows the Go field name, so renaming the field breaks decoding of stored outbox records and published payloads",
-						Change: `Tag the field json:"` + toSnake(f.Name) + `"`,
-					},
-				}}
+				return out
 			},
 		},
 	}),
@@ -56,7 +61,7 @@ var eventJSONTags = Rule{
 var noInfraTagsInDomain = Rule{
 	ID:        "ddd/no-infra-tags-in-domain",
 	Kind:      KindDesign,
-	Checks:    "domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events",
+	Checks:    "domain structs carry domain tags such as `validate`; persistence, config and wire tags (`xorm`, `db`, `gorm`, `sql`, `yaml`, `toml`, `protobuf`) live on infrastructure and contract types; `json` tags mark Domain Events and their payload types (as `outbox/event-json-tags` defines them)",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
@@ -65,7 +70,7 @@ var noInfraTagsInDomain = Rule{
 		{
 			where: inDomain,
 			wholeType: func(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
-				event := implementsKnown("event.Event")(pass, spec)
+				payload := eventPayloadRole(pass, spec) != ""
 				var out []tagFinding
 				for _, f := range fields {
 					for _, key := range infraTagKeys {
@@ -73,7 +78,7 @@ var noInfraTagsInDomain = Rule{
 							out = append(out, infraTagFinding(s, f, key, "Map the field in an infrastructure DO (do.go) and translate it in convert.go"))
 						}
 					}
-					if _, ok := f.Tag.Lookup("json"); ok && !event {
+					if _, ok := f.Tag.Lookup("json"); ok && !payload {
 						out = append(out, infraTagFinding(s, f, "json", "Give the JSON shape to the DTO or contract that serialises it"))
 					}
 				}
@@ -83,29 +88,110 @@ var noInfraTagsInDomain = Rule{
 	}),
 }
 
+// eventPayloadRole names spec "event" when it implements event.Event, "event payload" when an event's fields reach it within the package, and "" otherwise.
+func eventPayloadRole(pass *analysis.Pass, spec *ast.TypeSpec) string {
+	obj, ok := pass.TypesInfo.Defs[spec.Name].(*types.TypeName)
+	if !ok {
+		return ""
+	}
+	return eventPayloads(pass)[obj]
+}
+
+func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
+	out := map[*types.TypeName]string{}
+	sym, _ := project.LookupSymbol("event.Event")
+	iface, ok := lookupInterface(pass.Pkg, sym)
+	if !ok {
+		return out
+	}
+	var events []*types.TypeName
+	scope := pass.Pkg.Scope()
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if ok && !tn.IsAlias() && !types.IsInterface(tn.Type()) && (types.Implements(tn.Type(), iface) || types.Implements(types.NewPointer(tn.Type()), iface)) {
+			out[tn] = "event"
+			events = append(events, tn)
+		}
+	}
+	seen := map[string]bool{}
+	var reach func(types.Type)
+	reach = func(t types.Type) {
+		switch u := types.Unalias(t).(type) {
+		case *types.Pointer:
+			reach(u.Elem())
+		case *types.Slice:
+			reach(u.Elem())
+		case *types.Array:
+			reach(u.Elem())
+		case *types.Map:
+			reach(u.Elem())
+		case *types.Struct:
+			for i := range u.NumFields() {
+				if f := u.Field(i); jsonEncodes(f, reflect.StructTag(u.Tag(i))) {
+					reach(f.Type())
+				}
+			}
+		case *types.Named:
+			obj := u.Origin().Obj()
+			key := types.TypeString(u, nil)
+			if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg || marshalsItself(u) {
+				return
+			}
+			seen[key] = true
+			if _, ok := u.Underlying().(*types.Struct); ok {
+				out[obj] = "event payload"
+			}
+			reach(u.Underlying())
+		}
+	}
+	for _, tn := range events {
+		reach(tn.Type().Underlying())
+	}
+	return out
+}
+
+// jsonEncodes reports whether encoding/json writes field f, tagged tag, into the enclosing object.
+func jsonEncodes(f *types.Var, tag reflect.StructTag) bool {
+	return (f.Exported() || f.Embedded()) && tag.Get("json") != "-"
+}
+
+// marshalsItself reports whether t or *t implements json.Marshaler or encoding.TextMarshaler, so its methods rather than its fields shape its JSON.
+func marshalsItself(t types.Type) bool {
+	for _, name := range []string{"MarshalJSON", "MarshalText"} {
+		if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name); obj != nil {
+			if _, ok := obj.(*types.Func); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func infraTagFinding(s Source, f tagField, key, change string) tagFinding {
 	return tagFinding{
 		Pos:   f.pos(),
 		Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + " has a " + key + " tag",
 		Guidance: Guidance{
 			Design:    "The domain type carries a persistence, configuration or wire format, so the model that format belongs to is missing",
-			Principle: "domain types describe the business, each external format has its own model at the boundary, and json tags mark Domain Events",
+			Principle: "domain types describe the business, each external format has its own model at the boundary, and json tags mark Domain Events and their payload types",
 			Change:    change,
 		},
 	}
 }
 
-var noValidateTagsOutsideDomain = Rule{
-	ID:        "ddd/no-validate-tags-outside-domain",
+var validateTagsInDomainOrTransport = Rule{
+	ID:        "ddd/validate-tags-in-domain-or-transport",
 	Kind:      KindDesign,
-	Checks:    "in `internal/business`, `validate:\"...\"` tags state business invariants on domain types; transport input states wire checks in its contract",
+	Checks:    "in `internal/business`, `validate:\"...\"` tags state business invariants on domain types and wire checks on transport types; application and infrastructure types carry plain fields",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: tagPolicy("ddd/no-validate-tags-outside-domain", "Business invariants live on domain types.", []tagRow{
+	Analyzer: tagPolicy("ddd/validate-tags-in-domain-or-transport", "Business invariants live on domain types and wire checks on transport types.", []tagRow{
 		{
-			where: func(s Source) bool { return inArea(project.AreaBusiness)(s) && !inDomain(s) },
+			where: func(s Source) bool {
+				return inArea(project.AreaBusiness)(s) && !inDomain(s) && !inLayer(project.LayerTransport)(s)
+			},
 			field: func(s Source, f tagField) []tagFinding {
 				if _, ok := f.Tag.Lookup("validate"); !ok {
 					return nil
@@ -114,9 +200,9 @@ var noValidateTagsOutsideDomain = Rule{
 					Pos:   f.pos(),
 					Found: s.Rel + " field " + f.Type.Name.Name + "." + f.Name + " has a validate tag",
 					Guidance: Guidance{
-						Design:    "A business invariant sits on a type outside the domain, so the domain value that owns it lacks it",
-						Principle: "the domain owns business invariants, checked once by the domain factory",
-						Change:    "State the constraint on the domain field and let the use case build the domain value",
+						Design:    "A constraint sits on an application or infrastructure type, so the domain value or transport request that owns it lacks it",
+						Principle: "the domain owns business invariants, checked once by the domain factory, and transport owns wire-format checks",
+						Change:    "State a business rule on the domain field and let the use case build the domain value; state a wire-format check on the transport request type",
 					},
 				}}
 			},

@@ -34,7 +34,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	}
 	for _, fn := range s.SrcFuncs {
 		eachCall(fn, func(save ssa.CallInstruction) {
-			if !isRepositorySave(calleeFunc(save.Common())) {
+			if !isRepositorySave(save.Common()) {
 				return
 			}
 			agg := aggregateArg(m, save.Common())
@@ -47,7 +47,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 				case ssa.CallInstruction:
 					callee := calleeFunc(instr.Common())
 					switch {
-					case isRepositorySave(callee) && aggregateArg(m, instr.Common()) == agg:
+					case isRepositorySave(instr.Common()) && aggregateArg(m, instr.Common()) == agg:
 						rep.report(instr.Pos(), name+" is saved a second time after Save", g)
 					case mutatesReceiver(m, callee) && receiverOf(instr.Common()) == agg:
 						rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate after Save", g)
@@ -137,130 +137,4 @@ func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
 		}
 		queue = append(queue, blk.Succs...)
 	}
-}
-
-var handlerSingleDelegation = Rule{
-	ID:        "ddd/handler-single-delegation",
-	Kind:      KindDesign,
-	Checks:    "each transport method and event handler calls at most one Application or Query method; calls on a value that use case returned, such as a subscription's `Next` and `Close`, belong to that one call",
-	Severity:  SeverityError,
-	Mechanism: MechCustom,
-	Cost:      CostSSA,
-	Scope:     ScopePackage,
-	Analyzer:  ssaRule("ddd/handler-single-delegation", "Handlers delegate once.", checkSingleDelegation),
-}
-
-func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.Role) {
-	s := ssaOf(pass)
-	if s == nil || role.Area != project.AreaBusiness || role.Context == "" {
-		return
-	}
-	rep := newReporter(pass)
-	for _, fn := range s.SrcFuncs {
-		if fn.Parent() != nil || fn.Signature.Recv() == nil {
-			continue
-		}
-		if role.Layer != project.LayerTransport && !isHandlerType(fn.Signature.Recv().Type(), pass.Pkg) {
-			continue
-		}
-		var calls []ssa.CallInstruction
-		returned := map[ssa.Value]bool{}
-		seen := map[*ssa.Function]bool{}
-		var visit func(*ssa.Function)
-		visit = func(f *ssa.Function) {
-			if seen[f] {
-				return
-			}
-			seen[f] = true
-			eachCall(f, func(call ssa.CallInstruction) {
-				if onReturned(call.Common(), returned) {
-					markReturned(call, returned)
-					return
-				}
-				if isUseCase(m, role, calleeFunc(call.Common())) {
-					calls = append(calls, call)
-					markReturned(call, returned)
-					return
-				}
-				if callee := call.Common().StaticCallee(); callee != nil && callee.Pkg == s.Pkg && callee.Blocks != nil && callee.Signature.Recv() == nil {
-					visit(callee)
-				}
-			})
-			for _, anon := range f.AnonFuncs {
-				visit(anon)
-			}
-		}
-		visit(fn)
-		for _, extra := range sortedByPos(calls)[min(1, len(calls)):] {
-			rep.report(extra.Pos(), fn.Name()+" calls a second use case, "+callName(calleeFunc(extra.Common())), Guidance{
-				Design:    "The handler orchestrates use cases, so the application method that owns the flow is missing",
-				Principle: "transport translates a request into one use case or query and translates the result back",
-				Change:    "Name the whole flow as one Application method, orchestrate there, and call that method from the handler",
-			})
-		}
-	}
-}
-
-func isUseCase(m *project.Model, from project.Role, f *types.Func) bool {
-	if f == nil || f.Pkg() == nil {
-		return false
-	}
-	r := m.Role(f.Pkg().Path())
-	if r.Context != from.Context || r.Layer != project.LayerApplication {
-		return false
-	}
-	recv := recvType(f)
-	if recv == nil {
-		return false
-	}
-	if _, ptr := recv.(*types.Pointer); ptr {
-		return true
-	}
-	_, iface := recv.Underlying().(*types.Interface)
-	return iface
-}
-
-func markReturned(call ssa.CallInstruction, returned map[ssa.Value]bool) {
-	v := call.Value()
-	if v == nil {
-		return
-	}
-	returned[v] = true
-	for _, ref := range *v.Referrers() {
-		if ex, ok := ref.(*ssa.Extract); ok {
-			returned[ex] = true
-		}
-	}
-}
-
-func onReturned(c *ssa.CallCommon, returned map[ssa.Value]bool) bool {
-	recv := c.Value
-	if !c.IsInvoke() {
-		if len(c.Args) == 0 || c.Signature().Recv() == nil && (c.StaticCallee() == nil || c.StaticCallee().Signature.Recv() == nil) {
-			return false
-		}
-		recv = c.Args[0]
-	}
-	for {
-		switch v := recv.(type) {
-		case *ssa.UnOp:
-			recv = v.X
-		case *ssa.ChangeType:
-			recv = v.X
-		case *ssa.MakeInterface:
-			recv = v.X
-		default:
-			return returned[recv]
-		}
-	}
-}
-
-func sortedByPos(calls []ssa.CallInstruction) []ssa.CallInstruction {
-	out := append([]ssa.CallInstruction(nil), calls...)
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j].Pos() < out[j-1].Pos(); j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
-	return out
 }

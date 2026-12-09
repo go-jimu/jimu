@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-jimu/jimu/internal/project"
@@ -48,30 +50,62 @@ var retractedDeps = Rule{
 	ID:        "health/retracted-deps",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule},
-	Checks:    "go-jimu modules and jimu stay at versions their authors stand behind: a retraction whose rationale starts with `[critical]` fails every full run, other retractions fail changes to `go.mod` and warn otherwise; `Deprecated` warns",
+	Checks:    "go-jimu modules and jimu stay at versions their authors stand behind: every full run fails on a retraction whose rationale starts with `[critical]`, and a change to `go.mod` fails on any retraction; under `CI=true`, a retraction with the changed files unknown is an environment error",
 	Severity:  SeverityError,
 	Mechanism: MechNetwork,
 	Cost:      CostNetwork,
 	Scope:     ScopeGlobal,
-	Global:    &Global{Command: checkRetractions},
+	Global:    &Global{Command: proxyCommand("health/retracted-deps", findRetractions)},
+}
+
+var staleDeps = Rule{
+	ID:        "health/stale-deps",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule},
+	Checks:    "go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules",
+	Severity:  SeverityWarning,
+	Mechanism: MechNetwork,
+	Cost:      CostNetwork,
+	Scope:     ScopeGlobal,
+	Global:    &Global{Command: proxyCommand("health/stale-deps", findStaleDeps)},
 }
 
 var proxyCredentials = regexp.MustCompile(`(://)[^/@\s"]+@`)
 
-func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error) {
-	root := env.Model.Root
-	gomod := filepath.Join(root, "go.mod")
+// proxyQuery is one run's answer from the module proxy about the go-jimu modules in go.mod; reported marks its error as already returned by one health rule.
+type proxyQuery struct {
+	once     sync.Once
+	answer   proxyAnswer
+	reported bool
+}
+
+// proxyAnswer is the queried modules, or why the proxy could not be asked: skipped names an environment that leaves the check to a notice, err one that stops it.
+type proxyAnswer struct {
+	modules []toolchain.Module
+	skipped string
+	err     error
+}
+
+func (env Env) goJimuModules(ctx context.Context) proxyAnswer {
+	if env.proxy == nil {
+		return queryProxy(ctx, env.Model.Root)
+	}
+	env.proxy.once.Do(func() { env.proxy.answer = queryProxy(ctx, env.Model.Root) })
+	return env.proxy.answer
+}
+
+func queryProxy(ctx context.Context, root string) proxyAnswer {
 	g := toolchain.Go{}
 	proxy, err := g.Env(ctx, root, "GOPROXY")
 	if err != nil {
-		return nil, nil, err
+		return proxyAnswer{err: err}
 	}
 	if proxy == "off" {
-		return nil, []string{"health/retracted-deps skipped: GOPROXY=off; point GOPROXY at a module proxy to check the go-jimu modules for retractions"}, nil
+		return proxyAnswer{skipped: "GOPROXY=off; point GOPROXY at a module proxy to check the go-jimu modules for retractions and deprecations"}
 	}
 	selected, err := g.Modules(ctx, root, false, goJimuModules)
 	if err != nil {
-		return nil, nil, err
+		return proxyAnswer{err: err}
 	}
 	var paths []string
 	for _, m := range selected {
@@ -80,65 +114,30 @@ func checkRetractions(ctx context.Context, env Env) ([]Finding, []string, error)
 		}
 	}
 	if len(paths) == 0 {
-		return nil, nil, nil
-	}
-	lines := map[string]int{}
-	for _, r := range env.Model.Artifacts.GoMod.Requires {
-		lines[r.Path] = r.Line
+		return proxyAnswer{}
 	}
 	qctx, cancel := context.WithTimeout(ctx, proxyTimeout)
 	defer cancel()
 	queried, err := g.Modules(qctx, root, true, paths...)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		if errors.Is(qctx.Err(), context.DeadlineExceeded) {
-			err = fmt.Errorf("go: no answer within %s", proxyTimeout)
-		}
-		return []Finding{unreachableProxy(gomod, err)}, nil, nil
+	switch {
+	case err == nil:
+		return proxyAnswer{modules: queried}
+	case ctx.Err() != nil:
+		return proxyAnswer{err: ctx.Err()}
+	case errors.Is(qctx.Err(), context.DeadlineExceeded):
+		err = fmt.Errorf("go: no answer within %s", proxyTimeout)
 	}
-	var found []Finding
-	for _, m := range queried {
-		pos := token.Position{Filename: gomod, Line: max(lines[m.Path], 1), Column: 1}
-		if len(m.Retracted) > 0 {
-			found = append(found, retraction(pos, m, env.Changed != nil && env.Changed("go.mod")))
-		}
-		if m.Deprecated != "" {
-			found = append(found, Finding{Position: pos, Severity: SeverityWarning, Message: Message(
-				fmt.Sprintf("%s is deprecated: %s", m.Path, strings.TrimRight(m.Deprecated, ". ")),
-				Guidance{Design: "A deprecated module receives no further fixes, so the service keeps the defects its successor resolves", Change: "Move to the replacement the deprecation notice names, then run go mod tidy"},
-			)})
-		}
+	if inCI() {
+		return proxyAnswer{err: errors.New(unreachableProxy(err, "make GOPROXY reachable from the CI runner, since the gate on critical retractions needs its answer"))}
 	}
-	return found, nil, nil
+	return proxyAnswer{skipped: unreachableProxy(err, "make GOPROXY reachable from this machine, or set GOPROXY=off to skip the check offline")}
 }
 
-func retraction(pos token.Position, m toolchain.Module, goModChanged bool) Finding {
-	rationale := strings.TrimRight(strings.Join(m.Retracted, "; "), ". ")
-	critical := slices.ContainsFunc(m.Retracted, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "[critical]") })
-	var severity Severity
-	if !critical && !goModChanged {
-		severity = SeverityWarning
-	}
-	kind := "retracted"
-	if critical {
-		kind = "retracted as critical"
-	}
-	target := "latest"
-	if m.Update != nil {
-		target = m.Update.Version
-	}
-	return Finding{Position: pos, Severity: severity, Message: Message(
-		fmt.Sprintf("go.mod requires %s %s, which its authors %s: %s", m.Path, m.Version, kind, rationale),
-		Guidance{
-			Design: "A retracted version carries the defect its authors withdrew it for, so the service runs with it",
-			Change: fmt.Sprintf("Run go get %s@%s and go mod tidy", m.Path, target),
-		},
-	)}
+func inCI() bool {
+	return os.Getenv("CI") == "true"
 }
 
-func unreachableProxy(gomod string, err error) Finding {
+func unreachableProxy(err error, advice string) string {
 	reason := err.Error()
 	for _, line := range strings.Split(reason, "\n") {
 		if strings.HasPrefix(line, "go: ") {
@@ -146,12 +145,102 @@ func unreachableProxy(gomod string, err error) Finding {
 			break
 		}
 	}
-	var severity Severity
-	if os.Getenv("CI") != "true" {
-		severity = SeverityWarning
+	reason = strings.TrimRight(proxyCredentials.ReplaceAllString(reason, "$1"), ". ")
+	return "the module proxy left unanswered whether the go-jimu modules in go.mod are retracted or deprecated (" + reason + "); " + advice
+}
+
+func proxyCommand(id string, find func(env Env, modules []toolchain.Module) ([]Finding, error)) func(context.Context, Env) ([]Finding, []string, error) {
+	return func(ctx context.Context, env Env) ([]Finding, []string, error) {
+		a := env.goJimuModules(ctx)
+		switch {
+		case a.err != nil && env.proxy != nil && env.proxy.reported:
+			return nil, []string{id + " skipped: the module proxy error this run reports"}, nil
+		case a.err != nil:
+			if env.proxy != nil {
+				env.proxy.reported = true
+			}
+			return nil, nil, a.err
+		case a.skipped != "":
+			return nil, []string{id + " skipped: " + a.skipped}, nil
+		}
+		found, err := find(env, a.modules)
+		return found, nil, err
 	}
-	return Finding{Position: token.Position{Filename: gomod, Line: 1, Column: 1}, Severity: severity, Message: Message(
-		"the module proxy left unanswered whether the go-jimu modules in go.mod are retracted: "+strings.TrimRight(proxyCredentials.ReplaceAllString(reason, "$1"), ". "),
-		Guidance{Design: "Every full run checks go-jimu modules against the module proxy", Change: "Make GOPROXY reachable from this machine, or set GOPROXY=off to skip the check offline"},
+}
+
+func requireLines(env Env) (string, map[string]int) {
+	lines := map[string]int{}
+	for _, r := range env.Model.Artifacts.GoMod.Requires {
+		lines[r.Path] = r.Line
+	}
+	return filepath.Join(env.Model.Root, "go.mod"), lines
+}
+
+func requirePos(gomod string, lines map[string]int, path string) token.Position {
+	return token.Position{Filename: gomod, Line: max(lines[path], 1), Column: 1}
+}
+
+func failsRetraction(env Env, m toolchain.Module) bool {
+	return isCritical(m) || env.Changed != nil && env.Changed("go.mod")
+}
+
+func findRetractions(env Env, modules []toolchain.Module) ([]Finding, error) {
+	gomod, lines := requireLines(env)
+	var found []Finding
+	for _, m := range modules {
+		switch {
+		case len(m.Retracted) == 0:
+		case failsRetraction(env, m):
+			found = append(found, retraction(requirePos(gomod, lines, m.Path), m))
+		case env.Changed == nil && inCI():
+			return nil, unknownChanges(env, m)
+		}
+	}
+	return found, nil
+}
+
+func unknownChanges(env Env, m toolchain.Module) error {
+	base := cmp.Or(env.Base, "the base branch")
+	return fmt.Errorf("go.mod requires %s %s, which its authors retracted, and a change to go.mod fails on it, yet git cannot tell which files this change touches against %s; fetch %s (actions/checkout with fetch-depth: 0) or pass --base", m.Path, m.Version, base, base)
+}
+
+func findStaleDeps(env Env, modules []toolchain.Module) ([]Finding, error) {
+	gomod, lines := requireLines(env)
+	var found []Finding
+	for _, m := range modules {
+		pos := requirePos(gomod, lines, m.Path)
+		if len(m.Retracted) > 0 && !failsRetraction(env, m) {
+			found = append(found, retraction(pos, m))
+		}
+		if m.Deprecated != "" {
+			found = append(found, Finding{Position: pos, Message: Message(
+				fmt.Sprintf("%s is deprecated: %s", m.Path, strings.TrimRight(m.Deprecated, ". ")),
+				Guidance{Design: "A deprecated module receives no further fixes, so the service keeps the defects its successor resolves", Change: "Move to the replacement the deprecation notice names, then run go mod tidy"},
+			)})
+		}
+	}
+	return found, nil
+}
+
+func isCritical(m toolchain.Module) bool {
+	return slices.ContainsFunc(m.Retracted, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "[critical]") })
+}
+
+func retraction(pos token.Position, m toolchain.Module) Finding {
+	rationale := strings.TrimRight(strings.Join(m.Retracted, "; "), ". ")
+	kind := "retracted"
+	if isCritical(m) {
+		kind = "retracted as critical"
+	}
+	target := "latest"
+	if m.Update != nil {
+		target = m.Update.Version
+	}
+	return Finding{Position: pos, Message: Message(
+		fmt.Sprintf("go.mod requires %s %s, which its authors %s: %s", m.Path, m.Version, kind, rationale),
+		Guidance{
+			Design: "A retracted version carries the defect its authors withdrew it for, so the service runs with it",
+			Change: fmt.Sprintf("Run go get %s@%s and go mod tidy", m.Path, target),
+		},
 	)}
 }

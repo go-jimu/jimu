@@ -13,12 +13,17 @@
 //
 // lint's findings are its result and go to stdout, one per line or, with
 // --json, as one JSON object; load errors and warnings about the run go to
-// stderr, as JSON lines with --json. lint exits 1 when an error-severity
-// finding or exemption problem remains, and 2 for an invalid jimu.lint.json.
-// lint --fix rewrites source files with the fixes rules mark safe, then
-// lints again; the result is that second run plus the number fixed.
-// explain exits 2 for a name that is no rule, group, document or topic. lint caches
-// results in os.UserCacheDir()/jimu, or in JIMU_CACHE (off disables it),
-// keyed by the released jimu version or, for other builds, the executable's
-// hash.
+// stderr, as JSON lines with --json. lint reports findings and leaves
+// every change to the source to the caller. It exits 1 when an
+// error-severity finding, an exemption problem or a package that fails to
+// load remains, and 2 for a usage or environment error: an unknown flag or
+// --rules entry, a --base git cannot resolve, an invalid jimu.lint.json, an
+// expired exemption under CI=true without a merge-base to judge it, and a
+// rule that runs an external tool or the network and cannot run here
+// (contract/breaking, the health rules), which stops only that rule after
+// the other findings are printed. lint caches results in
+// os.UserCacheDir()/jimu, or in JIMU_CACHE (off disables it), keyed by the
+// released jimu version or, for other builds, the executable's hash.
+//
+// explain exits 2 for a name that is no rule, group, document or topic.
 package cli

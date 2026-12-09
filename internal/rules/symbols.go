@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/go-jimu/jimu/internal/project"
@@ -86,8 +87,28 @@ func recvType(f *types.Func) types.Type {
 	return nil
 }
 
-func isRepositorySave(f *types.Func) bool {
-	return f != nil && f.Name() == "Save" && isRepositoryType(recvType(f))
+// siteRecv returns the static type of the value a method call is made on, such as the composed interface whose embedded interface declares the method, or nil for a function call.
+func siteRecv(common *ssa.CallCommon) types.Type {
+	if common.IsInvoke() {
+		return common.Value.Type()
+	}
+	if f := calleeFunc(common); f != nil && f.Signature().Recv() != nil && len(common.Args) > 0 {
+		return common.Args[0].Type()
+	}
+	return nil
+}
+
+func siteName(common *ssa.CallCommon) string {
+	f := calleeFunc(common)
+	if n := namedTypeOf(siteRecv(common)); f != nil && n != nil && n.Obj().Pkg() != nil {
+		return n.Obj().Pkg().Name() + "." + n.Obj().Name() + "." + f.Name()
+	}
+	return callName(f)
+}
+
+func isRepositorySave(common *ssa.CallCommon) bool {
+	f := calleeFunc(common)
+	return f != nil && f.Name() == "Save" && isRepositoryType(siteRecv(common))
 }
 
 func isDispatch(f *types.Func) bool {

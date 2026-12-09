@@ -1,12 +1,24 @@
 # Transactions and consistency
 
-A use case commits one aggregate in one transaction. It loads the
-aggregate, runs the domain command and makes any external call first; the
-`Within` (or `idempotency.DoWithin`) callback then holds `Save` followed by
-`DispatchAll`, which with the outbox records the events in the same commit.
-The use case `jimu add` generates has this shape and is the reference for
-every other one. Repositories reach the database through `*jimuxorm.DB`
-and `db.Session(ctx)`, which joins the transaction the callback's `ctx`
+A use case commits one aggregate in one transaction and runs its domain
+command after every gate. A gate is a check inside the transaction that can
+end the use case first: the replay of `idempotency.DoWithin`, the
+deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
+
+- Without a gate, as in the use case `jimu add` generates, the use case
+  loads the aggregate, runs the command and makes any external call first;
+  the `Within` callback holds `Save` followed by `DispatchAll`, which with
+  the outbox records the events in the same commit. Optimistic locking
+  checks `version` at `Save`, so its load stays before `Within`.
+- With a gate, the callback loads the aggregate after the gate, runs the
+  command, then `Save` and `DispatchAll`, so a retried `CancelOrder`
+  replays its first response rather than meeting the order its first run
+  cancelled. A command that reads only its input, such as creating a
+  User, may run before the gate, keeping costly work like password hashing
+  out of the transaction.
+
+Repositories reach the database through `*jimuxorm.DB` and
+`db.Session(ctx)`, which joins the transaction the callback's `ctx`
 carries.
 
 ## Optimistic vs pessimistic locking
@@ -17,25 +29,18 @@ race returns the domain's `ErrConcurrentModification`, which transport maps
 to `aborted`. A conflict is resolved by running the whole use case again:
 reload, decide, save. Choose pessimistic locking (`SELECT ... FOR UPDATE`)
 for a hot row with many writers, such as a counter or a stock level, or for
-a command whose side effect is costly to repeat. It is the one shape where
-the load joins the transaction, because the row lock lasts as long as the
-transaction: the `Within` callback loads with `FOR UPDATE`, applies the
-command, then runs `Save` and `DispatchAll`.
-
-## tx/no-raw-db-in-business
-
-A repository holding `*xorm.Engine`, `*sql.DB` or `*pgxpool.Pool` has
-drifted from the generated repository, which holds `*jimuxorm.DB` and opens
-every statement with `db.Session(ctx)` so it joins the caller's
-transaction; follow it.
+a command whose side effect is costly to repeat. The row lock lasts as
+long as the transaction, so the `FOR UPDATE` load is a gate and joins the
+callback.
 
 ## tx/app-transactor-only
 
-Application holding `*transaction.Manager`, or transport and domain reaching
-for transaction machinery, moves the transaction boundary out of the use
-case. Which use case owns this unit of work? Open it there through the
-`transaction.Transactor` port; transport maps only the `transaction` error
-values, such as `ErrConflict`, to protocol codes.
+Application holding `*transaction.Manager`, or transport reaching for
+transaction machinery such as `transaction.Detach`, moves the transaction
+boundary out of the use case. Which use case owns this unit of work? Open
+it there through the `transaction.Transactor` port; transport maps only the
+`transaction` error values, such as `ErrConflict`, to protocol codes. A
+transport handler holding the `Transactor` is `ddd/transport-thin-adapter`.
 
 ## tx/no-nested-within
 
@@ -46,26 +51,31 @@ own under `transaction.Detach(ctx)`, or split the use case.
 
 ## tx/single-aggregate-per-within
 
-Two Repository `Save` calls in one callback mean the transaction spans two
-aggregates. Must both change atomically? When they must, the aggregate is
-drawn too small (see `aggregate-boundaries`); when eventual consistency is
-enough, a must-run Event Handler saves the second aggregate after the first
-one's event commits.
-
-## tx/no-background-ctx-in-within
-
-A call inside the callback that gets `context.Background()` or an outer
-`ctx` runs outside the transaction, so its write commits apart from the
-aggregate; pass the callback's `ctx`, as the generated use case does.
+Two Repository `Save` calls on one execution path of the callback, or a
+`Save` in a loop, mean the transaction spans two aggregates; branches that
+each save a different aggregate commit one per run. Must both change
+atomically? When they must, the aggregate is drawn too small (see
+`aggregate-boundaries`); when eventual consistency is enough, a must-run
+Event Handler saves the second aggregate after the first one's event
+commits. The check follows the callback, the package functions it calls and
+the func literals it calls in place; a func literal handed to another
+function, such as a range-over-func iterator's body, lies outside it.
 
 ## tx/no-external-io-in-within
 
-A publish, enqueue, RPC or HTTP call inside the callback makes the
-transaction wait on a system outside its rollback. Does the command need the
-answer, or does the effect need the committed data? An answer the command
-needs comes from a port called before `Within`; an effect of the committed
-change runs after commit in a must-run Event Handler the outbox drives
-(see `best-effort-vs-must-run`).
+The callback holds what commits together: the gate, the load and domain
+command after it, Repository writes and `DispatchAll`; the check reads the
+callback with the package functions and func literals it calls in place,
+and a func literal handed to another function lies outside it. A Port
+declared in `domain` or `application`, or `task.Enqueuer.Enqueue`, reaches
+a system outside the rollback. Does the command need the answer, or does the effect
+need the committed data? An answer the command needs comes from the Port
+called before `Within`; an effect of the committed change runs after commit
+in a must-run Event Handler the outbox drives (see `best-effort-vs-must-run`).
+A Port whose writes belong to this database's transaction is a Repository
+and carries the `Repository` suffix on the interface the call is made on,
+such as one composed from a `Saver`; a policy the `domain` package implements, through a generic type too, is
+domain code and runs anywhere.
 
 ## outbox/dispatch-inside-tx
 
@@ -73,15 +83,11 @@ change runs after commit in a must-run Event Handler the outbox drives
 with the aggregate; the generated use case runs both in one callback, so
 follow it.
 
-## outbox/markdone-tail
-
-A must-run Event Handler that writes calls `outbox.MarkDone(ctx)` as the
-last step of its own `Within` callback, so its writes and its outbox record
-commit together and a crash before the commit replays both.
-
-## ddd/outcome-unknown-before-cancel
+## tx/outcome-unknown-before-cancel
 
 Error mapping that matches `context.Canceled` before
 `transaction.ErrOutcomeUnknown` reports a possibly committed write as
 cancelled; the generated `transport/connectrpc/error.go` matches the
-unknown outcome first, so follow it.
+unknown outcome first, so follow it. The rule reads a function that matches
+both, through `errors.Is`, `==` or a switch case; a stream loop that ends
+on `context.Canceled` maps no commit and stays as it is.

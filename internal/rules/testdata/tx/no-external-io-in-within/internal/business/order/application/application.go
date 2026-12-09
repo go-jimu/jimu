@@ -3,42 +3,47 @@ package application
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/idempotency"
-	"github.com/go-jimu/components/message"
 	"github.com/go-jimu/components/message/inbox"
 	"github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 
-	"example.com/svc/gen/billing/private/v1/billingv1connect"
 	"example.com/svc/internal/business/order/domain"
 )
+
+// NotificationPort is the Application Port to the notification service.
+type NotificationPort interface {
+	NotifyCancelled(ctx context.Context, orderID string) error
+}
 
 // Application runs the order use cases.
 type Application struct {
 	tx         transaction.Transactor
 	orders     domain.Repository
+	payment    domain.Payment
+	discount   domain.DiscountPolicy
+	notifier   NotificationPort
 	dispatcher event.Dispatcher
-	publisher  message.Publisher
 	enqueuer   task.Enqueuer
-	billing    billingv1connect.BillingServiceClient
-	client     *http.Client
 	guard      *idempotency.Guard
 	inbox      *inbox.Inbox
+	archive    domain.ArchiveRepository
+	minimum    domain.AmountRule
 }
 
-// Pay charges first, then commits the order and its events.
+// Pay charges before the transaction, then commits the order and its events.
 func (a *Application) Pay(ctx context.Context, id string) error {
 	order, err := a.orders.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := order.Pay(); err != nil {
+	chargeID, err := a.payment.Charge(ctx, id, order.Total-a.discount.Discount(order)) // allowed: the Port runs before Within
+	if err != nil {
 		return err
 	}
-	if err := a.billing.Charge(ctx, id); err != nil { // allowed
+	if err := order.Pay(chargeID); err != nil {
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
@@ -49,68 +54,86 @@ func (a *Application) Pay(ctx context.Context, id string) error {
 	})
 }
 
-// PayAndPublish publishes from a helper inside the transaction.
-func (a *Application) PayAndPublish(ctx context.Context, id string) error {
+// PayInside charges inside the transaction.
+func (a *Application) PayInside(ctx context.Context, id string) error {
 	order, err := a.orders.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := order.Pay(); err != nil {
-		return err
-	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
+		chargeID, err := a.charge(ctx, order)
+		if err != nil {
+			return err
+		}
+		if err := order.Pay(chargeID); err != nil {
+			return err
+		}
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}
-		return a.announce(ctx)
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
 	})
 }
 
-func (a *Application) announce(ctx context.Context) error {
-	return a.publisher.Publish(ctx, message.Message{}) // want `message.Publisher.Publish runs inside a transaction callback`
+func (a *Application) charge(ctx context.Context, order *domain.Order) (string, error) {
+	amount := order.Total - a.discount.Discount(order) // allowed: the domain implements DiscountPolicy
+	return a.payment.Charge(ctx, order.ID, amount)     // want `the Port call domain.Payment.Charge runs inside a transaction callback`
 }
 
-// Place enqueues and charges inside DoWithin.
-func (a *Application) Place(ctx context.Context, id string) error {
-	order, err := domain.NewOrder(id)
-	if err != nil {
-		return err
-	}
-	_, _, err = idempotency.DoWithin(ctx, a.guard, idempotency.Request{Scope: "order.place"}, func(ctx context.Context) (string, error) {
-		if err := a.orders.Save(ctx, order); err != nil {
+// Cancel cancels an order once per request: after the replay gate it loads, cancels and saves.
+func (a *Application) Cancel(ctx context.Context, requestID, id string) error {
+	_, _, err := idempotency.DoWithin(ctx, a.guard, idempotency.Request{Scope: "order.cancel", Key: requestID}, func(ctx context.Context) (string, error) {
+		order, err := a.orders.Get(ctx, id) // allowed: the load follows the gate
+		if err != nil {
 			return "", err
 		}
-		if err := a.enqueuer.Enqueue(ctx, task.Task{}); err != nil { // want `task.Enqueuer.Enqueue runs inside a transaction callback`
+		if err := order.Cancel(); err != nil { // allowed
 			return "", err
 		}
-		if err := a.billing.Charge(ctx, id); err != nil { // want `RPC client call billingv1connect.BillingServiceClient.Charge runs inside`
+		if err := a.orders.Save(ctx, order); err != nil { // allowed
 			return "", err
 		}
-		return order.ID, a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+		return order.ID, a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // allowed
 	})
 	return err
 }
 
-// Receive calls HTTP inside a joined inbox callback.
-func (a *Application) Receive(ctx context.Context, messageID string) error {
-	order, err := domain.NewOrder(messageID)
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", nil)
-	if err != nil {
-		return err
-	}
+// CancelAndNotify notifies and enqueues a follow-up inside a joined inbox callback.
+func (a *Application) CancelAndNotify(ctx context.Context, messageID, id string) error {
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		_, err := a.inbox.JoinTx(ctx, "order.receive", messageID, func(ctx context.Context) error {
+		_, err := a.inbox.JoinTx(ctx, "order.cancel", messageID, func(ctx context.Context) error {
+			order, err := a.orders.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := order.Cancel(); err != nil {
+				return err
+			}
 			if err := a.orders.Save(ctx, order); err != nil {
 				return err
 			}
-			if _, err := a.client.Do(request); err != nil { // want `net/http Client.Do runs inside a transaction callback`
+			if err := a.notifier.NotifyCancelled(ctx, id); err != nil { // want `the Port call application.NotificationPort.NotifyCancelled runs inside`
+				return err
+			}
+			if err := a.enqueuer.Enqueue(ctx, task.Task{}); err != nil { // want `task.Enqueuer.Enqueue runs inside a transaction callback`
 				return err
 			}
 			return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
 		})
 		return err
+	})
+}
+
+// Archive checks the order's total and archives it in one transaction.
+func (a *Application) Archive(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if !a.minimum.Allow(order.Total) { // allowed: the domain implements AmountRule with Minimum
+			return nil
+		}
+		return a.archive.Save(ctx, order) // allowed: ArchiveRepository is a Repository whose Save comes from Saver
 	})
 }

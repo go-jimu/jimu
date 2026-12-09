@@ -13,7 +13,7 @@ var genericNames = map[string]bool{
 var entrypointAndPkgIsolation = Rule{
 	ID:        "arch/entrypoint-and-pkg-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and contracts",
+	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and another service's RPC contract belongs to the infrastructure of the context that calls it",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -32,11 +32,27 @@ var entrypointAndPkgIsolation = Rule{
 		},
 		{
 			from: inArea(project.AreaPkg),
-			to:   func(_ Source, t Target) bool { return t.Role.Area == project.AreaBusiness || t.Contract != nil },
+			to: func(_ Source, t Target) bool {
+				return t.Role.Area == project.AreaBusiness || t.Contract != nil && t.Role.Area != project.AreaExternal
+			},
 			Guidance: Guidance{
 				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
 				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",
 				Change:    "Keep the context-specific part in that context and let its module register it with internal/pkg",
+			},
+		},
+		{
+			from: inArea(project.AreaPkg),
+			to: func(_ Source, t Target) bool {
+				return t.Contract != nil && t.Contract.RPC && t.Role.Area == project.AreaExternal
+			},
+			found: func(s Source, t Target) string {
+				return s.Rel + " imports " + t.Path + ", another service's RPC contract"
+			},
+			Guidance: Guidance{
+				Design:    "Shared runtime calls another service, so a collaboration one context needs sits in the shared runtime",
+				Principle: "a context reaches another service through a Port that its infrastructure adapts",
+				Change:    "Declare a Port in the context that calls the service and implement it with the RPC client in that context's infrastructure",
 			},
 		},
 	}, nil),

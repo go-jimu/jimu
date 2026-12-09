@@ -173,6 +173,18 @@ func eitherSymbol(matchers ...func(*project.Model, types.Object) (string, bool))
 	}
 }
 
+// componentTypes matches the package-level types of the go-jimu/components package at sub.
+func componentTypes(sub string) func(*project.Model, types.Object) (string, bool) {
+	path := project.ComponentsModule + "/" + sub
+	return func(m *project.Model, obj types.Object) (string, bool) {
+		tn, ok := obj.(*types.TypeName)
+		if !ok || tn.Pkg() == nil || tn.Pkg().Path() != path || tn.Parent() != tn.Pkg().Scope() || !m.Recognises(path) {
+			return "", false
+		}
+		return tn.Pkg().Name() + "." + tn.Name(), true
+	}
+}
+
 func domainRepository(m *project.Model, obj types.Object) (string, bool) {
 	tn, ok := obj.(*types.TypeName)
 	if !ok || tn.Pkg() == nil || tn.Parent() != tn.Pkg().Scope() || !types.IsInterface(tn.Type()) {

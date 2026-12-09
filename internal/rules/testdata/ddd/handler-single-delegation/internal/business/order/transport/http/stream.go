@@ -3,6 +3,7 @@ package http
 
 import (
 	"context"
+	nethttp "net/http"
 
 	"example.com/svc/internal/business/order/application"
 )
@@ -35,5 +36,26 @@ func (s *Stream) WatchAndPay(ctx context.Context, id string) error {
 		return err
 	}
 	defer sub.Close()
-	return s.app.Pay(ctx, id) // want `WatchAndPay calls a second use case, application.Application.Pay`
+	return s.app.Pay(ctx, id) // want `WatchAndPay calls a second use case on one path, application.Application.Pay`
+}
+
+// Routes registers one route per use case.
+func (s *Stream) Routes(mux *nethttp.ServeMux) {
+	mux.HandleFunc("/pay", func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		_ = s.app.Pay(r.Context(), r.URL.Query().Get("id")) // allowed
+	})
+	mux.HandleFunc("/ship", func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		_ = s.app.Ship(r.Context(), r.URL.Query().Get("id")) // allowed: each route is a handler of its own
+	})
+}
+
+// Settle pays, then ships through a func literal it calls in place.
+func (s *Stream) Settle(ctx context.Context, id string) error {
+	ship := func() error {
+		return s.app.Ship(ctx, id) // want `Settle calls a second use case on one path, application.Application.Ship`
+	}
+	if err := s.app.Pay(ctx, id); err != nil {
+		return err
+	}
+	return ship()
 }

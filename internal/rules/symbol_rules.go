@@ -14,7 +14,8 @@ func notTestSupport(s Source) bool { return !strings.HasSuffix(path.Base(s.Path)
 
 var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",
-	Kind:      KindDesign,
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/transaction/xorm"},
 	Checks:    "business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
@@ -26,9 +27,8 @@ var noRawDBInBusiness = Rule{
 			match: known("xorm.Engine", "sql.DB", "pgxpool.Pool"),
 			where: inArea(project.AreaBusiness),
 			Guidance: Guidance{
-				Design:    "Business code holds a database handle outside the caller's transaction, so its reads and writes bypass the use case's unit of work",
-				Principle: "a use case's transaction spans every write it makes",
-				Change:    "Inject *jimuxorm.DB and query through db.Session(ctx), which joins the caller's transaction",
+				Design: "Statements on this handle run on the connection pool outside the use case's transaction, so their writes commit even when the transaction rolls back",
+				Change: "Inject *jimuxorm.DB and run each statement on db.Session(ctx), which joins the transaction ctx is in",
 			},
 		},
 	}),
@@ -37,7 +37,7 @@ var noRawDBInBusiness = Rule{
 var appTransactorOnly = Rule{
 	ID:        "tx/app-transactor-only",
 	Kind:      KindDesign,
-	Checks:    "application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport and domain use only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`",
+	Checks:    "application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport uses only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`, and leaves a `Transactor` it holds to `ddd/transport-thin-adapter`; domain leaves `transaction` to application (`arch/domain-denylist`)",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -55,10 +55,10 @@ var appTransactorOnly = Rule{
 		},
 		{
 			match: transactionMachinery,
-			where: inLayer(project.LayerTransport, project.LayerDomain),
+			where: inLayer(project.LayerTransport),
 			Guidance: Guidance{
-				Design:    "Transport or domain takes part in the transaction, so the use case that owns the unit of work is bypassed",
-				Principle: "application owns each transaction, and the other layers read only its outcome",
+				Design:    "Transport takes part in the transaction, so the use case that owns the unit of work is bypassed",
+				Principle: "application owns each transaction, and transport reads only its outcome",
 				Change:    "Let an application use case open and run the transaction, and match the transaction package's error values to choose protocol codes",
 			},
 		},
@@ -67,7 +67,7 @@ var appTransactorOnly = Rule{
 
 func transactionMachinery(_ *project.Model, obj types.Object) (string, bool) {
 	s, ok := symbolOf(obj)
-	if !ok || s.Path != project.ComponentsModule+"/transaction" || isErrorValue(obj) || isSymbol(obj, "transaction.Transactor") {
+	if !ok || s.Path != project.ComponentsModule+"/transaction" || isErrorValue(obj) || s.Name == "Transactor" || strings.HasPrefix(s.Name, "Transactor.") {
 		return "", false
 	}
 	return "transaction." + s.Name, true
@@ -129,14 +129,14 @@ var noExecInfoInDomain = Rule{
 var cqrsQueryReadOnly = Rule{
 	ID:        "ddd/cqrs-query-read-only",
 	Kind:      KindDesign,
-	Checks:    "`application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard and domain Repositories belong to use cases",
+	Checks:    "`application/query` reads through its own query repository; Transactor, Dispatcher, idempotency Guard, task Enqueuer, the `message/inbox` types and domain Repositories belong to use cases",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
 	Analyzer: symbolPolicy("ddd/cqrs-query-read-only", "Queries read; use cases write.", []symbolRow{
 		{
-			match: eitherSymbol(known("transaction.Transactor", "event.Dispatcher", "idempotency.Guard"), domainRepository),
+			match: eitherSymbol(known("transaction.Transactor", "event.Dispatcher", "idempotency.Guard", "task.Enqueuer"), componentTypes("message/inbox"), domainRepository),
 			where: inSub(project.LayerApplication, "query"),
 			Guidance: Guidance{
 				Design:    "The query service holds write-side machinery, so reads and writes share one model",

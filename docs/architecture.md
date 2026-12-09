@@ -31,7 +31,8 @@ flowchart LR
   every capability; template CI regenerates it and fails on a diff. Its
   example contexts and Kubernetes manifests are hand-written on top.
 - The only configuration is the optional exemption file. The network is used
-  only to ask the module proxy whether a dependency was retracted.
+  only to ask the module proxy whether a go-jimu dependency was retracted or
+  deprecated.
 
 ## Commands
 
@@ -202,12 +203,12 @@ mechanism and a new rule is usually a table row plus test data.
 | Import policy | source role → target role or dependency category, own or other context | `arch/*` |
 | Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `tx/app-transactor-only` |
 | Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `ddd/no-infra-tags-in-domain` |
-| Registered value | argument N of a call: constant, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
-| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA | `tx/*` |
+| Registered value | argument N of a call: a constant or a zero-argument call returning one, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
+| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
-Every rule carries metadata: ID (`group/name`) and deprecated aliases,
+Every rule carries metadata: ID (`group/name`),
 kind (see [principles.md](principles.md#rule-kinds)), severity, cost (`syntax`, `types`, `ssa`, `artifacts`, `network`), the
 capabilities or known symbols it needs, scope (`package` or `global`), its
 doc (an `explain` section for design and style rules, a go doc target,
@@ -282,14 +283,25 @@ too easily and a reviewer sees too rarely.
 flowchart LR
     c["components / contrib<br/>release a fix and<br/>retract the bad versions"] --> proxy[module proxy]
     r["go list -m -u -json"] -- query --> proxy
-    r --> crit["[critical] retraction<br/>every PR fails"]
-    r --> other["other retraction<br/>PRs changing go.mod fail,<br/>others warn"]
-    r --> dep["Deprecated<br/>warning"]
+    r --> crit["[critical] retraction<br/>health/retracted-deps:<br/>every full run fails"]
+    r --> other["other retraction<br/>health/retracted-deps when the change touches go.mod,<br/>health/stale-deps warns otherwise"]
+    r --> dep["Deprecated<br/>health/stale-deps warns"]
 ```
 
-- The rationale and a `go get` command come with the failure.
-- `GOPROXY=off` skips the check; an unreachable proxy warns locally and fails
-  when `CI=true`; partial runs never touch the network.
+- The rationale and a `go get` command come with the finding.
+- Both rules share one proxy query per run; partial runs never touch the
+  network.
+- A proxy jimu cannot ask is an environment problem, like the missing
+  merge-base of `contract/breaking`: `GOPROXY=off` skips both rules with a
+  notice; an unreachable proxy does the same locally, with the advice to
+  set `GOPROXY=off` offline, and is one environment error (exit 2) per run
+  when `CI=true`, with the advice to make the proxy reachable.
+- Unknown changed files are an environment problem too: when git cannot
+  list the files a change touches (a shallow clone without the base, no
+  `--base`), whether a retraction fails is undecided. With `CI=true` and a
+  retraction that a change to `go.mod` would fail, `health/retracted-deps`
+  is an environment error (exit 2) asking for the base to be fetched;
+  locally the retraction is a `health/stale-deps` warning.
 - Vulnerabilities go to the Go vulnerability database; the skeleton's CI runs
   `go run golang.org/x/vuln/cmd/govulncheck@<version>`.
 
@@ -301,8 +313,10 @@ flowchart LR
   tags. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`, contracts
-  that do not compile, no merge-base under `CI=true`). An environment
-  error in one `lint` rule that runs an external tool (`contract/breaking`)
+  that do not compile, and under `CI=true` no merge-base, an unreachable
+  module proxy, or unknown changed files with a retracted go-jimu
+  dependency). An environment error in one `lint` rule that runs an
+  external tool or the network (`contract/breaking`, the `health` rules)
   stops only that rule: `lint` still prints every other rule's findings and
   the summary on stdout, then the environment error on stderr, and exits 2.
 - No prompts; existing files are never overwritten.

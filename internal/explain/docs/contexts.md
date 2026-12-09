@@ -10,17 +10,17 @@ separately.
 
 ## Ports
 
-A context calls another context or system through a Port named after that
-collaborator, the channel, whose methods are the capabilities this context
-needs from it, with its own types in and out: a Domain-owned Port in
+A context calls another context or system, its collaborator, through a Port
+named after that collaborator, whose methods are the capabilities this
+context needs from it, with its own types in and out: a Domain-owned Port in
 `domain` when a domain decision needs the answer (`Billing.Authorize`), an
 Application Port with the `Port` suffix in `application` when only a use
 case does (`BillingPort`). A further need from the same collaborator becomes
 another method on that Port. The Port's adapter lives in
-`infrastructure`; it calls the authority's contract or client and
-translates that side's model and errors into ours, so the authority's types
-stay behind the Port. Facts the other side announces arrive as integration
-messages in transport.
+`infrastructure`; it calls the collaborator's contract or client and
+translates that side's model and errors into ours, so the collaborator's
+types stay behind the Port. Facts the other side announces arrive as
+integration messages in transport.
 
 ```go
 type billing struct{ client billingv1connect.BillingServiceClient }
@@ -53,12 +53,12 @@ the owner's infrastructure, others' transport and infrastructure; `task`:
 the owner's application and transport; external contracts: transport,
 infrastructure and the root package.
 
-## ddd/one-port-per-authority
+## ddd/one-port-per-collaborator
 
 Several Ports of one layer whose adapters depend on the same contract or
-client module split one collaborator by use case. What is the channel these
-Ports reach? Merge them into one Port named after it, with a method per
-capability, implemented by one adapter; a Domain-owned Port and an
+client module split one collaborator by use case. Which collaborator do
+these Ports reach? Merge them into one Port named after it, with a method
+per capability, implemented by one adapter; a Domain-owned Port and an
 Application Port may still reach the same collaborator.
 
 ## proto/layout-and-no-internal

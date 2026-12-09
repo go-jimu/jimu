@@ -20,7 +20,6 @@ import (
 
 var legacyFunc = rules.Rule{
 	ID:        "fake/legacy-func",
-	Aliases:   []string{"fake/old-func"},
 	Severity:  rules.SeverityError,
 	Mechanism: rules.MechCustom,
 	Cost:      rules.CostSyntax,
@@ -136,26 +135,12 @@ func TestFullRunReportsEveryRuleIncludingGlobalOnes(t *testing.T) {
 
 func TestRulesReportTheSeverityTheyDeclare(t *testing.T) {
 	res := run(t, []string{"./..."}, "", nil)
+	registry := append(rules.All(), legacyFunc, packageCount)
 	for _, d := range res.Diagnostics {
-		want := rules.SeverityError
-		if d.Rule == "fake/package-count" {
-			want = rules.SeverityWarning
+		r, _ := rules.Find(registry, d.Rule)
+		if d.Severity != r.Severity {
+			t.Errorf("%s reports %s, want its registered %s", d.Rule, d.Severity, r.Severity)
 		}
-		if d.Severity != want {
-			t.Errorf("%s reports %s, want %s", d.Rule, d.Severity, want)
-		}
-	}
-}
-
-func TestExemptionsAcceptADeprecatedRuleIDWithANotice(t *testing.T) {
-	res := run(t, []string{"./..."}, "alias.json", nil)
-	if slices.Contains(keys(res), "fake/legacy-func internal/business/order/domain/order.go") || res.Applied != 1 {
-		t.Errorf("diagnostics %q, applied %d: want the entry naming fake/old-func to absorb fake/legacy-func", keys(res), res.Applied)
-	}
-	if !slices.ContainsFunc(res.Warnings, func(w string) bool {
-		return strings.Contains(w, "fake/old-func") && strings.Contains(w, "fake/legacy-func")
-	}) {
-		t.Errorf("warnings = %q, want a notice pointing fake/old-func to fake/legacy-func", res.Warnings)
 	}
 }
 
@@ -242,10 +227,10 @@ func TestAnExpiredExemptionWithUnknownChangesIsAnEnvironmentErrorInCI(t *testing
 	}
 }
 
-func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testing.T) {
+func TestArtifactRuleRunsWithoutFactsAndReportsItsSeverity(t *testing.T) {
 	heuristic := rules.Rule{
 		ID:        "fake/heuristic",
-		Severity:  rules.SeverityError,
+		Severity:  rules.SeverityWarning,
 		Mechanism: rules.MechArtifact,
 		Cost:      rules.CostArtifacts,
 		Scope:     rules.ScopeGlobal,
@@ -255,7 +240,7 @@ func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testin
 			}
 			return []rules.Finding{
 				{Position: positionIn(m.Root, "go.mod"), Message: "certain"},
-				{Position: positionIn(m.Root, "go.mod"), Message: "guess", Severity: rules.SeverityWarning},
+				{Position: positionIn(m.Root, "go.mod"), Message: "guess"},
 			}
 		}},
 	}
@@ -268,8 +253,8 @@ func TestArtifactRuleRunsWithoutFactsAndKeepsHeuristicFindingsWarnings(t *testin
 	for _, d := range res.Diagnostics {
 		got[d.Message] = d.Severity
 	}
-	if got["certain"] != rules.SeverityError || got["guess"] != rules.SeverityWarning {
-		t.Errorf("severities = %v, want certain error and guess warning", got)
+	if len(got) != 2 || got["certain"] != rules.SeverityWarning || got["guess"] != rules.SeverityWarning {
+		t.Errorf("severities = %v, want both findings at the rule's warning", got)
 	}
 }
 

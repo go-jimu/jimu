@@ -22,3 +22,13 @@ func Force(order *domain.Order) *string {
 	order.Lines[0] = "first" // want `assigns domain.Order.Lines outside domain`
 	return &order.ID         // want `takes the address of domain.Order.ID outside domain`
 }
+
+// Move changes an address parsed by its factory.
+func Move(addr *domain.Address, city string) {
+	addr.City = city // want `assigns domain.Address.City outside domain`
+}
+
+// Discount adjusts plain data that only domain operations combine.
+func Discount(m *domain.Money) {
+	m.Cents -= 10 // allowed: Money has no factory, Sum is an operation
+}

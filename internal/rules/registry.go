@@ -22,6 +22,7 @@ var registry = []Rule{
 	singleAggregatePerWithin,
 	noBackgroundCtxInWithin,
 	noExternalIOInWithin,
+	outcomeUnknownBeforeCancel,
 	dispatchInsideTx,
 	publishPureTranslation,
 	markDoneTail,
@@ -37,15 +38,17 @@ var registry = []Rule{
 	noExecInfoInDomain,
 	middlewareOrder,
 	retryPredicateSafety,
-	fsmContractRules,
+	fsmMustFreeze,
+	fsmStateLabelFormat,
+	fsmTransitionsOutsideInfra,
+	contextModuleShape,
+	handlersBoundInModule,
 	lastInFxOptions,
 	runtimeNameUnique,
 	noInit,
-	contextModuleShape,
-	handlersBoundInModule,
 	handlerSingleDelegation,
 	noInfraTagsInDomain,
-	noValidateTagsOutsideDomain,
+	validateTagsInDomainOrTransport,
 	changeThroughMethods,
 	createThroughFactory,
 	pureMapping,
@@ -54,15 +57,15 @@ var registry = []Rule{
 	cqrsQueryReadOnly,
 	transportThinAdapter,
 	portNoLifecycleMethods,
-	outcomeUnknownBeforeCancel,
 	noWrapperForAdoptedContracts,
-	onePortPerAuthority,
+	onePortPerCollaborator,
 	oopsAtOrigin,
 	noPIIInLogsOrOops,
 	useCtxAndLoggingError,
 	noLogAndReturn,
 	tableOwner,
 	tableOwnerExclusive,
+	sqlCrossOwner,
 	columnsByTableRole,
 	patchHeader,
 	prohibitedTypesAndDDL,
@@ -76,6 +79,7 @@ var registry = []Rule{
 	publicNoSecretFields,
 	componentsV1,
 	retractedDeps,
+	staleDeps,
 	readmePointers,
 }
 
@@ -84,27 +88,18 @@ func All() []Rule {
 	return append([]Rule(nil), registry...)
 }
 
-// Lookup returns the registered rule whose ID or deprecated alias is id.
+// Lookup returns the registered rule whose ID is id.
 func Lookup(id string) (Rule, bool) {
 	return Find(registry, id)
 }
 
-// Find returns the rule in rules whose ID or deprecated alias is id.
+// Find returns the rule in rules whose ID is id.
 func Find(rules []Rule, id string) (Rule, bool) {
-	for _, r := range rules {
-		if r.ID == id || slices.Contains(r.Aliases, id) {
-			return r, true
-		}
+	i := slices.IndexFunc(rules, func(r Rule) bool { return r.ID == id })
+	if i < 0 {
+		return Rule{}, false
 	}
-	return Rule{}, false
-}
-
-// Renamed returns the notice for configuration that names rule r by its deprecated alias.
-func Renamed(alias string, r Rule) string {
-	return Message(alias+" is a deprecated ID of "+r.ID, Guidance{
-		Design: "Configuration names each rule by its current ID",
-		Change: "Write " + r.ID + " in place of " + alias,
-	})
+	return rules[i], true
 }
 
 // Groups returns the names of the groups that have registered rules, sorted.
@@ -132,19 +127,14 @@ func InGroup(group string) []Rule {
 	return out
 }
 
-// Select returns the rules matched by comma-separated rule IDs or group/* patterns (an empty selector selects all), the items that match none, and a notice per deprecated alias.
-func Select(selector string) ([]Rule, []string, []string) {
-	return selectIn(registry, selector)
-}
-
-func selectIn(registry []Rule, selector string) ([]Rule, []string, []string) {
+// Select returns the rules matched by comma-separated rule IDs or group/* patterns (an empty selector selects all) and the items that match none.
+func Select(selector string) ([]Rule, []string) {
 	if strings.TrimSpace(selector) == "" {
-		return append([]Rule(nil), registry...), nil, nil
+		return append([]Rule(nil), registry...), nil
 	}
 	var (
 		out     []Rule
 		unknown []string
-		notices []string
 		picked  = map[string]bool{}
 	)
 	for _, item := range strings.Split(selector, ",") {
@@ -153,9 +143,6 @@ func selectIn(registry []Rule, selector string) ([]Rule, []string, []string) {
 		if len(matched) == 0 {
 			unknown = append(unknown, item)
 		}
-		if len(matched) == 1 && matched[0].ID != item && !strings.HasSuffix(item, "/*") {
-			notices = append(notices, Renamed(item, matched[0]))
-		}
 		for _, r := range matched {
 			if !picked[r.ID] {
 				picked[r.ID] = true
@@ -163,7 +150,7 @@ func selectIn(registry []Rule, selector string) ([]Rule, []string, []string) {
 			}
 		}
 	}
-	return out, unknown, notices
+	return out, unknown
 }
 
 func matchSelector(registry []Rule, item string) []Rule {

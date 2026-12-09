@@ -124,27 +124,13 @@ func runsBefore(a, b ssa.Instruction) bool {
 			}
 		}
 	}
-	seen := map[*ssa.BasicBlock]bool{}
-	queue := append([]*ssa.BasicBlock(nil), a.Block().Succs...)
-	for len(queue) > 0 {
-		blk := queue[0]
-		queue = queue[1:]
-		if seen[blk] {
-			continue
-		}
-		seen[blk] = true
-		if blk == b.Block() {
-			return true
-		}
-		queue = append(queue, blk.Succs...)
-	}
-	return false
+	return reaches(a.Block().Succs, b.Block())
 }
 
 var singleAggregatePerWithin = Rule{
 	ID:        "tx/single-aggregate-per-within",
 	Kind:      KindDesign,
-	Checks:    "each `Within` saves one aggregate: one Repository `Save` per transaction",
+	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one `Save` called on a Repository, and a `Save` in a loop, or in a helper called in a loop, counts as many",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -152,28 +138,51 @@ var singleAggregatePerWithin = Rule{
 	Scope:     ScopePackage,
 	Analyzer: regionRule("tx/single-aggregate-per-within", "A transaction saves one aggregate.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
 		rep := newReporter(pass)
+		g := Guidance{
+			Design:    "The transaction spans several aggregates, so the consistency boundary between them is missing",
+			Principle: txPrinciple + ", and other aggregates follow through Domain Events",
+			Change:    "Save the other aggregates from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when they must change atomically",
+		}
 		for _, region := range r.Regions {
-			saves := 0
-			for _, c := range region.Calls {
-				if !isRepositorySave(c.Callee) {
-					continue
+			saves := newPathCounter(func(call ssa.CallInstruction) bool {
+				return isRepositorySave(call.Common())
+			}, regionInline(r.SSA.Pkg))
+			for _, save := range saves.Repeats(region.Callback) {
+				found := "a second Repository Save runs on the same path of the transaction"
+				if saves.Looped(save) {
+					found = "Repository Save runs in a loop inside the transaction"
 				}
-				if saves++; saves > 1 {
-					rep.report(c.Site.Pos(), "a second Repository Save runs in the same transaction", Guidance{
-						Design:    "The transaction spans two aggregates, so the consistency boundary between them is missing",
-						Principle: txPrinciple + ", and other aggregates follow through Domain Events",
-						Change:    "Save this aggregate from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when both must change atomically",
-					})
-				}
+				rep.report(save.Pos(), found, g)
 			}
 		}
 	}),
 }
 
+func regionInline(pkg *ssa.Package) func(ssa.Instruction) *ssa.Function {
+	return func(instr ssa.Instruction) *ssa.Function {
+		call, ok := instr.(ssa.CallInstruction)
+		if !ok {
+			return nil
+		}
+		if kind, cb, _ := txCallback(call); kind != 0 {
+			if cb == nil || firstCtx(call.Common(), nil) == ctxDetached {
+				return nil
+			}
+			return cb
+		}
+		callee, _ := funcValue(call.Common().Value)
+		if call.Common().IsInvoke() || callee == nil || !followsIn(pkg, callee) {
+			return nil
+		}
+		return callee
+	}
+}
+
 var noBackgroundCtxInWithin = Rule{
 	ID:        "tx/no-background-ctx-in-within",
-	Kind:      KindDesign,
-	Checks:    "inside a transaction callback, repositories and dispatchers get the callback's ctx",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: project.ComponentsModule + "/transaction"},
+	Checks:    "inside a transaction callback, the same-package functions and func literals it calls included, repositories and dispatchers get the callback's ctx or a ctx derived from it; func literals handed to other functions lie outside the check",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -183,48 +192,55 @@ var noBackgroundCtxInWithin = Rule{
 		rep := newReporter(pass)
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
-				if !takesTxCtx(c.Callee) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
+				if !takesTxCtx(c.Site.Common()) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
 					continue
 				}
-				found := callName(c.Callee) + " inside a transaction callback gets a ctx from outside the callback"
+				found := siteName(c.Site.Common()) + " inside a transaction callback gets a ctx from outside the callback"
 				if c.Ctx == ctxBackground {
-					found = callName(c.Callee) + " inside a transaction callback gets context.Background() or TODO()"
+					found = siteName(c.Site.Common()) + " inside a transaction callback gets context.Background() or TODO()"
 				}
 				rep.report(c.Site.Pos(), found, Guidance{
-					Design:    "The call leaves the transaction the callback opened, so its write commits apart from the aggregate",
-					Principle: txPrinciple + "; the callback's ctx carries the transaction",
-					Change:    "Pass the callback's ctx parameter",
+					Design: "A ctx from outside the callback lies outside the transaction, so the call runs on the connection pool and its write commits even when the transaction rolls back",
+					Change: "Pass the callback's ctx parameter",
 				})
 			}
 		}
 	}),
 }
 
-func takesTxCtx(f *types.Func) bool {
+func takesTxCtx(common *ssa.CallCommon) bool {
+	f := calleeFunc(common)
 	if f == nil {
 		return false
 	}
-	return isRepositoryType(recvType(f)) || isDispatch(f) || isSymbol(f, "outbox.MarkDone", "inbox.Inbox.JoinTx")
+	return isRepositoryType(siteRecv(common)) || isDispatch(f) || isSymbol(f, "outbox.MarkDone", "inbox.Inbox.JoinTx")
 }
 
 var noExternalIOInWithin = Rule{
 	ID:        "tx/no-external-io-in-within",
 	Kind:      KindDesign,
-	Checks:    "`Within`/`DoWithin` callbacks hold database writes; `Publish`, `Enqueue`, generated RPC clients and `http.Client` run before the transaction or after commit",
+	Checks:    "`Within`/`DoWithin` callbacks call Repositories, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` and idempotency, and domain code, Ports the context's `domain` package implements included, generic types among them; other Domain and Application Ports, named by the interface the call is made on, and `task.Enqueuer.Enqueue` run before the transaction or after commit",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapTransaction},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("tx/no-external-io-in-within", "Transaction callbacks hold database writes only.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
+	Analyzer: regionRule("tx/no-external-io-in-within", "Transaction callbacks hold the work that commits together.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
-				if what := externalIO(m, c.Callee); what != "" {
-					rep.report(c.Site.Pos(), what+" runs inside a transaction callback", Guidance{
+				switch {
+				case isSymbol(c.Callee, "task.Enqueuer.Enqueue"):
+					rep.report(c.Site.Pos(), callName(c.Callee)+" runs inside a transaction callback", Guidance{
+						Design:    "The task queue receives the task before the transaction commits, so a rollback leaves the task queued for a change the database discarded",
+						Principle: externalIOPrinciple,
+						Change:    "Raise a Domain Event in the transaction and enqueue the task from a must-run Event Handler after commit",
+					})
+				case isOutboundPort(m, pass.Pkg, siteRecv(c.Site.Common())):
+					rep.report(c.Site.Pos(), "the Port call "+siteName(c.Site.Common())+" runs inside a transaction callback", Guidance{
 						Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
-						Principle: "a transaction callback holds the writes that commit together, Save then DispatchAll",
-						Change:    "Call it before the transaction, or let a must-run Event Handler call it after commit",
+						Principle: externalIOPrinciple,
+						Change:    "Call the Port before Within and pass its answer to the domain command, or call it after commit from a must-run Event Handler; a Port that writes in this transaction is a Repository and carries the Repository suffix",
 					})
 				}
 			}
@@ -232,24 +248,103 @@ var noExternalIOInWithin = Rule{
 	}),
 }
 
-var httpCalls = map[string]bool{"Do": true, "Get": true, "Post": true, "PostForm": true, "Head": true}
+const externalIOPrinciple = "a transaction callback holds the work that commits together, and other systems are called before it or after commit"
 
-func externalIO(m *project.Model, f *types.Func) string {
-	if f == nil || f.Pkg() == nil {
-		return ""
+func isOutboundPort(m *project.Model, from *types.Package, recv types.Type) bool {
+	n := namedTypeOf(recv)
+	if n == nil || n.Obj().Pkg() == nil || !types.IsInterface(n) || isRepositoryType(n) {
+		return false
 	}
-	if isSymbol(f, "message.Publisher.Publish", "task.Enqueuer.Enqueue") {
-		return callName(f)
+	role := m.Role(n.Obj().Pkg().Path())
+	if role.Area != project.AreaBusiness || (role.Layer != project.LayerDomain && role.Layer != project.LayerApplication) {
+		return false
 	}
-	if f.Pkg().Path() == "net/http" && httpCalls[f.Name()] {
-		return "net/http " + objectSymbol(f).Name
+	iface, _ := n.Underlying().(*types.Interface)
+	for _, pkg := range contextDomains(m, role.Context, n.Obj().Pkg(), from) {
+		if implementsIn(pkg, iface) {
+			return false
+		}
 	}
-	n := namedTypeOf(recvType(f))
-	if n == nil || n.Obj().Pkg() == nil || !strings.HasSuffix(n.Obj().Name(), "Client") {
-		return ""
+	return true
+}
+
+func contextDomains(m *project.Model, context string, pkgs ...*types.Package) []*types.Package {
+	seen := map[*types.Package]bool{}
+	var out []*types.Package
+	for _, pkg := range pkgs {
+		for _, p := range append([]*types.Package{pkg}, pkg.Imports()...) {
+			role := m.Role(p.Path())
+			if !seen[p] && role.Area == project.AreaBusiness && role.Context == context && role.Layer == project.LayerDomain {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
 	}
-	if _, ok := m.Contract(n.Obj().Pkg().Path()); ok {
-		return "the RPC client call " + callName(f)
+	return out
+}
+
+func implementsIn(pkg *types.Package, iface *types.Interface) bool {
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		n, named := tn.Type().(*types.Named)
+		if !named || types.IsInterface(n) {
+			continue
+		}
+		if n.TypeParams().Len() > 0 && genericImplements(n, iface) || types.Implements(n, iface) || types.Implements(types.NewPointer(n), iface) {
+			return true
+		}
 	}
-	return ""
+	return false
+}
+
+// genericImplements reports whether some instantiation of the generic type n can have iface's methods, a type parameter matching any type.
+func genericImplements(n *types.Named, iface *types.Interface) bool {
+	for m := range iface.Methods() {
+		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(n), false, m.Pkg(), m.Name())
+		f, ok := obj.(*types.Func)
+		if !ok || !sameShape(f.Signature().Params(), m.Signature().Params()) || !sameShape(f.Signature().Results(), m.Signature().Results()) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameShape(got, want *types.Tuple) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for i := range got.Len() {
+		if !types.Identical(got.At(i).Type(), want.At(i).Type()) && !mentionsTypeParam(got.At(i).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+func mentionsTypeParam(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Pointer:
+		return mentionsTypeParam(t.Elem())
+	case *types.Slice:
+		return mentionsTypeParam(t.Elem())
+	case *types.Array:
+		return mentionsTypeParam(t.Elem())
+	case *types.Chan:
+		return mentionsTypeParam(t.Elem())
+	case *types.Map:
+		return mentionsTypeParam(t.Key()) || mentionsTypeParam(t.Elem())
+	case *types.Named:
+		for arg := range t.TypeArgs().Types() {
+			if mentionsTypeParam(arg) {
+				return true
+			}
+		}
+	}
+	return false
 }
