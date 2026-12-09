@@ -33,7 +33,8 @@ func tableChange(dir, schemaPath string, data Data) ([]byte, plan.File, error) {
 	if err != nil {
 		return nil, plan.File{}, err
 	}
-	if !bytes.Contains(text, []byte("CREATE TABLE")) {
+	create := bytes.Index(text, []byte("CREATE TABLE"))
+	if create < 0 {
 		return nil, plan.File{}, fmt.Errorf("%s holds no CREATE TABLE for the patch", skeleton.Table)
 	}
 	header, err := render.Text(skeleton.FS, skeleton.Patch, data)
@@ -47,7 +48,7 @@ func tableChange(dir, schemaPath string, data Data) ([]byte, plan.File, error) {
 	}
 	patch := plan.File{
 		Path: fmt.Sprintf("%s/%04d_create_%s.sql", patchDir, number, data.Name),
-		Data: append(header, text[bytes.Index(text, []byte("CREATE TABLE")):]...),
+		Data: append(header, text[create:]...),
 	}
 	schema := bytes.Clone(src)
 	if len(schema) > 0 && schema[len(schema)-1] != '\n' {
