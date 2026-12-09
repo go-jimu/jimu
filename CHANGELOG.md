@@ -34,6 +34,28 @@
   tables test them against the contrib store schema.
 - Added: the skeleton's CI runs `make vulncheck`, which runs govulncheck
   with `go run`, so it stays out of the service's `go.mod`.
+- Added: the skeleton's `make lint` runs golangci-lint after
+  `go tool jimu lint`, through `go run` at `GOLANGCI_LINT_VERSION`
+  (v2.15.0), with a `.golangci.yml` carrying the general Go checks jimu
+  leaves to it: `forbidigo` asks for `uuid.NewV7` over `uuid.New` and
+  `uuid.NewString`, `depguard` names the successor of each retired module
+  (`github.com/pkg/errors` and others) and keeps test support packages
+  (`mysqltest`, the components `*test` packages, `net/http/httptest`) in
+  `_test.go` files and other test support packages, and `gosec` checks
+  `http.Server` timeouts only (G112, G114). Integration-tagged files are
+  linted too. Skeleton tests now close what they open with checked or
+  explicitly discarded errors and use `attribute.Value.String`.
+- Added: `jimu new --owner @org/team` (or `@user`) writes
+  `.github/CODEOWNERS` naming that owner for `jimu.lint.json`, the
+  `Makefile`, `.github/` and `migrations/`; without `--owner` no
+  CODEOWNERS is written, and a value in neither form exits 2.
+- Added: for the table it appends to `schema.sql`, `jimu add` also writes
+  `migrations/<db>/patches/<NNNN>_create_<name>.sql`, numbered after the
+  highest existing patch and headed by `Intent`, `Compatibility` and
+  `Reversal`, so the merge-base schema plus the patches still builds
+  `schema.sql` and existing databases gain the table. A failed `add`
+  removes the patch with the rest; the `add` end-to-end test runs the
+  schema replay check again.
 - Added: `jimu lint` runs the rules on a service. It loads packages with
   the `integration` build tag and test files, builds the project model
   (package roles, capabilities, known components symbols, contracts
