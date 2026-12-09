@@ -26,9 +26,9 @@ in go-jimu/jimu#1.
   becomes stable (error) in the next minor version.
 - **Docs**: write for agents. Package docs live in `doc.go`; a function doc
   is one sentence; no comments inside function bodies.
-- **Wording**: diagnostics, `explain` documents and command output state
-  the target and the change that reaches it; see "Guiding wording" in
-  `docs/architecture.md`.
+- **Wording**: diagnostics and `explain` documents lead from what was found
+  to the design problem it reveals and the design change that resolves it;
+  see "Guiding wording" in `docs/architecture.md`.
 - **Releases**: the branch prefix picks the version bump (`major/` or
   `breaking/` major, `release/` minor, anything else patch). The
   `CHANGELOG.md` heading is the version the merge will be tagged.
