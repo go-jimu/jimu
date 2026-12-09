@@ -45,6 +45,7 @@ type Model struct {
 	contexts     map[string]bool
 	pkgs         map[string]bool
 	names        map[string]string
+	modules      map[string]string
 }
 
 // ErrNoPackages reports patterns that match no package.
@@ -77,7 +78,7 @@ func buildFlags() []string {
 func newModel(pkgs []*packages.Package) (*Model, error) {
 	m := &Model{
 		contracts: map[string]Contract{}, capabilities: map[Capability]bool{}, imported: map[string]bool{},
-		contexts: map[string]bool{}, pkgs: map[string]bool{}, names: map[string]string{},
+		contexts: map[string]bool{}, pkgs: map[string]bool{}, names: map[string]string{}, modules: map[string]string{},
 	}
 	for _, pkg := range pkgs {
 		if pkg.Module != nil && pkg.Module.Main && m.Module == "" {
@@ -85,6 +86,9 @@ func newModel(pkgs []*packages.Package) (*Model, error) {
 		}
 		for _, imp := range pkg.Imports {
 			m.addImport(imp.PkgPath)
+			if imp.Module != nil && !imp.Module.Main {
+				m.modules[imp.PkgPath] = imp.Module.Path
+			}
 		}
 	}
 	if m.Module == "" {
@@ -183,6 +187,11 @@ func (m *Model) Role(importPath string) Role {
 func (m *Model) Contract(importPath string) (Contract, bool) {
 	c, ok := m.contracts[importPath]
 	return c, ok
+}
+
+// ModuleOf returns the path of the dependency module providing the imported package at importPath, or "" for the standard library and the service's own packages.
+func (m *Model) ModuleOf(importPath string) string {
+	return m.modules[importPath]
 }
 
 // Has reports whether the service uses a capability.

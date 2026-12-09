@@ -99,6 +99,7 @@ change as the rule.
 | `ddd/convert-copy-mutable-fields` | `convert.go` copies `[]byte`, slices and maps | warning | custom | types | always | implemented |
 | `ddd/interface-compile-assertion` | infrastructure adapters and connectrpc handlers assert `var _ Port = (*impl)(nil)` and `New*` returns the interface | warning | custom | syntax | always | implemented |
 | `ddd/no-wrapper-for-adopted-contracts` | code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them | warning | custom | types | always | implemented |
+| `ddd/one-port-per-authority` | a context reaches each authority, the contract or client module its Port adapters depend on, through one Port per layer (domain, application) named after the channel; adapters reaching only `net/http` stay out of scope | warning | custom | types | always | implemented |
 
 ## Errors, logging, observability and security
 

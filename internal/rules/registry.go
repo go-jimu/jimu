@@ -68,6 +68,7 @@ var registry = []Rule{
 	outcomeUnknownBeforeCancel,
 	interfaceCompileAssertion,
 	noWrapperForAdoptedContracts,
+	onePortPerAuthority,
 	eventValidateReceiver,
 	publishPureTranslation,
 	fingerprintNoSecret,

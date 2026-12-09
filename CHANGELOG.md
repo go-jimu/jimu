@@ -197,6 +197,14 @@
   reports a wrap of an error the module already wrapped at its origin, and
   accepts the first wrap of a library error a private helper passes through.
   `sql/query-shape` activates with the `schema` capability.
+- Added: `ddd/one-port-per-authority` (warning) groups a context's Ports by
+  owning layer (domain, application) and authority, the contract or client
+  module their infrastructure adapters depend on, and reports each Port of
+  a group with more than one, as when one adapter implements several Ports:
+  Ports follow the collaborator and expose its capabilities as methods.
+  Adapters reaching only `net/http`, persistence and go-jimu components are
+  not judged. The project model records the module of each imported
+  package for it.
 - Added: `health/retracted-deps` asks the module
   proxy (`go list -m -u -retracted`) about the go-jimu modules and jimu a
   service selects on every full run: a `[critical]` retraction fails every

@@ -10,22 +10,24 @@ separately.
 
 ## Ports
 
-A context calls another context or system through a Port named after the
-caller's need, with its own types in and out: a Domain-owned Port in
-`domain` when a domain decision needs the answer (`Payments.Authorize`), an
+A context calls another context or system through a Port named after that
+collaborator, the channel, whose methods are the capabilities this context
+needs from it, with its own types in and out: a Domain-owned Port in
+`domain` when a domain decision needs the answer (`Billing.Authorize`), an
 Application Port with the `Port` suffix in `application` when only a use
-case does. Its adapter lives in `infrastructure`, named after the Port; it
-calls the authority's contract or client and translates that side's model
-and errors into ours, so the authority's types never cross the Port. Facts
-the other side announces arrive as integration messages in
-`transport/messagehandler`.
+case does (`BillingPort`). A further need from the same collaborator becomes
+another method on that Port. The Port's adapter lives in
+`infrastructure`; it calls the authority's contract or client and
+translates that side's model and errors into ours, so the authority's types
+stay behind the Port. Facts the other side announces arrive as integration
+messages in `transport/messagehandler`.
 
 ```go
-type payments struct{ client billingv1connect.BillingServiceClient }
+type billing struct{ client billingv1connect.BillingServiceClient }
 
-var _ domain.Payments = (*payments)(nil)
+var _ domain.Billing = (*billing)(nil)
 
-func (a *payments) Authorize(ctx context.Context, orderID string, amount domain.Money) error {
+func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.Money) error {
 	_, err := a.client.Charge(ctx, &billingv1.ChargeRequest{OrderId: orderID, Amount: amount.Cents()})
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 		return oops.Wrap(domain.ErrPaymentDeclined)
@@ -39,9 +41,8 @@ func (a *payments) Authorize(ctx context.Context, orderID string, amount domain.
 An import of another context's package borrows its model. Does this context
 need an answer from the other, or a reaction to something that happened
 there? An answer is a Port with its adapter in infrastructure, a reaction is
-an integration message,
-and a shared value type is modelled in each context. A task contract stays
-with its owner.
+an integration message, and a shared value type is modelled in each context.
+A task contract stays with its owner.
 
 ## arch/contract-visibility
 
@@ -52,6 +53,14 @@ the model. Which edge does this code sit on? `private`/`public`: owner's
 adapters; `task`:
 owner's `application/task` and `taskhandler`; external contracts: transport,
 infrastructure and `<ctx>.go`.
+
+## ddd/one-port-per-authority
+
+Several Ports of one layer whose adapters depend on the same contract or
+client module split one collaborator by use case. What is the channel these
+Ports reach? Merge them into one Port named after it, with a method per
+capability, implemented by one adapter; a Domain-owned Port and an
+Application Port may still reach the same collaborator.
 
 ## proto/layout-and-no-internal
 

@@ -60,6 +60,12 @@ func TestLoadDescribesTheService(t *testing.T) {
 	if _, ok := p.Model.Contract("example.com/svc/gen/billing/task/v1"); !ok {
 		t.Errorf("a full load recognises contracts among its own packages")
 	}
+	if got := p.Model.ModuleOf("github.com/go-jimu/components/transaction"); got != "github.com/go-jimu/components" {
+		t.Errorf("ModuleOf(components/transaction) = %q, want github.com/go-jimu/components", got)
+	}
+	if got := p.Model.ModuleOf("context"); got != "" {
+		t.Errorf("ModuleOf(context) = %q, want none for the standard library", got)
+	}
 }
 
 func TestLoadAnalysesEachFileOnce(t *testing.T) {
