@@ -1,0 +1,141 @@
+# Rules
+
+The catalog of `jimu lint` rules: the v1 baseline from go-jimu/jimu#2 plus
+the rules decided in go-jimu/jimu#1. IDs are `group/name` and are a public
+contract once released: never renamed or removed, only deprecated with an
+alias.
+
+Columns:
+
+- **Mechanism**: the engine mechanism that carries the rule (see
+  [architecture.md](architecture.md#lint-engine)): `import`, `symbol`, `tag`,
+  `registry` (registered values), `tx` (transaction regions), `artifact`
+  (artifact join), `custom`, `buf`, `network`.
+- **Cost**: what the rule needs loaded: `syntax`, `types`, `ssa`,
+  `artifacts`, `network`.
+- **When**: `always`, or the capability or known symbols that activate it.
+- **Status**: `planned`, `experimental` (warns), `stable` (fails),
+  `deprecated`, or `superseded` (replaced by a mechanism; never shipped).
+
+When a rule is implemented, update its row in the same change. Once the rule
+registry exists in code, it becomes the source and a test keeps this table in
+step with it.
+
+## arch: architecture and dependency boundaries
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `arch/context-isolation` | `internal/business/<A>` does not import `internal/business/<B>` or `<B>`'s task contract | error | import | syntax | always | planned |
+| `arch/layer-direction` | domain imports only its own domain; application not infrastructure, transport or `internal/pkg`; transport not infrastructure or `internal/pkg`; infrastructure not transport | error | import | syntax | always | planned |
+| `arch/domain-denylist` | domain does not import other layers, contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog`, or RPC, ORM, broker, DI or OTel SDKs; value and algorithm libraries are allowed | error | import | syntax | always | planned |
+| `arch/core-no-contrib-or-sdk` | application and transport import no `go-jimu/contrib` or storage, messaging or task drivers; application imports no `components/message` (except `message/inbox`) or `event/outbox/publish` | error | import | syntax | always | planned |
+| `arch/provider-placement` | kafka/franz-go only in `internal/pkg/messagebus`; asynq/redis only in `internal/pkg/task`; xorm/pgx/mysql only in infrastructure and `internal/pkg/database`; connect servers only in `transport/connectrpc` and `internal/pkg/connectrpc`; fx only in `<context>.go`, `internal/pkg`, `cmd` | error | import | syntax | always | planned |
+| `arch/contract-visibility` | private/public contracts only in the owning context's transport and other contexts' ACL; integration only in the owner's `publication` and others' messagehandler; task only in the owner's `application/task` and taskhandler; unconventionally named external contracts only in transport and infrastructure | error | import | types | always | planned |
+| `arch/entrypoint-and-pkg-isolation` | `cmd/*` imports only context root packages; `internal/pkg/*` imports no business package or contract | error | import | syntax | always | planned |
+| `arch/no-generic-package-names` | contexts contain only the conventional layer packages; no `common`, `shared`, `utils`, `models` | error | import | syntax | always | planned |
+| `arch/forbidden-deps` | retired or conflicting modules are not imported, such as `github.com/pkg/errors` | error | import | syntax | always | planned |
+| `test/no-prod-import-test-pkgs` | non-test files import no `*test` support packages (`mysqltest`, `outboxtest`, `inboxtest`, `idempotencytest`, `transactiontest`) | error | import | syntax | always | planned |
+
+## Reliability contracts and runtime
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `tx/no-raw-db-in-business` | business infrastructure holds no raw `*xorm.Engine`, `*sql.DB` or `*pgxpool.Pool`; reads and writes go through `DB.Session(ctx)` | error | symbol | types | transaction | planned |
+| `tx/app-transactor-only` | application depends on `transaction.Transactor`, never `*transaction.Manager` | error | symbol | types | transaction | planned |
+| `tx/no-nested-within` | a use case opens one `Within`/`DoWithin`; no nested `Within` without `transaction.Detach(ctx)` | error | tx | ssa | transaction | planned |
+| `tx/single-aggregate-per-within` | at most one Repository `Save` per `Within` | error | tx | ssa | transaction | planned |
+| `tx/no-background-ctx-in-within` | inside a transaction callback, repositories and dispatchers get the callback's ctx, not an outer ctx, `context.Background()` or `TODO()` | error | tx | ssa | transaction | planned |
+| `tx/no-external-io-in-within` | no `Publish`, `Enqueue`, generated RPC client or `http.Client` call inside `Within`/`DoWithin` | error | tx | ssa | transaction | planned |
+| `outbox/event-json-tags` | exported fields of domain types implementing `event.Event` carry explicit snake_case `json` tags | error | tag | types | always | planned |
+| `outbox/event-validate-receiver` | value-type events implementing `Validate() error` use a value receiver | error | custom | types | event | planned |
+| `outbox/dispatch-inside-tx` | `Save` and `DispatchAll` share one `Within`/`DoWithin` | error | tx | ssa | outbox | planned |
+| `outbox/publish-pure-translation` | `publish.Bind` translators do not call `time.Now()` and set `OccurredAt` and `Payload` | error | custom | types | outbox | planned |
+| `outbox/handler-name-unique` | `outbox.Bind`/`publish.Bind` handler names are constants, unique in the repository | error | registry | types | outbox | planned |
+| `outbox/markdone-tail` | `outbox.MarkDone(ctx)` is the last step inside the transaction callback | warning | tx | ssa | outbox | planned |
+| `idempotency/snapshot-json-tags` | exported fields of `DoWithin[Res]`/`Do[Res]` results carry explicit `json` tags | error | tag | types | idempotency | planned |
+| `idempotency/fingerprint-no-secret` | `idempotency.Fingerprint` arguments name no secret fields (`Password`, `Secret`, `Token`, `Credential`) | error | custom | types | idempotency | planned |
+| `idempotency/scope-unique` | `idempotency.Request.Scope` is a constant, unique in the repository | error | registry | types | idempotency | planned |
+| `inbox/consumer-unique` | `inbox.Within`/`JoinTx`/`Middleware` consumer names are constants, unique in the repository | error | registry | types | inbox | planned |
+| `message/publisher-placement` | `message.Publisher` used only in `infrastructure/publication` and `infrastructure/*_acl.go` | error | symbol | types | messaging | planned |
+| `task/kind-unique-and-periodic` | `task.Definition.Kind` is unique and matches `<ctx>.<name>.v<N>`; `NewPeriodic` gets no `WithProcessAt`, `WithDeadline` or `WithID` task | error | registry | types | tasks | planned |
+| `task/no-exec-info-in-domain` | `task.ExecutionInfoFromContext` only feeds diagnostics, never domain or business branches | error | symbol | types | tasks | planned |
+| `async/middleware-order` | in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover` | error | custom | types | messaging or tasks | planned |
+| `retry/predicate-safety` | `retry.Do`/`DoValue` get `WithIf` or `WithErrors`; never retry `transaction.ErrOutcomeUnknown` or with an always-true predicate | error | custom | types | retry | planned |
+| `fsm/contract-rules` | state machines are frozen with `fsm.MustFreeze` in package variables; labels are `<agg>.<state>`; no transitions defined in infrastructure | error | custom | types | fsm | planned |
+| `lifecycle/last-in-fx-options` | the entry's `Lifecycle` module comes after every capability and context module | error | custom | syntax | always | planned |
+| `lifecycle/no-go-or-init-in-business` | no `go` statement or `init()` in `internal/business`; `Runtime.Name` values passed to `pkg.Contribute` are unique | error | registry | syntax | always | planned |
+| `xorm/quoted-column-tag` | `xorm` tags are only `-`, `'col'` or `'col' pk` | error | tag | syntax | xorm | planned |
+| `xorm/do-has-table-name` | structs with `xorm` tags live in infrastructure or `internal/pkg` and implement `TableName() string` | error | tag | types | xorm | planned |
+
+## DDD model, placement and wiring
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `wiring/context-module-shape` | each context has `<ctx>.go` exposing `fx.Module("business.<ctx>", ...)`, and `application.go` when it has `application/` | error | custom | syntax | always | planned |
+| `wiring/handlers-bound-in-module` | every eventhandler, messagehandler, taskhandler and connectrpc handler reaches its registration function (`Register*Handler`, `Bind`) through `fx.Invoke` in `<context>.go`; `fx.Provide` alone does not count | error | custom | types | always | planned |
+| `ddd/handler-single-delegation` | each transport and eventhandler method calls at most one Application or Query method | error | custom | ssa | always | planned |
+| `ddd/uuid-v7-only` | new IDs use `uuid.NewV7()`, never `uuid.New()` or `NewString()` | error | symbol | types | always | planned |
+| `ddd/no-infra-tags-in-domain` | domain structs carry no `xorm`, `db`, `gorm`, `sql`, `yaml`, `toml` or `protobuf` tags; `json` tags only on events | error | tag | types | always | planned |
+| `ddd/no-validate-tags-outside-domain` | `validate:"..."` tags only in domain | error | tag | syntax | always | planned |
+| `ddd/aggregate-mutate-via-methods` | outside domain, no assignment, index assignment or address-of on domain type fields | error | custom | types | always | planned |
+| `ddd/no-literal-aggregate-new` | domain struct literals only in domain, `infrastructure/convert.go` and `application/assembler.go`; restored values call `Validate()`; new ones use domain factories | error | custom | types | always | planned |
+| `ddd/pure-mapping` | `convert.go` and `assembler.go` hold no Repository or Transactor and do no I/O | error | custom | types | always | planned |
+| `ddd/no-stale-aggregate-reuse` | after `repo.Save(ctx, agg)`, no further mutation or second `Save` of that aggregate in the function | error | custom | ssa | always | planned |
+| `ddd/cqrs-query-read-only` | `application/query` depends on no Transactor, Dispatcher, idempotency Guard or domain Repository | error | symbol | types | always | planned |
+| `ddd/transport-thin-adapter` | transport depends on no domain Repository or Transactor | error | symbol | types | always | planned |
+| `ddd/port-no-lifecycle-methods` | domain and application ports have no `Start`, `Close` or `Shutdown` | error | custom | types | always | planned |
+| `ddd/outcome-unknown-before-cancel` | connectrpc error mapping matches `transaction.ErrOutcomeUnknown` before `context.Canceled`/`DeadlineExceeded` | error | custom | types | transaction | planned |
+| `ddd/convert-copy-mutable-fields` | `convert.go` copies `[]byte`, slices and maps | warning | custom | types | always | planned |
+| `ddd/interface-compile-assertion` | infrastructure adapters and connectrpc handlers assert `var _ Port = (*impl)(nil)` and `New*` returns the interface | warning | custom | syntax | always | planned |
+| `ddd/no-wrapper-for-adopted-contracts` | no local interface that only restates `Transactor`, `message.Publisher` or `task.Enqueuer` | warning | custom | types | always | planned |
+
+## Errors, logging, observability and security
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `err/oops-no-double-wrap` | errors returned by the module's own functions are not `oops.Wrap`ped again; external errors are wrapped where first taken over | warning | custom | ssa | always | planned |
+| `log/no-pii-in-logs-or-oops` | `slog`, logger and `oops.With` keys name no secret or PII fields (`password`, `token`, `dsn`, `authorization`, `email`, ...) | error | custom | syntax | always | planned |
+| `log/use-ctx-and-logging-error` | no `log.Print*`; with a ctx in scope use the `*Context` or `LogAttrs` forms; errors logged through `logging.Error(err)`; snake_case keys | error | symbol | types | always | planned |
+| `log/no-log-and-return-or-silent-drop` | functions returning an error do not also log it; best-effort handlers that swallow an error log it | warning | custom | ssa | always | planned |
+| `obs/no-manual-span-in-business` | domain, application and transport import no `go.opentelemetry.io/otel/*` | error | import | syntax | always | planned |
+| `runtime/connect-server-hardening` | `http.Server` sets `ReadHeaderTimeout`, `IdleTimeout`, `MaxHeaderBytes`; `otelconnect` wraps the logging carrier interceptor | error | custom | types | always | planned |
+| `runtime/no-log-full-option` | the entry never logs the whole `Option` struct | error | custom | types | always | planned |
+
+## Cross-file consistency
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `schema/layout-and-owner` | every `CREATE TABLE` in `migrations/<db>/schema.sql` has a valid `-- Owner:`; patches carry `Intent`, `Compatibility`, `Reversal` | error | artifact | artifacts | schema | planned |
+| `schema/table-owner-exclusive` | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | planned |
+| `schema/mysql-storage-and-collation` | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store | error | integration test | real MySQL | MySQL | planned |
+| `schema/naming-and-comments` | lower snake_case singular table names, `uniq_`/`idx_` indexes, comments on every table and column | error | artifact | artifacts | schema | planned |
+| `schema/prohibited-types-and-ddl` | keyword precheck: no `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | planned |
+| `schema/columns-by-table-role` | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | planned |
+| `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys | error | integration test | real MySQL | MySQL | planned |
+| `schema/do-ddl-and-capability-sync` | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | planned |
+| `sql/no-orm-autosync` | production code never calls xorm `Sync`, `Sync2` or `CreateTables` | error | symbol | types | xorm | planned |
+| `sql/query-shape` | SQL literals avoid `SELECT *`, column-less `INSERT`, `UPDATE`/`DELETE ... JOIN` or `LIMIT`, and leading-wildcard `LIKE` | warning | custom | syntax | schema | planned |
+| `config/capability-and-topics-sync` | `Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics` | error | artifact | artifacts | always | planned |
+| `config/timeout-budgets` | `max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | capabilities | planned |
+| `proto/layout-and-no-internal` | local contracts live under `proto/<ctx>/{private,public,integration,task}/v<N>` with `go_package` under `<module>/gen`; `gen/` is not hand-edited | error | artifact | artifacts | local contracts | planned |
+| `contract/breaking` | `buf breaking` against the merge-base for local public, integration and task contracts (with `#subdir` when the module is not at the git root); cannot be exempted | error | buf | artifacts | local contracts | planned |
+| `proto/public-no-secret-fields` | public contracts expose no `password`, `secret` or `token` fields | warning | artifact | artifacts | local contracts | planned |
+
+## Dependency health
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `health/retracted-deps` | go-jimu modules and jimu are not at a retracted version: `[critical]` retractions fail every PR, others fail PRs that change `go.mod` and warn elsewhere; `Deprecated` warns | error | network | network | full runs | planned |
+
+## Hygiene
+
+| ID | Checks | Severity | Mechanism | Cost | When | Status |
+|---|---|---|---|---|---|---|
+| `hygiene/readme-pointers` | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | planned |
+
+## Superseded
+
+| ID | Replaced by |
+|---|---|
+| `hygiene/ignore-requires-reason` | The exemption file `jimu.lint.json` requires a reason on every entry; inline `//jimu:ignore` is not supported. |
+| `proto/breaking-compat` | `contract/breaking`, so the group that cannot be exempted is one prefix. |

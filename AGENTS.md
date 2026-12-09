@@ -1,0 +1,25 @@
+# AGENTS.md
+
+Verify every change with `make verify`. Read `docs/architecture.md` and
+`docs/rules.md` before changing behaviour; decisions and their reasons are
+in go-jimu/jimu#1.
+
+## Constraints
+
+- **Dependencies**: jimu enters every service's module graph through
+  `go get -tool`. Allowed: the standard library, `golang.org/x/tools`,
+  `golang.org/x/mod`, `google.golang.org/protobuf`, `go.yaml.in/yaml/v3`.
+  Adding any other module needs a decision recorded in go-jimu/jimu#1.
+- **Go version**: keep the `go` directive at 1.26.0, the lowest version
+  services support; a newer one would raise every service that upgrades jimu.
+- **Output contract**: results on stdout, diagnostics on stderr, exit codes
+  0, 1 and 2 as documented in `internal/cli`; no prompts; never overwrite.
+- **Rules**: implementing, changing or deprecating a rule updates its row in
+  `docs/rules.md` and the `CHANGELOG.md` in the same change. Rule IDs are
+  never renamed or removed. A new rule ships as experimental (warning) and
+  becomes stable (error) in the next minor version.
+- **Docs**: write for agents. Package docs live in `doc.go`; a function doc
+  is one sentence; no comments inside function bodies.
+- **Releases**: the branch prefix picks the version bump (`major/` or
+  `breaking/` major, `release/` minor, anything else patch). The
+  `CHANGELOG.md` heading is the version the merge will be tagged.

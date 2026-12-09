@@ -1,0 +1,261 @@
+# Architecture
+
+jimu is one binary with four commands. It embeds the service skeleton, the
+rules and their explanations; a service pins jimu in its `go.mod`, so every
+agent, developer and CI run of that service uses the same version. Decisions
+and their reasons are logged in go-jimu/jimu#1; candidate rules come from
+go-jimu/jimu#2 and are tracked in [rules.md](rules.md).
+
+## Context
+
+```mermaid
+flowchart LR
+    agent["Developer / Agent"] -- flags --> jimu
+    subgraph jimu ["jimu (go tool, pinned in the service go.mod)"]
+        direction TB
+        new & add --> skeleton[(skeleton)]
+        lint --> rules[(rules)]
+        explain --> docs[(docs)]
+    end
+    jimu -- "new / add write" --> service["Service repository"]
+    jimu -- "lint checks" --> service
+    jimu -- "new generates infrastructure,<br/>lint checks examples" --> template["go-jimu/template"]
+    idl["IDL module<br/>(external contracts)"] -- "add --contract, lint read" --> jimu
+    jimu -- "tidy, build, packages" --> gotool["go"]
+    jimu -. "local contracts only" .-> buf["buf on PATH"]
+```
+
+- jimu never reads the template. The template's infrastructure (`cmd`,
+  `internal/pkg`, configs, Makefile, CI) is the output of `jimu new` with
+  every capability; template CI regenerates it and fails on a diff. Its
+  example contexts and Kubernetes manifests are hand-written on top.
+- The only configuration is the optional exemption file. The network is used
+  only to ask the module proxy whether a dependency was retracted.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks` |
+| `go tool jimu add <name>` | Add a bounded context: write and read paths, one example test per layer |
+| `go tool jimu lint ./...` | Check the service against the rules |
+| `go tool jimu explain [rule \| group \| topic]` | Explain a rule, list a group, or discuss a design topic |
+
+Upgrading jimu is a dependency PR in the service:
+`go get -tool github.com/go-jimu/jimu@latest`, gated by `make verify`.
+
+## Packages
+
+Planned layout; only `internal/cli` exists so far.
+
+```mermaid
+flowchart TD
+    cli["internal/cli<br/>flags, output, exit codes"]
+    cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
+    create --> render & plan & toolchain
+    addc --> render & plan & project & toolchain
+    lintc --> project & ruleset["rules"] & toolchain
+    explainc --> docsfs[("docs/ embed")]
+    ruleset -. "every ID has a doc (tested)" .-> docsfs
+    render["render<br/>text/template, gofmt"] --> skel[("skeleton/ embed<br/>base, capabilities, context")]
+    plan["plan<br/>file operations, rollback"]
+    project["project<br/>facts read from the repository"]
+    toolchain["toolchain<br/>go, git, buf subprocesses"]
+```
+
+## new and add: plan first, then write
+
+```mermaid
+flowchart LR
+    subgraph new
+        n1[flags] --> n2[pick layers] --> n3[render Plan] --> n4["write<br/>refuse if dir exists"] --> n5["go mod tidy<br/>go build"] --> n6[report]
+        n5 -. fail .-> n7[delete the directory]
+    end
+    subgraph add
+        a1["project facts<br/>touched files committed"] --> a2["contract source<br/>local or --contract"] --> a3[render Plan] --> a4[write] --> a5["buf generate --path<br/>build entry + new context"] --> a6[report]
+        a5 -. fail .-> a7[restore every touched file]
+    end
+```
+
+- Both commands compute every change as a Plan first; `--dry-run` prints it.
+- The generator only creates files, with two exceptions: inserting the
+  context module into the entry `main.go` (located through the import path of
+  `<module>/internal/pkg`), and appending to `schema.sql`.
+- `add` refuses to run while the files it would modify have uncommitted
+  changes, so an interrupted run is recoverable with git.
+- `--cmd` and `--db` pick the entry and the database when there is more than
+  one; with exactly one, it is chosen.
+
+## Skeleton layers
+
+Each capability is a layer that fills slots in the base; a capability not
+chosen never appears, so nothing is pruned.
+
+| Layer | Package | `main.go` module | `Option` field | Config section | `schema.sql` tables | Tests |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| base (connect, MySQL, inmem events) | ● | ● | ● | ● | | ● |
+| `outbox` | ● | ● | ● | ● | ● | ● |
+| `idempotency` | ● | ● | ● | ● | ● | ● |
+| `messaging` (implies `outbox`) | ● | ● | ● | ● | ● | ● |
+| `tasks` | ● | ● | ● | ● | | ● |
+| context (`add`) | ● | ● | | | ● | ● |
+
+The skeleton ships no deployment manifests; configuration is `defaults.yml`
+overridden by environment variables or an external file. Its Makefile and CI
+work for every combination: `make verify` (generate, test, vet, lint) and
+`make integration` (selected by the `integration` build tag only).
+
+## Contract placement
+
+Decided per contract, not per service: a contract only this repository uses
+lives in local `proto/`; one other repositories use lives in an IDL
+repository, and the service depends on the Go module its CI generates.
+`public`/`private` describe audience and compatibility, not location.
+
+A package is recognised as a contract by its generated-code header, then by
+the proto package and services decoded from its embedded descriptor.
+Third-party descriptors (`google.*`, `grpc.*`, `opentelemetry.*`) are not
+contracts. A package with services is an RPC contract, one without is a
+message contract. External contracts whose proto package does not follow
+`<ctx>.<private|public|integration|task>.v1` may appear only in transport and
+infrastructure.
+
+## lint engine
+
+```mermaid
+flowchart LR
+    m["0 Project model<br/>roles of packages and files<br/>capabilities, known symbols<br/>artifact facts"] --> p
+    subgraph p ["1 Per package (parallel, cached)"]
+        direction TB
+        t1[import policy table]
+        t2[symbol policy table]
+        t3[tag policy table]
+        t4[transaction regions, registered values]
+        t5[custom analyzers]
+    end
+    p -- "diagnostics + facts" --> g["2 Global (full run only)<br/>repository-wide uniqueness<br/>cross-file consistency<br/>stale exemptions"]
+    m -. "artifact facts" .-> g
+    g --> o["3 Output<br/>exemptions, severity<br/>--fix, --json"]
+```
+
+Most candidate rules share a handful of shapes, so each shape is one
+mechanism and a new rule is usually a table row plus test data.
+
+| Mechanism | A rule is | Examples |
+|---|---|---|
+| Import policy | source role → target role or dependency category, own or other context | `arch/*` |
+| Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `ddd/uuid-v7-only` |
+| Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `xorm/quoted-column-tag` |
+| Registered value | argument N of a call: constant, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
+| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA | `tx/*` |
+| Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
+| Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
+
+Every rule carries metadata: ID (`group/name`), severity, stage, cost
+(`syntax`, `types`, `ssa`, `artifacts`, `network`), the capabilities or known
+symbols it needs, scope (`package` or `global`), whether it has a safe fix,
+its doc and its test data.
+
+```mermaid
+flowchart LR
+    e["experimental<br/>warning"] -- "next minor" --> s["stable<br/>error"] --> d["deprecated<br/>alias + notice"]
+```
+
+- A new rule warns for one minor version before it fails builds; IDs are a
+  public contract and are never renamed or removed.
+- The load mode is the union of the selected rules' costs; roles, SSA and
+  transaction regions are computed once per package and shared.
+- Results are cached in `os.UserCacheDir()` by jimu version, rule set and the
+  hash of the package and its dependencies' facts.
+- A rule needing symbols the service never uses is inactive, so capability
+  awareness needs no configuration. Components symbols are registered once in
+  the known-symbol index.
+- Packages load with the `integration` build tag too; unknown build tags warn.
+
+| Run | Cross-package rules | Stale exemptions | Dependency health | Used by |
+|---|:-:|:-:|:-:|---|
+| Full: `./...` from the module root | ● | ● | ● | `make verify`, CI |
+| Partial: some paths | | | | editor hooks; output says "partial run" |
+
+## Exemptions
+
+One file, `jimu.lint.json`; no inline `//jimu:ignore`, which an agent adds
+too easily and a reviewer sees too rarely.
+
+```json
+{
+  "exemptions": [
+    {
+      "rule": "tx/single-aggregate-per-within",
+      "scope": "internal/business/order/application/checkout.go:Application.Checkout",
+      "count": 1,
+      "reason": "Legacy flow; split tracked in acme/order#12.",
+      "until": "2027-06-30"
+    }
+  ]
+}
+```
+
+- Scope is a package, a file, a symbol or `table:<name>`. More hits than
+  `count` fail, so new violations in the same scope are not absorbed.
+- A full run prints how many exemptions applied and fails on an entry that no
+  longer matches anything.
+- After `until`, a PR touching the scope fails; other PRs warn.
+- `contract/*` rules cannot be exempted: a PR merged on an exemption leaves an
+  entry that matches nothing and blocks every later PR. Breaking a contract
+  means a new package version (`v2`).
+- CI and CODEOWNERS (covering this file, the Makefile and workflows) are the
+  boundary; `.claude/settings.json` and editor hooks only prevent accidents.
+
+## Dependency health
+
+```mermaid
+flowchart LR
+    c["components / contrib<br/>release a fix and<br/>retract the bad versions"] --> proxy[module proxy]
+    r["go list -m -u -json"] -- query --> proxy
+    r --> crit["[critical] retraction<br/>every PR fails"]
+    r --> other["other retraction<br/>PRs changing go.mod fail,<br/>others warn"]
+    r --> dep["Deprecated<br/>warning"]
+```
+
+- The rationale and a `go get` command come with the failure.
+- `GOPROXY=off` skips the check; an unreachable proxy warns locally and fails
+  when `CI=true`; partial runs never touch the network.
+- Vulnerabilities go to the Go vulnerability database; the skeleton's CI runs
+  `go run golang.org/x/vuln/cmd/govulncheck@<version>`.
+
+## Output contract
+
+- stdout: the result (files written, places to fill in, the next command).
+- stderr: diagnostics. `--json` makes both structured.
+- Exit codes: 0 success, 1 violation or failed verification, 2 usage or
+  environment error (unknown command, missing or old `buf`).
+- No prompts; existing files are never overwritten.
+
+## Dependencies
+
+jimu lands in every service's module graph, so its dependencies are limited
+to the standard library, `golang.org/x/tools`, `golang.org/x/mod`,
+`google.golang.org/protobuf` and `go.yaml.in/yaml/v3` (the last two are
+already in every service). CI will count the modules jimu adds to the
+template's `go.mod` and fail over budget; the `go` directive and `x/tools`
+version must not require a newer Go than services support (1.26).
+SQL is checked lexically; physical schema properties are checked against a
+real MySQL through `information_schema` in the skeleton's integration tests.
+
+## Quality gates
+
+| Gate | Checks |
+|---|---|
+| Rule tests | `analysistest` cases for and against every rule |
+| Golden | `new` output for every capability combination, stored as txtar |
+| End to end | every combination: `new` → `make verify` → `make integration` |
+| add | `new` → `add` → verify; `add --contract` against a test IDL module |
+| Cross-repository | template CI regenerates its infrastructure and runs `go tool jimu lint` |
+
+## Out of scope
+
+`add` for event handlers, message handlers, tasks, use cases or capabilities;
+`jimu update`; releases, patch application and deployment manifests; IDL
+repository scaffolding; semantic rules (invariant ownership, ubiquitous
+language, authorization placement).
