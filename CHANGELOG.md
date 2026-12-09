@@ -1,5 +1,34 @@
 # Change log
 
+## v0.2.0
+
+The template leads and the skeleton follows (go-jimu/jimu#23).
+
+- Changed: runtime code is written and fixed in go-jimu/template first, and
+  the skeleton carries it. `make follow` checks the skeleton with every
+  capability against the template commit `TEMPLATE_REF` pins, in CI on every
+  pull request; the `Follow` workflow checks the template's `master` daily
+  (`docs/architecture.md`, Following the template).
+- Changed, from go-jimu/template#54. A service generated before this release
+  keeps its own copy of the code and is not affected.
+  - `messagebus` wraps every Message Handler in `message.Observing` beside
+    `message.Logging`: one span per run, as tasks have.
+  - `kafka.rebalance-timeout` (default `60s`) replaces the constant, and
+    `Option.Validate` checks the batch budget against it.
+  - The `mysql` keys are kebab-case: `max-open-conns`, `max-idle-conns`,
+    `max-idle-time`, `max-lifetime`.
+  - `database.Option.DSN` returns the charset error; an `outbox` or
+    `idempotency` owner without a hostname logs why through the new
+    `pkg.Hostname` before the component falls back to a random name.
+  - `connectrpc` logs mounted procedures with the start context.
+- Changed: `config/timeout-budgets` compares `max-poll-records ×
+  handler-timeout` with `kafka.rebalance-timeout`, 60s when the key is
+  absent, and its guidance names the third way out, raising that timeout.
+- Changed: `async/middleware-order` also reads `[]task.Middleware` literals,
+  so a chain built in one place and spread into `task.Chain` is checked. It
+  covers tasks alone: `message` has no `Recover`, since the Kafka consumer
+  recovers a Message Handler's panic as `ErrHandlerPanic`.
+
 ## v0.1.2
 
 Review of the principles and rules (go-jimu/jimu#14).

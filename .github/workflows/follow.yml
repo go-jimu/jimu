@@ -1,0 +1,23 @@
+name: Follow
+# The template leads the skeleton. CI checks the skeleton against the template
+# commit the Makefile pins; this run checks it against the template's master,
+# so its failure is the notice that the template moved: carry the change into
+# the skeleton and bump TEMPLATE_REF.
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+      - name: Follow the template's master
+        run: make follow TEMPLATE_REF=master

@@ -1,0 +1,4 @@
+kafka:
+  max-poll-records: 10
+  handler-timeout: 5s # want "kafka.max-poll-records 10 × kafka.handler-timeout 5s is 50s.*A batch that outlasts the 30s rebalance timeout.*Lower max-poll-records to 5 or handler-timeout below 3s, or raise rebalance-timeout above 50s"
+  rebalance-timeout: 30s

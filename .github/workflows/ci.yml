@@ -87,11 +87,22 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go.outputs.cache-key }}
+  # The skeleton with every capability is the template's infrastructure at
+  # the commit the Makefile pins (TEMPLATE_REF).
+  follow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Follow the template
+        run: make follow
   # Branch protection requires this job alone, so adding or renaming a job
   # never leaves a pull request waiting on a check that no longer runs.
   ci-ok:
     if: ${{ always() }}
-    needs: [unittest, lint, e2e]
+    needs: [unittest, lint, e2e, follow]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed
@@ -101,7 +112,7 @@ jobs:
   # merge commit message, so major/ and breaking/ bump the major version,
   # release/ the minor version, and any other branch the patch version.
   auto_release:
-    needs: [unittest, lint, e2e]
+    needs: [unittest, lint, e2e, follow]
     runs-on: ubuntu-latest
     permissions:
       contents: write

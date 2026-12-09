@@ -36,6 +36,7 @@ go get -tool github.com/go-jimu/jimu@latest
 ```bash
 make tools    # installs golangci-lint
 make verify   # test, vet, lint: the definition of done
+make follow   # the skeleton against the go-jimu/template commit TEMPLATE_REF pins (network); TEMPLATE_DIR=../template checks a local checkout
 make e2e      # jimu new per capability combination and jimu add, then the service's make verify and make integration (network, buf, Docker)
 ```
 

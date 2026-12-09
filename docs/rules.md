@@ -73,7 +73,7 @@ the same change as the rule.
 | `message/publisher-placement` | design | business code uses `message.Publisher` in infrastructure | error | symbol | types | messaging | implemented |
 | `task/kind-unique-and-periodic` | contract | `task.Definition.Kind` is unique and reads `<ctx>.<segments>.v<N>`, starting with the owning context and ending with the payload version; `NewPeriodic` gets a task with a fresh ID per run and its schedule alone, free of `WithProcessAt`, `WithDeadline` and `WithID` | error | registry | types | tasks | implemented |
 | `task/no-exec-info-in-domain` | design | `task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg`; business decisions take their inputs from the task payload | error | symbol | types | tasks | implemented |
-| `async/middleware-order` | contract | in `task.Chain`/`message.Chain`, `Logging` and `Observing` wrap `Recover` | error | custom | types | messaging or tasks | implemented |
+| `async/middleware-order` | contract | in `task.Chain`, `task.ChainFunc`, `task.WithMiddleware` and `[]task.Middleware` literals, `Logging` and `Observing` come before `Recover`; the rule covers tasks alone, as the Kafka consumer recovers a Message Handler's panic itself | error | custom | types | tasks | implemented |
 | `retry/predicate-safety` | contract | `retry.Do`/`DoValue` get `WithIf` or `WithErrors` naming the transient errors; `transaction.ErrOutcomeUnknown` and always-true predicates stay out | error | custom | types | retry | implemented |
 | `fsm/must-freeze` | contract | state machines are frozen with `fsm.MustFreeze` in package-level variables | error | custom | types | fsm | implemented |
 | `fsm/state-label-format` | style | `fsm.StateLabel` literals read `<aggregate>.<state>` in lowercase snake_case, such as `order.paid` | error | custom | types | fsm | implemented |
@@ -132,7 +132,7 @@ the same change as the rule.
 | `xorm/do-has-table-name` | design | structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg` and implement `TableName() string`; query result shapes are free of it | error | tag | types | xorm | implemented |
 | `sql/no-orm-autosync` | contract | the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages | error | symbol | types | xorm | implemented |
 | `config/capability-and-topics-sync` | contract | `Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`; `message.Bind` kinds match `kafka.topics` | error | artifact | artifacts | always | implemented |
-| `config/timeout-budgets` | contract | `max-poll-records × handler-timeout < 60s`, `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | implemented |
+| `config/timeout-budgets` | contract | `max-poll-records × handler-timeout < rebalance-timeout` (60s when the key is absent), `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | implemented |
 
 ## Contracts
 
