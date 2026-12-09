@@ -2,68 +2,60 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/go-jimu/jimu/internal/lint"
 	"github.com/go-jimu/jimu/internal/rules"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-func runLint(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("jimu lint", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	asJSON := fs.Bool("json", false, "print the result as one JSON object")
-	selector := fs.String("rules", "", "comma-separated rule IDs or group/* patterns to run (default: every rule)")
-	base := fs.String("base", "", "git revision a change is compared against for exemption expiry (default: origin/$GITHUB_BASE_REF, else origin/HEAD)")
-	fs.Usage = func() {
-		fmt.Fprint(stderr, "Usage: jimu lint [flags] [packages]\n\nChecks the packages (default ./...) against the go-jimu rules; ./... from the module root is a full run.\n\nFlags:\n")
-		fs.PrintDefaults()
-	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
-		}
-		return ExitUsage
+const lintUsage = "Usage: jimu lint [--rules <id|group/*>,...] [--base <rev>] [--json] [packages]; ./... (the default) from the module root is a full run"
+
+func runLint(env Env, args []string) int {
+	flags := flag.NewFlagSet("lint", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	asJSON := flags.Bool("json", false, "print the result as one JSON object")
+	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
+	base := flags.String("base", "", "git revision a change is compared against for exemption expiry; origin/$GITHUB_BASE_REF, else origin/HEAD, by default")
+	patterns, err := parseInterspersed(flags, args)
+	if err != nil {
+		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
 	}
 	selected, unknown := rules.Select(*selector)
 	if len(unknown) > 0 {
-		fmt.Fprintf(stderr, "jimu lint: --rules %q matches no rule; go tool jimu explain lists the rule IDs and groups\n", strings.Join(unknown, ","))
-		return ExitUsage
+		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--rules %q matches no rule; go tool jimu explain lists the rule IDs and groups", strings.Join(unknown, ",")))
 	}
-	patterns := fs.Args()
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
 	dir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(stderr, "jimu lint: %v\n", err)
-		return ExitUsage
+		return report(env, "lint", *asJSON, ExitUsage, err)
 	}
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	changes, err := changedFiles(ctx, dir, *base)
 	if err != nil {
-		fmt.Fprintf(stderr, "jimu lint: --base %s: %v\n", *base, err)
-		return ExitUsage
+		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("--base %s: %w", *base, err))
 	}
 	res, err := lint.Run(ctx, lint.Config{Dir: dir, Patterns: patterns, Rules: selected, Changes: changes})
 	if err != nil {
-		writeNote(stderr, *asJSON, "error", err.Error())
-		return ExitUsage
+		return report(env, "lint", *asJSON, ExitUsage, err)
 	}
-	writeNotes(stderr, res, *asJSON)
+	writeNotes(env.Stderr, res, *asJSON)
 	if *asJSON {
-		if err := lint.WriteJSON(stdout, res); err != nil {
-			fmt.Fprintf(stderr, "jimu lint: %v\n", err)
-			return ExitUsage
+		if err := lint.WriteJSON(env.Stdout, res); err != nil {
+			return report(env, "lint", true, ExitUsage, err)
 		}
 	} else {
-		lint.WriteText(stdout, res)
+		lint.WriteText(env.Stdout, res)
 	}
 	if res.Failed() {
 		return ExitFailure
@@ -76,9 +68,9 @@ func changedFiles(ctx context.Context, dir, base string) (*lint.Changes, error) 
 	if !explicit {
 		base = toolchain.DefaultBase()
 	}
-	files, err := toolchain.ChangedFiles(ctx, dir, base)
+	files, err := toolchain.Git{}.ChangedFiles(ctx, dir, base)
 	if err != nil {
-		if explicit {
+		if explicit || errors.Is(err, context.Canceled) {
 			return nil, err
 		}
 		return nil, nil
@@ -87,22 +79,20 @@ func changedFiles(ctx context.Context, dir, base string) (*lint.Changes, error) 
 }
 
 func writeNotes(stderr io.Writer, res *lint.Result, asJSON bool) {
-	notes := make([][2]string, 0, len(res.LoadErrors)+len(res.Warnings))
 	for _, e := range res.LoadErrors {
-		notes = append(notes, [2]string{"error", e})
+		writeNote(stderr, asJSON, "error", e)
 	}
 	for _, w := range res.Warnings {
-		notes = append(notes, [2]string{"warning", w})
-	}
-	for _, n := range notes {
-		writeNote(stderr, asJSON, n[0], n[1])
+		writeNote(stderr, asJSON, "warning", w)
 	}
 }
 
 func writeNote(stderr io.Writer, asJSON bool, level, message string) {
 	if asJSON {
-		line, _ := json.Marshal(map[string]string{"level": level, "message": message})
-		fmt.Fprintf(stderr, "%s\n", line)
+		_ = newEncoder(stderr).Encode(struct {
+			Level   string `json:"level"`
+			Message string `json:"message"`
+		}{level, message})
 		return
 	}
 	fmt.Fprintf(stderr, "jimu lint: %s: %s\n", level, message)

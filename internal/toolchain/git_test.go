@@ -45,7 +45,7 @@ func TestChangedFilesSinceTheMergeBase(t *testing.T) {
 	write(t, filepath.Join(module, "internal/c.go"), "package internal\n")
 	write(t, filepath.Join(repo, "README.md"), "changed outside the module\n")
 
-	got, err := toolchain.ChangedFiles(t.Context(), module, "main")
+	got, err := toolchain.Git{}.ChangedFiles(t.Context(), module, "main")
 	if err != nil {
 		t.Fatalf("ChangedFiles: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestChangedFilesReportsAMissingBase(t *testing.T) {
 	write(t, filepath.Join(repo, "a.go"), "package a\n")
 	git(t, repo, "add", ".")
 	git(t, repo, "commit", "-q", "-m", "base")
-	if _, err := toolchain.ChangedFiles(t.Context(), repo, "origin/nope"); err == nil {
+	if _, err := (toolchain.Git{}).ChangedFiles(t.Context(), repo, "origin/nope"); err == nil {
 		t.Error("ChangedFiles with an unknown base succeeded, want an error")
 	}
 }

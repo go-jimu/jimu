@@ -36,11 +36,6 @@ linters:
         linters:
           - gosec
         text: G304
-      # toolchain runs go, git and buf with the arguments jimu builds.
-      - path: internal/toolchain/
-        linters:
-          - gosec
-        text: G204
 
 formatters:
   enable:

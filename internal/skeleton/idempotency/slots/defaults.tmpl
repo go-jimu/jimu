@@ -1,0 +1,10 @@
+idempotency:
+  # Names this instance in record leases; empty means the hostname, which is
+  # the pod name in Kubernetes.
+  owner: ${IDEMPOTENCY_OWNER:}
+  # Bounds one execution of a use case; a retry may reclaim the request after
+  # it and run the use case again.
+  lease: 30s
+  # How long a completed request replays its response to retries.
+  retention: 24h
+  purge-interval: 1h

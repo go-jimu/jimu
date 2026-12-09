@@ -17,10 +17,17 @@ Columns:
 - **Status**: `planned`, `experimental` (warns), `stable` (fails),
   `deprecated`, or `superseded` (replaced by a mechanism; never shipped).
 
-The registry in `internal/rules` is the source for implemented rules: a test
-fails when a registered rule's row here differs from its metadata (Checks,
-Severity, Mechanism, Cost, When, Status), or when a row that is not `planned`
-has no registered rule. Update the row in the same change as the rule.
+Rules whose mechanism is `integration test` are tests in the skeleton
+(`internal/pkg/database/mysqltest`, run by `make integration`) rather than
+`jimu lint` checks. A service owns them from `new` on and a jimu upgrade
+does not change them, so they ship `stable` without an experimental
+release.
+
+The registry in `internal/rules` is the source for the `jimu lint` rules: a
+test fails when a registered rule's row here differs from its metadata
+(Checks, Severity, Mechanism, Cost, When, Status), or when a lint rule's row
+that is not `planned` has no registered rule. Update the row in the same
+change as the rule.
 
 ## arch: architecture and dependency boundaries
 
@@ -108,11 +115,11 @@ has no registered rule. Update the row in the same change as the rule.
 |---|---|---|---|---|---|---|
 | `schema/layout-and-owner` | every `CREATE TABLE` in `migrations/<db>/schema.sql` has a valid `-- Owner:`; patches carry `Intent`, `Compatibility`, `Reversal` | error | artifact | artifacts | schema | planned |
 | `schema/table-owner-exclusive` | `TableName()` maps only tables the context owns; table names found in constant SQL outside the owner warn (heuristic) | error | artifact | artifacts | schema | planned |
-| `schema/mysql-storage-and-collation` | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store | error | integration test | real MySQL | MySQL | planned |
+| `schema/mysql-storage-and-collation` | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | stable |
 | `schema/naming-and-comments` | lower snake_case singular table names, `uniq_`/`idx_` indexes, comments on every table and column | error | artifact | artifacts | schema | planned |
 | `schema/prohibited-types-and-ddl` | keyword precheck: no `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | planned |
 | `schema/columns-by-table-role` | standard columns (`id`, `version`, `created_at`, `updated_at`, optional `deleted_at`) on aggregate tables; projections opt out with `-- Role: projection` | error | artifact | artifacts | schema | planned |
-| `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys | error | integration test | real MySQL | MySQL | planned |
+| `schema/index-caps` | at most 16 indexes per table, 5 columns per index, 3072-byte keys (InnoDB itself refuses longer keys) | error | integration test | real MySQL | MySQL | stable |
 | `schema/do-ddl-and-capability-sync` | DO columns match the owning table; each enabled store capability has its tables | error | artifact | artifacts | schema | planned |
 | `sql/no-orm-autosync` | production code never calls xorm `Sync`, `Sync2` or `CreateTables` | error | symbol | types | xorm | planned |
 | `sql/query-shape` | SQL literals avoid `SELECT *`, column-less `INSERT`, `UPDATE`/`DELETE ... JOIN` or `LIMIT`, and leading-wildcard `LIKE` | warning | custom | syntax | schema | planned |

@@ -56,6 +56,9 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 		}
 	}
 	for id, row := range catalog {
+		if row.mechanism == "integration test" {
+			continue
+		}
 		if row.status != "planned" && !registered[id] {
 			t.Errorf("docs/rules.md marks %s %s, but no rule with that ID is registered", id, row.status)
 		}

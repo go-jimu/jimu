@@ -17,9 +17,9 @@ rules are the same for every agent, developer and CI run of the service.
 
 ## Done
 
-A change is done when `make verify` passes: it generates code, runs the
-tests, `go vet`, golangci-lint and `go tool jimu lint ./...`. When SQL, the
-schema or a repository changed, `make integration` passes too.
+A change is done when `make verify` (code generation, tests and the checks
+in the Makefile) and `go tool jimu lint ./...` pass. When SQL, the schema or
+a repository changed, `make integration` passes too.
 
 ## Judgment calls
 
