@@ -16,37 +16,13 @@ import (
 var oopsAtOrigin = Rule{
 	ID:        "err/oops-at-origin",
 	Kind:      KindStyle,
-	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, errors combined with `fmt.Errorf` `%w` or `errors.Join`, and the error a method returns from the same-named method it delegates to (a `Read` over an `io.Reader`, so `io.EOF` stays comparable) pass up unchanged; test support packages are exempt",
+	Checks:    "an error becomes an `oops` error once, where it starts: an error a library outside the module and go-jimu creates (`errors.New`, `fmt.Errorf` without `%w`, `ctx.Err()`, a decoder's error) is wrapped where the module first takes it over; errors returned by the module's own functions and go-jimu components, errors combined with `fmt.Errorf` `%w` or `errors.Join`, and the error a method returns from the same-named method it delegates to (a `Read` over an `io.Reader`, so `io.EOF` stays comparable) pass up unchanged, and a full run reports a wrap of an error from a function of another package only when that function returns oops errors, so the first wrap of a sentinel stays; test support packages are exempt",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
-	Scope:     ScopePackage,
-	Analyzer:  ssaRule("err/oops-at-origin", "Errors are wrapped once, at their origin.", checkDoubleWrap),
-}
-
-func checkDoubleWrap(pass *analysis.Pass, m *project.Model, _ project.Role) {
-	s := ssaOf(pass)
-	if s == nil {
-		return
-	}
-	rep := newReporter(pass)
-	for _, fn := range s.SrcFuncs {
-		eachCall(fn, func(call ssa.CallInstruction) {
-			wrap := calleeFunc(call.Common())
-			if !isSymbol(wrap, "oops.Wrap", "oops.Wrapf", "oops.OopsErrorBuilder.Wrap", "oops.OopsErrorBuilder.Wrapf") {
-				return
-			}
-			origin := errorOrigin(firstError(call.Common().Args))
-			if origin == nil || !returnsWrapped(m, s.Pkg, origin, 0) {
-				return
-			}
-			rep.report(call.Pos(), callName(wrap)+" wraps the error "+callName(origin)+" already returns", Guidance{
-				Design: "An error becomes an oops error once, where it starts, and passes up unchanged from there",
-				Change: "Return the error as it is, and add any context with oops.With where " + callName(origin) + " creates it",
-			})
-		})
-		checkTakenOver(m, rep, fn)
-	}
+	Scope:     ScopeGlobal,
+	Analyzer:  oopsAnalyzer,
+	Global:    &Global{Run: checkCrossPackageWraps},
 }
 
 func checkTakenOver(m *project.Model, rep *reporter, fn *ssa.Function) {
@@ -110,45 +86,6 @@ func combinesErrors(origin *types.Func, v ssa.Value) bool {
 	return false
 }
 
-func returnsWrapped(m *project.Model, pkg *ssa.Package, f *types.Func, depth int) bool {
-	if f.Pkg() == nil || !inModule(m, f.Pkg().Path()) || m.Role(f.Pkg().Path()).Area == project.AreaGen {
-		return f.Pkg() != nil && f.Pkg().Path() == "github.com/samber/oops"
-	}
-	if f.Pkg() != pkg.Pkg {
-		return true
-	}
-	fn := pkg.Prog.FuncValue(f)
-	if fn == nil || fn.Blocks == nil || depth > 3 {
-		return true
-	}
-	for _, b := range fn.Blocks {
-		if ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && len(ret.Results) > 0 {
-			if !wrappedValue(m, pkg, ret.Results[len(ret.Results)-1], depth) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func wrappedValue(m *project.Model, pkg *ssa.Package, v ssa.Value, depth int) bool {
-	switch v := v.(type) {
-	case *ssa.Const:
-		return v.IsNil()
-	case *ssa.Phi:
-		for _, e := range v.Edges {
-			if !wrappedValue(m, pkg, e, depth) {
-				return false
-			}
-		}
-		return true
-	case *ssa.Extract, *ssa.Call:
-		origin := errorOrigin(v)
-		return origin != nil && returnsWrapped(m, pkg, origin, depth+1)
-	}
-	return false
-}
-
 func firstError(args []ssa.Value) ssa.Value {
 	for _, a := range args {
 		if isErrorType(a.Type()) {
@@ -181,7 +118,7 @@ func sensitiveKey(key string) bool {
 		}
 		return -1
 	}, key)
-	if strings.Contains(norm, "pagetoken") {
+	if strings.Contains(norm, "pagetoken") || namesIdentifier(key) && !strings.Contains(norm, "email") && !strings.Contains(norm, "phone") {
 		return false
 	}
 	for _, w := range piiWords {
@@ -192,10 +129,23 @@ func sensitiveKey(key string) bool {
 	return false
 }
 
+// namesIdentifier reports whether the last word of key is id or ref, so the key names a value's identifier rather than the value.
+func namesIdentifier(key string) bool {
+	word := key[strings.LastIndexFunc(key, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })+1:]
+	for i := len(word) - 1; i > 0; i-- {
+		if unicode.IsUpper(rune(word[i])) && unicode.IsLower(rune(word[i-1])) {
+			word = word[i:]
+			break
+		}
+	}
+	word = strings.ToLower(word)
+	return word == "id" || word == "ref"
+}
+
 var noPIIInLogsOrOops = Rule{
 	ID:        "log/no-pii-in-logs-or-oops",
 	Kind:      KindStyle,
-	Checks:    "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out",
+	Checks:    "`slog`, logger and `oops.With` keys name identifiers and outcomes, leaving secrets and PII (`password`, `token`, `dsn`, `authorization`, `email`, ...) out; a key ending in `id` or `ref` names a secret's identifier, such as `secret_ref`, and is allowed",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,

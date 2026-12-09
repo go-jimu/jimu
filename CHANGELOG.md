@@ -1,5 +1,34 @@
 # Change log
 
+## v0.2.2
+
+False positives found by running `jimu lint` on four services.
+
+- Fixed: `ddd/no-infra-tags-in-domain` reported every `json` tag of a
+  service on components below v1, where jimu cannot tell a Domain Event from
+  another domain type; the `json` clause is now inactive there, as every
+  clause keyed on component package paths is.
+- Fixed: `ddd/no-infra-tags-in-domain` and `outbox/event-json-tags` missed
+  the fields of an event declared from another type (`type OrderAccepted
+  Confirmation`): the first reported their `json` tags and the second never
+  checked them.
+- Fixed: `arch/pkg-runtime-modules` and `wiring/context-module-shape`
+  reported a `Module` as composed by no entry when the entry runs options a
+  package it imports composes, such as `fx.New(app.Options())`.
+- Fixed: `err/oops-at-origin` reported an `oops.Wrap` as a second wrap
+  whenever the error came from a function of another package. A full run now
+  reports it only when that function returns oops errors, so the first wrap
+  of a sentinel stays; a run on some packages leaves these wraps unreported.
+- Fixed: `ddd/convert-copy-mutable-fields` reported any slice or map a
+  mapping assigns; it now reports those the mapping reads from its input.
+- Fixed: `ddd/port-no-lifecycle-methods` reported `Start`, `Close` and
+  `Shutdown` by name; a method that takes a business value is a business
+  operation.
+- Fixed: `log/no-pii-in-logs-or-oops` reported keys that name a secret's
+  identifier, such as `secret_ref` and `token_id`.
+- Fixed: `arch/provider-placement` and `tx/app-transactor-only` reported
+  test support packages (`*test`).
+
 ## v0.2.1
 
 Rule tests on a real service (go-jimu/jimu#16).

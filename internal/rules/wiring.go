@@ -22,7 +22,7 @@ const modulePrinciple = "a bounded context composes itself in its module, declar
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
 	Kind:      KindDesign,
-	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)` as its `Module`, which an entry under `cmd` composes directly or through a module it composes",
+	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)` as its `Module`, which an entry under `cmd` composes, in its own package or in one it imports",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,

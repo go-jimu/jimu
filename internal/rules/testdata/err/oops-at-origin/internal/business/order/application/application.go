@@ -114,3 +114,19 @@ func cancelled(ctx context.Context) error {
 func Close(c io.Closer) error {
 	return c.Close() // want `Close returns the error io\.Closer\.Close returns without oops`
 }
+
+func readID(raw string) (string, error) {
+	id, err := domain.ParseID(raw)
+	if err != nil {
+		return "", oops.With("raw", raw).Wrap(err) // allowed: domain.ParseID returns a sentinel, so this wrap is the first
+	}
+	return id, nil
+}
+
+func restore(id string) (*domain.Order, error) {
+	order, err := domain.Restore(id)
+	if err != nil {
+		return nil, oops.Wrap(err) // global `oops.Wrap wraps the error domain.Restore already returns`
+	}
+	return order, nil
+}

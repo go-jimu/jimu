@@ -101,15 +101,26 @@ var runtimeOnly = func(s Source) bool {
 	return outside(inArea(project.AreaPkg))(s) && !inLayer(project.LayerApplication, project.LayerTransport)(s)
 }
 
+// exceptTestSupport returns rows with test support packages (`*test`) left out of their sources.
+func exceptTestSupport(rows []importRow) []importRow {
+	out := make([]importRow, len(rows))
+	for i, r := range rows {
+		from := r.from
+		r.from = func(s Source) bool { return notTestSupport(s) && from(s) }
+		out[i] = r
+	}
+	return out
+}
+
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", []importRow{
+	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptTestSupport([]importRow{
 		{
 			from: runtimeOnly,
 			to:   toCategory(project.CatKafka),
@@ -168,7 +179,7 @@ var providerPlacement = Rule{
 				Change:    "Keep the constructor a plain function and provide it from the context module with fx.Provide",
 			},
 		},
-	}, nil),
+	}), nil),
 }
 
 func ownsRPC(s Source, c *project.Contract) bool {

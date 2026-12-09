@@ -16,7 +16,7 @@ var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown":
 var portNoLifecycleMethods = Rule{
 	ID:        "ddd/port-no-lifecycle-methods",
 	Kind:      KindDesign,
-	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` belong to the runtime in `internal/pkg`; a handle a port method returns, such as a subscription, may have `Close`",
+	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` that take nothing but a context belong to the runtime in `internal/pkg`, while one that takes a business value is a business operation; a handle a port method returns, such as a subscription, may have `Close`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -41,7 +41,7 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 		}
 		for i := range iface.NumMethods() {
 			method := iface.Method(i)
-			if !lifecycleMethods[method.Name()] || method.Name() == "Close" && handles[obj] {
+			if !lifecycleMethods[method.Name()] || !lifecycleSignature(method.Signature()) || method.Name() == "Close" && handles[obj] {
 				continue
 			}
 			pos := method.Pos()
@@ -55,6 +55,16 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 			})
 		}
 	}
+}
+
+// lifecycleSignature reports whether sig takes nothing but a context, as a method that starts or stops a runtime does.
+func lifecycleSignature(sig *types.Signature) bool {
+	for i := range sig.Params().Len() {
+		if !isContext(sig.Params().At(i).Type()) {
+			return false
+		}
+	}
+	return true
 }
 
 func returnedHandles(pass *analysis.Pass, specs []*ast.TypeSpec) map[types.Object]bool {
