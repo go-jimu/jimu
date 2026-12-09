@@ -94,7 +94,7 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 		ast.Inspect(mp.decl, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Ident:
-				if v, ok := pass.TypesInfo.Defs[n].(*types.Var); ok && isStatefulDependency(v.Type()) {
+				if v, ok := pass.TypesInfo.Defs[n].(*types.Var); ok && isStatefulDependency(m, v.Type()) {
 					reportAt(pass, n.Pos(), name+" holds "+typeName(v.Type()), g)
 				}
 			case *ast.CallExpr:
@@ -107,8 +107,9 @@ func checkPureMapping(pass *analysis.Pass, m *project.Model, role project.Role) 
 	}
 }
 
-func isStatefulDependency(t types.Type) bool {
-	return isRepositoryType(t) || isNamedSymbol(t, "transaction.Transactor") || isNamedSymbol(t, "transaction.Manager") || isNamedSymbol(t, "jimuxorm.DB")
+func isStatefulDependency(m *project.Model, t types.Type) bool {
+	adopted := m.Recognises(project.ComponentsModule) && (isNamedSymbol(t, "transaction.Transactor") || isNamedSymbol(t, "transaction.Manager"))
+	return isRepositoryType(t) || adopted || isNamedSymbol(t, "jimuxorm.DB")
 }
 
 func doesIO(fn *types.Func) bool {

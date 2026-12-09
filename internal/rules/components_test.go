@@ -24,8 +24,8 @@ func TestComponentsBeforeV1LeavesTheComponentRulesInactive(t *testing.T) {
 		switch {
 		case d.Rule == "health/components-v1":
 			found = true
-		case len(r.When) > 0:
-			t.Errorf("%s reported %q below components v1; rules keyed on component capabilities stay inactive", d.Rule, d.Message)
+		default:
+			t.Errorf("%s reported %q below components v1; rules and clauses keyed on component package paths stay inactive", r.ID, d.Message)
 		}
 	}
 	if !found {

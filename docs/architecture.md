@@ -215,8 +215,10 @@ that every go doc target exists in the known-symbol index. jimu has no
 
 - Rules are written against `go-jimu/components` v1 package paths. A service
   on an older major gets one `health/components-v1` error at `go.mod`, and
-  the rules keyed on component package paths stay inactive, since they would
-  misread the older layout.
+  every rule and rule clause keyed on component package paths stays
+  inactive, since it would misread the older layout: the model drops the
+  components capabilities, categorises no components package
+  (`Model.Recognises`), and known components symbols match nothing.
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
   roles, SSA and transaction regions are computed once per package and

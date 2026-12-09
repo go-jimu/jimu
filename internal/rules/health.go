@@ -25,7 +25,7 @@ var componentsV1 = Rule{
 	ID:        "health/components-v1",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule},
-	Checks:    "`go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, rules keyed on component package paths stay inactive",
+	Checks:    "`go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, every rule and rule clause keyed on component package paths (capabilities, dependency categories, known symbols) stays inactive",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,

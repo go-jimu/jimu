@@ -73,8 +73,8 @@ var coreNoContribOrSDK = Rule{
 		{
 			from: inLayer(project.LayerApplication),
 			to: func(_ Source, t Target) bool {
-				return within(t.Path, componentsMessage) && !within(t.Path, componentsMessage+"/inbox") ||
-					within(t.Path, "github.com/go-jimu/components/event/outbox/publish")
+				return t.Recognised && (within(t.Path, componentsMessage) && !within(t.Path, componentsMessage+"/inbox") ||
+					within(t.Path, "github.com/go-jimu/components/event/outbox/publish"))
 			},
 			Guidance: Guidance{
 				Design:    "The use case publishes integration messages itself, so the domain event behind them is missing",

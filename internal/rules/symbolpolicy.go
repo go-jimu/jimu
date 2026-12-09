@@ -126,9 +126,9 @@ func use(name string, obj types.Object, id *ast.Ident, stack []ast.Node) symbolU
 
 func known(names ...string) func(*project.Model, types.Object) (string, bool) {
 	table := knownSymbols(names...)
-	return func(_ *project.Model, obj types.Object) (string, bool) {
+	return func(m *project.Model, obj types.Object) (string, bool) {
 		s, ok := symbolOf(obj)
-		if !ok {
+		if !ok || m != nil && !m.Recognises(s.Path) {
 			return "", false
 		}
 		name, ok := table[s]

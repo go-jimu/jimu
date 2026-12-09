@@ -300,8 +300,11 @@
   `connectrpc`, `database` and `eventbus` packages now export their own
   `Module`, which `pkg.Module` composes.
 - Added: `health/components-v1`: a service requiring `go-jimu/components`
-  below v1 gets one error at `go.mod`, and the rules keyed on components
-  package paths stay inactive, since they would misread the older layout.
+  below v1 gets one error at `go.mod`, and every rule and rule clause keyed
+  on components package paths stays inactive, since it would misread the
+  older layout: no components capability, no dependency category for a
+  components package (the components clause of `arch/domain-denylist`
+  among them), and no known components symbol.
 - Changed: every rule judges a package by its layer and by what its code
   does, never by a sub-package or file name, except `application/query`:
   handlers are recognised by the registration interface they implement
