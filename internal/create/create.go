@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 
 	"github.com/go-jimu/jimu/internal/plan"
 	"github.com/go-jimu/jimu/internal/render"
@@ -17,6 +18,8 @@ import (
 )
 
 const replacedVersion = "v0.0.0-00010101000000-000000000000"
+
+var owner = regexp.MustCompile(`^@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:/[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?)?$`)
 
 // Jimu is how the service's go.mod requires jimu: a released Version, or a local Replace directory for jimu's own tests.
 type Jimu struct {
@@ -30,6 +33,8 @@ type Request struct {
 	Dir          string
 	Capabilities []string
 	Jimu         Jimu
+	// Owner is the GitHub team (@org/team) or user (@user) CODEOWNERS names; empty writes no CODEOWNERS.
+	Owner string
 }
 
 // Data is what skeleton templates see.
@@ -37,6 +42,7 @@ type Data struct {
 	Module string
 	Name   string
 	Jimu   Jimu
+	Owner  string
 }
 
 // Go is the subset of the go command new runs after writing.
@@ -62,6 +68,9 @@ func Plan(req Request) (Service, error) {
 	if err != nil {
 		return Service{}, usage.Wrap(err)
 	}
+	if req.Owner != "" && !owner.MatchString(req.Owner) {
+		return Service{}, usage.Wrap(fmt.Errorf("--owner %q names no GitHub team or user; pass @org/team or @user, who must approve changes to the lint exemptions, the Makefile, CI and the schema", req.Owner))
+	}
 	jimu, err := pin(req.Jimu)
 	if err != nil {
 		return Service{}, err
@@ -74,7 +83,11 @@ func Plan(req Request) (Service, error) {
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return Service{}, usage.Wrap(fmt.Errorf("%s exists; new writes into a new directory, so pass --dir with a free path", dir))
 	}
-	files, err := render.Render(skeleton.FS, skeleton.Layers(capabilities), Data{Module: req.Module, Name: name, Jimu: jimu})
+	layers := skeleton.Layers(capabilities)
+	if req.Owner != "" {
+		layers = append(layers, skeleton.CodeOwners)
+	}
+	files, err := render.Render(skeleton.FS, layers, Data{Module: req.Module, Name: name, Jimu: jimu, Owner: req.Owner})
 	if err != nil {
 		return Service{}, err
 	}

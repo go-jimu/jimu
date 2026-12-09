@@ -27,8 +27,11 @@
 // merge-base rebuild schema.sql, and information_schema shows only the
 // allowed physical properties.
 //
-// Base and the capability layers see the data of package create: .Module,
-// .Name and .Jimu.
+// CodeOwners is the layer new adds with --owner: .github/CODEOWNERS naming
+// .Owner for jimu.lint.json, the Makefile, .github/ and migrations/.
+//
+// Base, the capability layers and CodeOwners see the data of package
+// create: .Module, .Name, .Jimu and .Owner.
 //
 // The context layers are what add renders, apart from base, with the data of
 // package add; they only create files, with paths under [[.Name]], and fill

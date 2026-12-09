@@ -17,7 +17,7 @@ import (
 	"github.com/go-jimu/jimu/internal/usage"
 )
 
-const newUsage = "Usage: jimu new [--with <capability>,...] [--dir <path>] [--dry-run] [--json] <module>"
+const newUsage = "Usage: jimu new [--with <capability>,...] [--owner @org/team] [--dir <path>] [--dry-run] [--json] <module>"
 
 type newResult struct {
 	Module       string   `json:"module"`
@@ -33,6 +33,7 @@ func runNew(env Env, args []string) int {
 	flags.SetOutput(io.Discard)
 	dir := flags.String("dir", "", "directory to create; defaults to the module path's last element")
 	with := flags.String("with", "", "comma-separated capabilities: "+strings.Join(skeleton.Names(), ", "))
+	owner := flags.String("owner", "", "GitHub team (@org/team) or user (@user) that .github/CODEOWNERS names for the gates")
 	dryRun := flags.Bool("dry-run", false, "list the files without writing them")
 	asJSON := flags.Bool("json", false, "print the result and diagnostics as JSON")
 	positional, err := parseInterspersed(flags, args)
@@ -43,7 +44,7 @@ func runNew(env Env, args []string) int {
 		return report(env, "new", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, newUsage))
 	}
 
-	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Capabilities: splitList(*with), Jimu: env.Jimu})
+	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Capabilities: splitList(*with), Jimu: env.Jimu, Owner: *owner})
 	if err != nil {
 		return report(env, "new", *asJSON, exitCode(err), err)
 	}

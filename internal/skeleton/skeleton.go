@@ -20,12 +20,15 @@ const (
 	Buf             = "buf"
 )
 
+// CodeOwners is the layer new adds with --owner: .github/CODEOWNERS naming .Owner for the files that set the service's gates.
+const CodeOwners = "codeowners"
+
 // Table is the CREATE TABLE statement add appends to schema.sql, a template outside every layer's files.
 const Table = "context/table.sql.tmpl"
 
 // FS holds every layer, one top-level directory each.
 //
-//go:embed all:base all:outbox all:idempotency all:messaging all:tasks all:context all:context-local all:context-external all:buf
+//go:embed all:base all:outbox all:idempotency all:messaging all:tasks all:context all:context-local all:context-external all:buf all:codeowners
 var FS embed.FS
 
 // BufVersion returns pinned, or the BUF_VERSION the skeleton's Makefile pins when the service pins none.

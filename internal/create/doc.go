@@ -5,6 +5,9 @@
 // resolves them with skeleton.Resolve (an unknown name is a usage.ErrUsage
 // error) and reports the resolved list in Service.Capabilities.
 //
+// Request.Owner, a GitHub team (@org/team) or user (@user), adds the
+// skeleton.CodeOwners layer; any other non-empty value is a usage error.
+//
 // Plan writes nothing, so --dry-run prints exactly the files Write creates.
 // Write removes the directory when tidy or build fails, leaving the file
 // system as it was.
