@@ -174,6 +174,11 @@ flowchart LR
     g --> o["3 Output<br/>exemptions, severity<br/>--fix, --json"]
 ```
 
+Every rule enforces a Domain-Driven Design principle: layer
+responsibility, aggregate and transaction boundaries, bounded-context
+isolation, ports and anti-corruption layers. A rule's scope follows from what
+each layer is for, and its explain doc names the principle.
+
 Most candidate rules share a handful of shapes, so each shape is one
 mechanism and a new rule is usually a table row plus test data.
 
@@ -285,19 +290,29 @@ flowchart LR
 ## Guiding wording
 
 Diagnostics, `explain` documents and command output are read by agents,
-which act on the words they see. A prohibition names the unwanted behaviour
-and makes it more available, so every message states the target: what the
-code should be, and the change that gets it there.
+which act on the words they see. A violation is a symptom: it shows an
+abstraction that does not fit the design. Every message leads from the
+symptom to the design problem and from there to a design change, so the
+agent fixes the model rather than moving code until the rule goes quiet.
+Each step is stated as the target; a prohibition names the unwanted
+behaviour and makes it more available.
 
-- A diagnostic reads: rule ID, position, what was found as a plain fact, the
-  target state, the change to make, then `go tool jimu explain <rule>`. For
-  example: `arch/domain-denylist: internal/business/order/domain/order.go:5:
-  domain imports net/http. Domain imports only its own packages and value
-  libraries; move the HTTP call behind a domain port implemented in
-  infrastructure. See go tool jimu explain arch/domain-denylist.`
-- An `explain` document opens with the target ("domain depends only on ...")
-  and its reason, then a compliant example to copy, then how to move code
-  that does not match yet.
+- A diagnostic reads: rule ID, position, then
+  1. **found**: what the code does, as a plain fact;
+  2. **design**: the abstraction this reveals as missing or misplaced, and
+     the DDD principle behind the rule;
+  3. **change**: the design adjustment that resolves it;
+  4. `go tool jimu explain <rule>`.
+
+  For example: `arch/domain-denylist: internal/business/order/domain/order.go:5:
+  domain imports net/http. The domain model is describing how payment status
+  is fetched instead of what the business needs, so a port is missing:
+  domain expresses business capabilities only. Name the capability as a
+  domain port (PaymentStatus), implement it in an infrastructure ACL, and
+  inject it. See go tool jimu explain arch/domain-denylist.`
+- An `explain` document follows the same chain: the target design and its
+  DDD reason; how to recognise the abstraction that does not fit; how to
+  redesign it, step by step; then a compliant example to copy.
 - A prohibition appears only as a hard guardrail with no positive form, and
   then follows the target it protects.
 - Tests check every registered rule's message and document against this
