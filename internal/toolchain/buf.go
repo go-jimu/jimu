@@ -11,9 +11,6 @@ import (
 	"strings"
 )
 
-// Buf runs buf, which local contracts need.
-type Buf struct{}
-
 // BufAnnotation is one breaking change buf reports; Path is relative to the buf workspace and empty for a deleted file.
 type BufAnnotation struct {
 	Path    string `json:"path"`
@@ -24,12 +21,6 @@ type BufAnnotation struct {
 }
 
 const bufFoundAnnotations = 100
-
-// Version returns what buf --version prints, such as 1.67.0.
-func (Buf) Version(ctx context.Context, dir string) (string, error) {
-	out, err := output(ctx, dir, "buf", "--version")
-	return strings.TrimSpace(out), err
-}
 
 // Breaking runs buf breaking in dir against the input, limited to paths, and returns the breaking changes it finds.
 func (Buf) Breaking(ctx context.Context, dir, against string, paths []string) ([]BufAnnotation, error) {

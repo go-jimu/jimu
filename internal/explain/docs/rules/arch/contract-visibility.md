@@ -13,7 +13,8 @@ whether it lives in local `gen/` or in an IDL module. Its proto package
 - `task`: built in the owner's `application/task`; handled in its
   `transport/taskhandler`.
 - Any other proto package (an external contract with its own naming):
-  transport and infrastructure.
+  transport and infrastructure, and the module `<ctx>.go` that registers a
+  handler serving it (`go tool jimu add <name> --contract` writes both).
 
 Entry points in `cmd` may use any contract. Third-party descriptors
 (`google.*`, `grpc.*`, `opentelemetry.*`) are libraries, outside this rule.

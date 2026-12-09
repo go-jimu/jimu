@@ -11,8 +11,11 @@ once, where retries would cost more than waiting.
 
 - Few concurrent writers per aggregate, short use cases: optimistic.
 - Many writers on one row (a counter, a stock level), or a use case with a
-  side effect that cannot be repeated cheaply: pessimistic, inside the same
-  `Within`, held for as short as possible.
+  side effect that cannot be repeated cheaply: pessimistic. This is the one
+  case where the load joins the transaction, because a row lock lives only
+  as long as its transaction: the `Within` callback reads with
+  `FOR UPDATE`, applies the command, then runs `Save` and `DispatchAll`.
+  Every other use case loads and decides before `Within`.
 - A conflict on optimistic save is retried by running the whole use case
   again: reload, re-decide, save. Retry `transaction.ErrConflict` only; an
   `ErrOutcomeUnknown` is recovered through the request's idempotency key.

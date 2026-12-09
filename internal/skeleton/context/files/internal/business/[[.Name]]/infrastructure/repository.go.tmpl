@@ -1,0 +1,89 @@
+// Package infrastructure implements the [[.Name]] context's ports on
+// MySQL through xorm. Data Objects are separate types, converted explicitly
+// in convert.go. Every statement runs on DB.Session(ctx), so it joins the use
+// case's transaction when there is one.
+package infrastructure
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"[[.Module]]/internal/pkg/database"
+	"github.com/samber/oops"
+)
+
+type [[.Var]]Repository struct {
+	db *jimuxorm.DB
+}
+
+var _ domain.Repository = (*[[.Var]]Repository)(nil)
+
+// New[[.Aggregate]]Repository creates the MySQL domain.Repository.
+func New[[.Aggregate]]Repository(db *jimuxorm.DB) domain.Repository {
+	return &[[.Var]]Repository{db: db}
+}
+
+// Get loads one [[.Aggregate]] Aggregate.
+func (r *[[.Var]]Repository) Get(ctx context.Context, id string) (*domain.[[.Aggregate]], error) {
+	errs := oops.With("[[.Snake]]_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	data := new([[.Var]]DO)
+	found, err := session.
+		Cols("id", "name", "version", "created_at", "updated_at").
+		Where("id = ?", id).
+		Get(data)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	if !found {
+		return nil, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
+	return [[.Var]]FromDO(data)
+}
+
+// Save inserts a new [[.Aggregate]] at version 1, or updates one whose version still matches and increments it.
+func (r *[[.Var]]Repository) Save(ctx context.Context, [[.Var]] *domain.[[.Aggregate]]) error {
+	if [[.Var]] == nil {
+		return oops.New("save [[.Words]]: nil aggregate")
+	}
+	errs := oops.With("[[.Snake]]_id", [[.Var]].ID, "version", [[.Var]].Version)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	data := [[.Var]]ToDO([[.Var]])
+	now := database.NewTimestamp(time.Now().UTC())
+	data.UpdatedAt = now
+
+	if [[.Var]].Version == 0 {
+		data.Version = 1
+		data.CreatedAt = now
+		affected, err := session.Insert(data)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		if affected != 1 {
+			return errs.Wrap(sql.ErrNoRows)
+		}
+		return nil
+	}
+
+	affected, err := session.
+		Cols("name", "updated_at").
+		Incr("version").
+		Where("id = ? AND version = ?", [[.Var]].ID, [[.Var]].Version).
+		Update(data)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	if affected != 1 {
+		return errs.Wrap(domain.ErrConcurrentModification)
+	}
+	return nil
+}

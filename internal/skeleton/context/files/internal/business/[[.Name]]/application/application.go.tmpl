@@ -1,0 +1,34 @@
+// Package application holds the [[.Name]] context's write-side use cases
+// as methods of Application; reads live in package query.
+//
+// A use case runs the Aggregate's behavior outside any transaction, so slow
+// work holds no connection. It then saves the Aggregate and dispatches its
+// drained events in one Within, so the events are recorded exactly when the
+// Aggregate commits.
+package application
+
+import (
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+)
+
+// Application is the [[.Name]] context's write side, called by Transport adapters.
+type Application struct {
+	transactor transaction.Transactor
+	repository domain.Repository
+	dispatcher event.Dispatcher
+}
+
+// NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+func NewApplication(
+	transactor transaction.Transactor,
+	repository domain.Repository,
+	dispatcher event.Dispatcher,
+) *Application {
+	return &Application{
+		transactor: transactor,
+		repository: repository,
+		dispatcher: dispatcher,
+	}
+}
