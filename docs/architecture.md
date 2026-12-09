@@ -163,9 +163,7 @@ golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
 never enters `go.mod`. `GOLANGCI_LINT` defaults to `go run
 github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)`,
 which keeps golangci-lint out of `go.mod` but builds it on every run;
-setting it to an installed binary skips the build. jimu's local `make
-e2e-full` builds the pinned version once and passes it to every service it
-generates.
+setting it to an installed binary skips the build.
 
 ## Contract recognition
 
@@ -341,10 +339,8 @@ jimu's CI end-to-end job (`make e2e`) has a budget of one minute with a
 warm module and build cache: it runs no tests of the generated services, no
 containers, no golangci-lint and no govulncheck. The service gates belong
 to the template's CI, whose infrastructure is the output of `jimu new` with
-every capability; a check that does not fit the minute moves there, not
-into a slower jimu job. `make e2e-full` runs locally only: every capability
-combination through `make verify` and `make integration`, and `make
-vulncheck` with every capability.
+every capability, and only there; a check that does not fit the minute
+moves there, not into a slower jimu job.
 
 ## Out of scope
 

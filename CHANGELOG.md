@@ -23,8 +23,7 @@
   `new` without capabilities and with every capability, then `go build`,
   `go vet` and `go tool jimu lint` on each; the template's CI runs the
   service gates (`make verify`, `make integration`, `make vulncheck`) on
-  its infrastructure, which is `new` with every capability, and the local
-  `make e2e-full` runs them for every combination.
+  its infrastructure, which is `new` with every capability.
 - Added: `jimu new --with outbox,idempotency,messaging,tasks` adds
   capabilities as layers: each brings its `internal/pkg` package
   (`outbox`, `idempotency`, `messagebus`, `task`) with its tests, its
@@ -32,7 +31,7 @@
   `schema.sql` tables; a capability not chosen leaves no trace.
   `messaging` implies `outbox`; an unknown capability exits 2. `--json`
   reports the resolved capabilities. A golden txtar file pins each of the
-  12 combinations, and `make e2e-full` runs every one.
+  12 combinations.
 - Added: the skeleton's `make integration` checks the schema: the
   merge-base `schema.sql` (`SCHEMA_BASE`, set by CI to the pull request's
   base branch) plus the text the patches gained since must build what
@@ -63,8 +62,7 @@
   highest existing patch and headed by `Intent`, `Compatibility` and
   `Reversal`, so the merge-base schema plus the patches still builds
   `schema.sql` and existing databases gain the table. A failed `add`
-  removes the patch with the rest; `make e2e-full` runs the schema replay
-  check again after `add`.
+  removes the patch with the rest.
 - Added: `jimu lint` runs the rules on a service. It loads packages with
   the `integration` build tag and test files, builds the project model
   (package roles, capabilities, known components symbols, contracts
@@ -151,9 +149,7 @@
   restores every modified file byte for byte. `--dry-run` lists every
   change and command; `--json` structures the output. `make e2e` runs
   `new` with every capability, `add order`, `add --contract` against a
-  test IDL module, then `go build`, `go vet` and `go tool jimu lint`
-  (`make e2e-full` adds the service's `make verify` and `make
-  integration`).
+  test IDL module, then `go build`, `go vet` and `go tool jimu lint`.
 - Added: the lint project model reads artifact facts: `schema.sql` and
   patches (lexical; generated columns, partitions, prefix or descending
   indexes and escaped quotes read cleanly, unknown clauses are skipped),

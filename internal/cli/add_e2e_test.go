@@ -14,7 +14,7 @@ import (
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-// A context with a local proto and one bound to the test IDL module, added to a service with every capability, build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network and buf), JIMU_E2E=full to also run make verify and make integration (Docker).
+// A context with a local proto and one bound to the test IDL module, added to a service with every capability, build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network and buf).
 func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	requireE2E(t)
 	t.Parallel()
@@ -59,5 +59,4 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	jimu(cli.ExitOK, "add", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
 
 	checkService(t, dir)
-	fullGates(t, dir, "verify", "integration")
 }

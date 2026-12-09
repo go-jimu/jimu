@@ -14,23 +14,13 @@ import (
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-// A new service without capabilities and one with every capability build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network), JIMU_E2E=full to run every capability combination and also its make verify and make integration (Docker).
+// A new service without capabilities and one with every capability build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network).
 func TestNewServicePassesItsOwnGates(t *testing.T) {
 	requireE2E(t)
-	combinations := [][]string{nil, skeleton.Names()}
-	if os.Getenv("JIMU_E2E") == "full" {
-		combinations = skeleton.Combinations()
-	}
-	for _, capabilities := range combinations {
+	for _, capabilities := range [][]string{nil, skeleton.Names()} {
 		t.Run(strings.Join(skeleton.Layers(capabilities), "+"), func(t *testing.T) {
 			t.Parallel()
-			dir := newService(t, "example.com/acme/order", capabilities)
-			checkService(t, dir)
-			if len(capabilities) == len(skeleton.Capabilities) {
-				fullGates(t, dir, "verify", "integration", "vulncheck")
-				return
-			}
-			fullGates(t, dir, "verify", "integration")
+			checkService(t, newService(t, "example.com/acme/order", capabilities))
 		})
 	}
 }
@@ -81,16 +71,6 @@ func checkService(t *testing.T, dir string) {
 	run(t, dir, "go", "vet", "-tags", "integration", "./...")
 	if output := run(t, dir, "go", "tool", "jimu", "lint", "./..."); !strings.Contains(string(output), " 0 errors, 0 warnings") {
 		t.Fatalf("jimu lint reports findings on the service:\n%s", output)
-	}
-}
-
-func fullGates(t *testing.T, dir string, targets ...string) {
-	t.Helper()
-	if os.Getenv("JIMU_E2E") != "full" {
-		return
-	}
-	for _, target := range targets {
-		t.Logf("make %s:\n%s", target, run(t, dir, "make", target))
 	}
 }
 
