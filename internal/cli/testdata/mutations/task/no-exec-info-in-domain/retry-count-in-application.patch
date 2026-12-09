@@ -1,0 +1,125 @@
+want: internal/business/order/application calls task\.ExecutionInfoFromContext
+
+diff --git a/internal/business/order/application/import.go b/internal/business/order/application/import.go
+new file mode 100644
+index 0000000..115cc41
+--- /dev/null
++++ b/internal/business/order/application/import.go
+@@ -0,0 +1,26 @@
++package application
++
++import (
++	"context"
++
++	"github.com/go-jimu/components/task"
++	"github.com/samber/oops"
++)
++
++// maxImportRetries is how often an import task retries before the import gives up.
++const maxImportRetries = 3
++
++// ImportOrder is the command of Application.ImportOrder.
++type ImportOrder struct {
++	Name string
++}
++
++// ImportOrder creates the Order a bulk import requested, giving up with task.ErrPermanent once its task has retried maxImportRetries times.
++func (a *Application) ImportOrder(ctx context.Context, cmd ImportOrder) (*Order, error) {
++	if info, ok := task.ExecutionInfoFromContext(ctx); ok {
++		if retries, known := info.RetryCount(); known && retries >= maxImportRetries {
++			return nil, oops.With("retries", retries).Wrapf(task.ErrPermanent, "order import gave up")
++		}
++	}
++	return a.CreateOrder(ctx, CreateOrder{Name: cmd.Name})
++}
+diff --git a/internal/business/order/application/task/import.go b/internal/business/order/application/task/import.go
+new file mode 100644
+index 0000000..7fcb8c5
+--- /dev/null
++++ b/internal/business/order/application/task/import.go
+@@ -0,0 +1,13 @@
++// Package task defines the order context's internal tasks, which
++// transport/taskhandler handles.
++package task
++
++import "github.com/go-jimu/components/task"
++
++// ImportOrder creates one Order of a bulk import.
++var ImportOrder = task.Definition{Kind: "order.import.v1"}
++
++// ImportOrderPayload is the payload of ImportOrder.
++type ImportOrderPayload struct {
++	Name string `json:"name"`
++}
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..b7b9025 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -5,9 +5,13 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	ordertask "example.com/acme/shop/internal/business/order/application/task"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
++	"example.com/acme/shop/internal/business/order/transport/taskhandler"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
++	"github.com/go-jimu/components/task"
++	"github.com/samber/oops"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -21,7 +25,14 @@ var Module = fx.Module(
+ 		application.NewApplication,
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,
++		taskhandler.NewImportHandler,
+ 	),
++	fx.Invoke(func(schemas *task.SchemaRegistry, registrar task.Registrar, handler *taskhandler.ImportHandler) error {
++		if err := task.Bind(schemas, registrar, ordertask.ImportOrder, handler.Handle); err != nil {
++			return oops.With("operation", "task.handler.bind").Wrap(err)
++		}
++		return nil
++	}),
+ 	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
+ 		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
+ 	}),
+diff --git a/internal/business/order/transport/taskhandler/import.go b/internal/business/order/transport/taskhandler/import.go
+new file mode 100644
+index 0000000..7784ad9
+--- /dev/null
++++ b/internal/business/order/transport/taskhandler/import.go
+@@ -0,0 +1,33 @@
++// Package taskhandler adapts the order context's tasks into Application
++// commands.
++package taskhandler
++
++import (
++	"context"
++	"errors"
++	"fmt"
++
++	"example.com/acme/shop/internal/business/order/application"
++	ordertask "example.com/acme/shop/internal/business/order/application/task"
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/task"
++)
++
++// ImportHandler creates one Order per import task.
++type ImportHandler struct {
++	application *application.Application
++}
++
++// NewImportHandler creates the ImportOrder Task Handler.
++func NewImportHandler(application *application.Application) *ImportHandler {
++	return &ImportHandler{application: application}
++}
++
++// Handle imports the Order, wrapping task.ErrPermanent around an invalid one so the worker archives the task instead of retrying.
++func (h *ImportHandler) Handle(ctx context.Context, _ task.Task, payload *ordertask.ImportOrderPayload) error {
++	_, err := h.application.ImportOrder(ctx, application.ImportOrder{Name: payload.Name})
++	if errors.Is(err, domain.ErrInvalidOrder) {
++		err = fmt.Errorf("%w: %w", task.ErrPermanent, err)
++	}
++	return err
++}

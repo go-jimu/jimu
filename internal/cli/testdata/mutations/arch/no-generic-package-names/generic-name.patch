@@ -1,0 +1,17 @@
+want: package internal/business/order/infrastructure/util has a generic name
+
+diff --git a/internal/business/order/infrastructure/util/util.go b/internal/business/order/infrastructure/util/util.go
+new file mode 100644
+index 0000000..8687cd4
+--- /dev/null
++++ b/internal/business/order/infrastructure/util/util.go
+@@ -0,0 +1,9 @@
++// Package util holds helpers of the order context's repositories.
++package util
++
++import "strings"
++
++// Like returns a LIKE pattern that matches values starting with prefix.
++func Like(prefix string) string {
++	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(prefix) + "%"
++}

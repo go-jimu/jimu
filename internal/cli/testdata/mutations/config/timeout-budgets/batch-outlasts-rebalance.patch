@@ -1,0 +1,15 @@
+want: kafka\.max-poll-records 10 × kafka\.handler-timeout 10s is 1m40s
+
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..c3180cc 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -49,7 +49,7 @@ kafka:
+   retry-max-elapsed: ${KAFKA_RETRY_MAX_ELAPSED:10m}
+   # A batch must end within the rebalance timeout:
+   # max-poll-records × handler-timeout stays below it.
+-  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:5s}
++  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:10s}
+   max-poll-records: 10
+   rebalance-timeout: ${KAFKA_REBALANCE_TIMEOUT:60s}
+ inbox:

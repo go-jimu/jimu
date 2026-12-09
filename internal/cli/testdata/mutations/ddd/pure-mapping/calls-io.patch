@@ -1,0 +1,67 @@
+want: orderToDO calls xorm\.DB\.Session
+
+diff --git a/internal/business/order/infrastructure/convert.go b/internal/business/order/infrastructure/convert.go
+index cf1af5b..fbecc36 100644
+--- a/internal/business/order/infrastructure/convert.go
++++ b/internal/business/order/infrastructure/convert.go
+@@ -1,11 +1,13 @@
+ package infrastructure
+ 
+ import (
++	"context"
+ 	"errors"
+ 
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/go-jimu/components/event"
++	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -13,8 +15,20 @@ import (
+ // Order: a server fault that reaches the client as an internal error.
+ var errCorruptOrder = errors.New("stored order is invalid")
+ 
+-func orderToDO(order *domain.Order) *orderDO {
+-	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
++// rows is the database NewOrderRepository was created with.
++var rows *jimuxorm.DB
++
++// orderToDO maps the Order to its row, keeping the created_at a stored row already has.
++func orderToDO(order *domain.Order) (*orderDO, error) {
++	data := &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
++	session, err := rows.Session(context.Background())
++	if err != nil {
++		return nil, oops.Wrap(err)
++	}
++	if _, err := session.Cols("created_at").Where("id = ?", order.ID).Get(data); err != nil {
++		return nil, oops.Wrap(err)
++	}
++	return data, nil
+ }
+ 
+ // orderFromDO restores the Order of a row, reporting an invalid row as errCorruptOrder rather than domain.ErrInvalidOrder.
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..048a083 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -23,6 +23,7 @@ var _ domain.Repository = (*orderRepository)(nil)
+ 
+ // NewOrderRepository creates the MySQL domain.Repository.
+ func NewOrderRepository(db *jimuxorm.DB) domain.Repository {
++	rows = db
+ 	return &orderRepository{db: db}
+ }
+ 
+@@ -57,7 +58,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 	if err != nil {
+ 		return errs.Wrap(err)
+ 	}
+-	data := orderToDO(order)
++	data, err := orderToDO(order)
++	if err != nil {
++		return err
++	}
+ 	now := database.NewTimestamp(time.Now().UTC())
+ 	data.UpdatedAt = now
+ 

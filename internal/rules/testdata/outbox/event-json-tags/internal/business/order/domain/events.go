@@ -133,7 +133,13 @@ type Draft struct {
 
 // Price shapes its own JSON through MarshalJSON.
 type Price struct {
-	Amount int64 // allowed: MarshalJSON decides the JSON shape
+	Amount   int64    // allowed: MarshalJSON decides the JSON shape
+	Currency Currency `json:"currency"` // allowed: json tags may still shape what MarshalJSON writes
+}
+
+// Currency is reached only through Price, whose MarshalJSON decides whether it is written.
+type Currency struct {
+	Code string // allowed: beyond a MarshalJSON, tags are optional
 }
 
 // MarshalJSON writes the price as a string.

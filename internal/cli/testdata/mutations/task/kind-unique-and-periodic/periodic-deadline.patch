@@ -1,0 +1,157 @@
+want: passes task\.WithDeadline to task\.NewPeriodic
+
+diff --git a/internal/business/order/application/task/sweep.go b/internal/business/order/application/task/sweep.go
+new file mode 100644
+index 0000000..546e66f
+--- /dev/null
++++ b/internal/business/order/application/task/sweep.go
+@@ -0,0 +1,34 @@
++// Package task defines the order context's internal tasks.
++package task
++
++import (
++	"time"
++
++	"github.com/go-jimu/components/task"
++	"github.com/samber/oops"
++)
++
++// SweepUnconfirmed looks for Orders left unconfirmed.
++var SweepUnconfirmed = task.Definition{Kind: "order.sweep-unconfirmed.v1"}
++
++// SweepUnconfirmedPayload is the payload of SweepUnconfirmed.
++type SweepUnconfirmedPayload struct{}
++
++// sweepUnconfirmedName names the periodic sweep on the scheduler.
++const sweepUnconfirmedName = "order.sweep-unconfirmed"
++
++// sweepUnconfirmedBudget is how long a sweep may run before it is abandoned.
++const sweepUnconfirmedBudget = time.Hour
++
++// NewSweepUnconfirmed builds the nightly sweep, run at 02:00 UTC.
++func NewSweepUnconfirmed() (task.Periodic, error) {
++	schedule, err := task.CronSchedule("0 2 * * *", task.WithLocation("UTC"))
++	if err != nil {
++		return task.Periodic{}, oops.Wrap(err)
++	}
++	sweep, err := task.NewJSON(SweepUnconfirmed, SweepUnconfirmedPayload{})
++	if err != nil {
++		return task.Periodic{}, oops.Wrap(err)
++	}
++	return task.NewPeriodic(sweepUnconfirmedName, schedule, sweep, task.WithDeadline(time.Now().Add(sweepUnconfirmedBudget)))
++}
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..bbdfeb0 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -5,9 +5,11 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	ordertask "example.com/acme/shop/internal/business/order/application/task"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
++	"github.com/go-jimu/components/task"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -22,6 +24,13 @@ var Module = fx.Module(
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,
+ 	),
++	fx.Invoke(func(scheduler task.PeriodicRegistrar) error {
++		sweep, err := ordertask.NewSweepUnconfirmed()
++		if err != nil {
++			return err
++		}
++		return scheduler.RegisterPeriodic(sweep)
++	}),
+ 	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
+ 		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
+ 	}),
+diff --git a/internal/pkg/task/task.go b/internal/pkg/task/task.go
+index ee91818..829f2ed 100644
+--- a/internal/pkg/task/task.go
++++ b/internal/pkg/task/task.go
+@@ -1,14 +1,15 @@
+ // Package task provides the shared runtime of internal tasks on asynq and
+ // Redis: the task.Enqueuer that Application code enqueues through, the
+ // task.Registrar and schema registry that bounded contexts bind Task Handlers
+-// to with task.Bind, and the worker that runs them.
++// to with task.Bind, the worker that runs them, and the scheduler that
++// enqueues the periodic tasks contexts register on task.PeriodicRegistrar.
+ //
+ // Every enqueued task carries the trace of its Enqueue ctx. Every bound Task
+ // Handler continues that trace under a span of its own, logs its outcome
+ // through the ctx's logger, and turns a panic into an error; see "Middleware"
+ // in package task.
+ //
+-// Module runs the worker in pkg.Lifecycle; the client closes in its Fx
++// Module runs the worker and the scheduler in pkg.Lifecycle; the client closes in its Fx
+ // stop hook afterwards, once the Relay, whose must-run Event Handlers enqueue
+ // through it, has shut down.
+ package task
+@@ -79,14 +80,21 @@ type Working struct {
+ 	lifecycle.Service
+ }
+ 
++// Scheduling is the periodic task scheduler as a lifecycle.Service.
++type Scheduling struct {
++	lifecycle.Service
++}
++
+ // Out is what NewTask provides.
+ type Out struct {
+ 	fx.Out
+ 
+-	Enqueuer  task.Enqueuer
+-	Registrar task.Registrar
+-	Schemas   *task.SchemaRegistry
+-	Working   Working
++	Enqueuer   task.Enqueuer
++	Registrar  task.Registrar
++	Schemas    *task.SchemaRegistry
++	Working    Working
++	Periodic   task.PeriodicRegistrar
++	Scheduling Scheduling
+ }
+ 
+ // NewTask creates the task client and worker on one Redis server.
+@@ -113,6 +121,7 @@ func NewTask(
+ 			return logging.NewContext(context.Background(), taskLogger)
+ 		},
+ 	})
++	scheduler := jimuasynq.NewRedisScheduler(conn, &asynq.SchedulerOpts{Logger: jimuasynq.NewLogger(taskLogger)})
+ 	fxLifecycle.Append(fx.StopHook(func() error {
+ 		if err := client.Close(); err != nil {
+ 			return oops.With("operation", "task.client.close").Wrap(err)
+@@ -127,8 +136,10 @@ func NewTask(
+ 			task.Logging(taskLogger),
+ 			task.Recover(),
+ 		}},
+-		Schemas: task.NewSchemaRegistry(),
+-		Working: Working{worker},
++		Schemas:    task.NewSchemaRegistry(),
++		Working:    Working{worker},
++		Periodic:   scheduler,
++		Scheduling: Scheduling{scheduler},
+ 	}, nil
+ }
+ 
+@@ -143,11 +154,14 @@ func (r chainingRegistrar) Register(handler task.Handler) error {
+ 	return r.worker.Register(task.Chain(handler, r.middleware...))
+ }
+ 
+-// Module provides the task client, registrar, and schema registry, and runs the worker.
++// Module provides the task client, registrars, and schema registry, and runs the worker and the scheduler.
+ var Module = fx.Module(
+ 	"internal.task",
+ 	fx.Provide(NewTask),
+ 	pkg.Contribute(func(working Working) pkg.Runtime {
+ 		return pkg.Runtime{Name: "task", Stage: pkg.StageConsume, Service: working.Service}
+ 	}),
++	pkg.Contribute(func(scheduling Scheduling) pkg.Runtime {
++		return pkg.Runtime{Name: "task-scheduler", Stage: pkg.StageConsume, Service: scheduling.Service}
++	}),
+ )

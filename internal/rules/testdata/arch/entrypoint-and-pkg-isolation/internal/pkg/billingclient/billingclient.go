@@ -2,5 +2,5 @@
 package billingclient
 
 import (
-	_ "example.com/billingidl/billing/public/v1/billingv1connect" // want "another service's RPC contract.*Declare a Port"
+	_ "example.com/billingidl/billing/public/v1/billingv1connect" // want "an RPC contract from another module.*a Port it declares"
 )

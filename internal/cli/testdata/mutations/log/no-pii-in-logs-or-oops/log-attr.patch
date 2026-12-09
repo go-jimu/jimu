@@ -1,0 +1,14 @@
+want: log or error context key dsn names sensitive data
+
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..51c9ba9 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -176,6 +176,7 @@ func NewMySQLDriver(
+ 				slog.String("host", option.Host),
+ 				slog.Int("port", option.Port),
+ 				slog.String("database", option.Database),
++				slog.String("dsn", dsn),
+ 			)
+ 			return nil
+ 		},

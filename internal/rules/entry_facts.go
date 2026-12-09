@@ -2,7 +2,9 @@ package rules
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
+	"go/types"
 	"reflect"
 	"strconv"
 	"strings"
@@ -38,15 +40,18 @@ type optionField struct {
 	Type    symbolRef
 }
 
+// consumer is a message.Bind call: the handler it binds, its payload type, and the WithKind constant that replaces the payload's kind.
 type consumer struct {
-	Handler string
-	Message symbolRef
-	Payload symbolRef
+	Handler     string
+	PayloadPath string
+	PayloadName string
+	Kind        string
+	Pos         token.Position
 }
 
 var entryAnalyzer = &analysis.Analyzer{
 	Name:       "jimu_entry_facts",
-	Doc:        "Records entry Option fields and Module references, Validate methods and typed message handlers.",
+	Doc:        "Records entry Option fields and Module references, Validate methods and message.Bind calls.",
 	Run:        collectEntry,
 	ResultType: reflect.TypeFor[*entryFacts](),
 }
@@ -58,6 +63,7 @@ func collectEntry(pass *analysis.Pass) (any, error) {
 			continue
 		}
 		imports := fileImports(file)
+		f.addBindings(pass, file)
 		ref := func(expr ast.Expr) (symbolRef, bool) {
 			sel, ok := expr.(*ast.SelectorExpr)
 			if !ok {
@@ -72,7 +78,7 @@ func collectEntry(pass *analysis.Pass) (any, error) {
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				f.addFunc(d, ref)
+				f.addFunc(d)
 			case *ast.GenDecl:
 				f.addOption(d, ref)
 			}
@@ -112,27 +118,55 @@ func fileImports(file *ast.File) []importSpec {
 	return out
 }
 
-func (f *entryFacts) addFunc(d *ast.FuncDecl, ref func(ast.Expr) (symbolRef, bool)) {
+func (f *entryFacts) addFunc(d *ast.FuncDecl) {
 	params := flatParams(d.Type.Params)
 	if d.Name.Name == "Validate" && d.Recv != nil && len(d.Recv.List) == 1 && len(params) == 0 && returnsError(d.Type) {
 		if id, ok := d.Recv.List[0].Type.(*ast.Ident); ok {
 			f.Validators[id.Name] = true
 		}
 	}
-	if len(params) != 3 {
-		return
+}
+
+func (f *entryFacts) addBindings(pass *analysis.Pass, file *ast.File) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) < 3 || call.Ellipsis.IsValid() || !isSymbol(calleeOf(pass.TypesInfo, call), "message.Bind") {
+			return true
+		}
+		sig, ok := pass.TypesInfo.TypeOf(call.Args[2]).Underlying().(*types.Signature)
+		if !ok || sig.Params().Len() != 3 {
+			return true
+		}
+		payload := namedTypeOf(sig.Params().At(2).Type())
+		kind, known := bindKind(pass.TypesInfo, call.Args[3:])
+		if payload == nil || payload.Obj().Pkg() == nil || !known {
+			return true
+		}
+		handler := types.ExprString(call.Args[2])
+		if _, lit := call.Args[2].(*ast.FuncLit); lit {
+			handler = "a func literal"
+		}
+		f.Consumers = append(f.Consumers, consumer{
+			Handler: handler, PayloadPath: payload.Obj().Pkg().Path(), PayloadName: payload.Obj().Name(),
+			Kind: kind, Pos: pass.Fset.Position(call.Args[2].Pos()),
+		})
+		return true
+	})
+}
+
+// bindKind returns the constant a WithKind option sets, "" without one, and false when the kind is computed at runtime.
+func bindKind(info *types.Info, opts []ast.Expr) (string, bool) {
+	for _, opt := range opts {
+		call, ok := ast.Unparen(opt).(*ast.CallExpr)
+		if !ok || !isSymbol(calleeOf(info, call), "message.WithKind") || len(call.Args) != 1 {
+			continue
+		}
+		if v := info.Types[call.Args[0]].Value; v != nil && v.Kind() == constant.String {
+			return constant.StringVal(v), true
+		}
+		return "", false
 	}
-	msg, ok := ref(params[1])
-	if !ok || msg.Name != "Message" {
-		return
-	}
-	star, ok := params[2].(*ast.StarExpr)
-	if !ok {
-		return
-	}
-	if payload, ok := ref(star.X); ok {
-		f.Consumers = append(f.Consumers, consumer{Handler: d.Name.Name, Message: msg, Payload: payload})
-	}
+	return "", true
 }
 
 func flatParams(fields *ast.FieldList) []ast.Expr {

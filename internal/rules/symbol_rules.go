@@ -81,7 +81,7 @@ func isErrorValue(obj types.Object) bool {
 var publisherPlacement = Rule{
 	ID:        "message/publisher-placement",
 	Kind:      KindDesign,
-	Checks:    "business code uses `message.Publisher` in infrastructure",
+	Checks:    "business code uses `message.Publisher` in infrastructure, and the context's root package passes one to the bindings it wires; application and domain leave `components/message` to infrastructure (`arch/core-no-contrib-or-sdk`, `arch/domain-denylist`)",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -91,7 +91,7 @@ var publisherPlacement = Rule{
 		{
 			match: known("message.Publisher"),
 			where: func(s Source) bool {
-				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerInfrastructure)(s)
+				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerInfrastructure, project.LayerRoot, project.LayerDomain, project.LayerApplication)(s)
 			},
 			Guidance: Guidance{
 				Design:    "Business code publishes integration messages itself, so the translation from Domain Events into the published language is missing",
@@ -105,7 +105,7 @@ var publisherPlacement = Rule{
 var noExecInfoInDomain = Rule{
 	ID:        "task/no-exec-info-in-domain",
 	Kind:      KindDesign,
-	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg`; business decisions take their inputs from the task payload",
+	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg`; business decisions take their inputs from the task payload; domain leaves `components/task` to application (`arch/domain-denylist`)",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -115,7 +115,7 @@ var noExecInfoInDomain = Rule{
 		{
 			match: known("task.ExecutionInfoFromContext"),
 			where: func(s Source) bool {
-				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerTransport)(s)
+				return inArea(project.AreaBusiness)(s) && !inLayer(project.LayerTransport, project.LayerDomain)(s)
 			},
 			Guidance: Guidance{
 				Design:    "A business decision depends on how the task runs, so an input is missing from the task payload",

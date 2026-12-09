@@ -1,0 +1,16 @@
+want: order/domain imports example\.com/acme/shop/gen/order/private/v1\. Domain speaks a contract's published language
+
+diff --git a/internal/business/order/domain/proto.go b/internal/business/order/domain/proto.go
+new file mode 100644
+index 0000000..647e5bb
+--- /dev/null
++++ b/internal/business/order/domain/proto.go
+@@ -0,0 +1,8 @@
++package domain
++
++import orderv1 "example.com/acme/shop/gen/order/private/v1"
++
++// Proto returns the Order as the OrderService contract carries it.
++func (o *Order) Proto() *orderv1.Order {
++	return &orderv1.Order{Id: o.ID, Name: o.Name}
++}

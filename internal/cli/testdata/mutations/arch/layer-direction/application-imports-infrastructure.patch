@@ -1,0 +1,62 @@
+want: application imports example\.com/acme/shop/internal/business/order/infrastructure\. The use case depends on an adapter
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..1b21019 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -2,8 +2,10 @@ package application
+ 
+ import (
+ 	"context"
++	"errors"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
++	"example.com/acme/shop/internal/business/order/infrastructure"
+ )
+ 
+ // CreateOrder is the command of Application.CreateOrder.
+@@ -23,6 +25,9 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+ 	})
++	if errors.Is(err, infrastructure.ErrOrderExists) {
++		return nil, domain.ErrConcurrentModification
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..0527364 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -7,14 +7,19 @@ package infrastructure
+ import (
+ 	"context"
+ 	"database/sql"
++	"errors"
+ 	"time"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"example.com/acme/shop/internal/pkg/database"
++	"github.com/go-sql-driver/mysql"
+ 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"github.com/samber/oops"
+ )
+ 
++// ErrOrderExists means an Order with the same ID is stored already.
++var ErrOrderExists = errors.New("order exists")
++
+ type orderRepository struct {
+ 	db *jimuxorm.DB
+ }
+@@ -65,6 +70,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 		data.Version = 1
+ 		data.CreatedAt = now
+ 		affected, err := session.Insert(data)
++		var duplicate *mysql.MySQLError
++		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
++			return errs.Wrap(ErrOrderExists)
++		}
+ 		if err != nil {
+ 			return errs.Wrap(err)
+ 		}

@@ -109,3 +109,8 @@ func decode(token string) ([]byte, error) {
 func cancelled(ctx context.Context) error {
 	return ctx.Err() // want `cancelled returns the error context.Context.Err returns without oops`
 }
+
+// Close releases what c holds.
+func Close(c io.Closer) error {
+	return c.Close() // want `Close returns the error io\.Closer\.Close returns without oops`
+}

@@ -1,0 +1,17 @@
+want: section invoicing in configs/server/defaults\.yml has no Option field in cmd/server
+
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..b135e33 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -1,6 +1,10 @@
+ logger:
+   level: info
+   output: console
++# The upstream invoicing service the billing context reports to.
++invoicing:
++  endpoint: ${INVOICING_ENDPOINT:http://invoicing:8080}
++  timeout: 3s
+ eventbus:
+   # The best-effort Event Handlers.
+   buffer-size: 1024

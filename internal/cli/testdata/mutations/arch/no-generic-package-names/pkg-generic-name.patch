@@ -1,0 +1,15 @@
+want: package internal/pkg/util has a generic name
+
+diff --git a/internal/pkg/util/util.go b/internal/pkg/util/util.go
+new file mode 100644
+index 0000000..aba7678
+--- /dev/null
++++ b/internal/pkg/util/util.go
+@@ -0,0 +1,7 @@
++// Package util holds small helpers the runtime modules share.
++package util
++
++// Clamp limits v to the range from lo to hi.
++func Clamp(v, lo, hi int) int {
++	return min(max(v, lo), hi)
++}

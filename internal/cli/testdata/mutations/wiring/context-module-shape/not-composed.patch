@@ -1,0 +1,22 @@
+want: internal/business/billing\.Module is composed by no entry under cmd
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..a76253c 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -8,7 +8,6 @@ import (
+ 	"os"
+ 	"time"
+ 
+-	"example.com/acme/shop/internal/business/billing"
+ 	"example.com/acme/shop/internal/business/order"
+ 	"example.com/acme/shop/internal/pkg"
+ 	"example.com/acme/shop/internal/pkg/connectrpc"
+@@ -56,7 +55,6 @@ func application(option Option) fx.Option {
+ 		messagebus.Module,
+ 		task.Module,
+ 		order.Module,
+-		billing.Module,
+ 		pkg.Lifecycle,
+ 		fx.StartTimeout(15*time.Second),
+ 		fx.StopTimeout(30*time.Second),

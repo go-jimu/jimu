@@ -352,19 +352,59 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 
 | Gate | Checks |
 |---|---|
-| Rule tests | `analysistest` cases for and against every rule |
+| Rule tests | `analysistest` cases for and against every rule, on a fixture module the rule is active on |
+| Rule mutations | every rule reports its mutations of the baseline service, alone ([Rule mutations](#rule-mutations)) |
 | Golden | `new` output for every capability combination, stored as txtar |
 | End to end | `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
 | add | `new` with every capability → `add` (local proto) and `add --contract` against a test IDL module → the same checks; `add` exit codes on a service that does not build and on an unsupported contract |
 | Follow | `make follow`: the skeleton with every capability against the template commit `TEMPLATE_REF` pins, on every pull request; daily against the template's `master` |
 | Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
 
-jimu's CI end-to-end job (`make e2e`) has a budget of one minute with a
-warm module and build cache: it runs no tests of the generated services, no
+The `new` and `add` gates of `make e2e` have a budget of one minute with a
+warm module and build cache: they run no tests of the generated services, no
 containers, no golangci-lint and no govulncheck. The service gates belong
 to the template's CI, which runs them on the infrastructure the skeleton
-follows, and only there; a check that does not fit the minute moves there,
-not into a slower jimu job.
+follows, and only there; a service check that does not fit the minute moves
+there, not into a slower jimu job. The rule mutations run in the same job
+outside that budget: they test jimu's rules, so no other repository can run
+them, and they grow by about a second with each mutation.
+
+### Rule mutations
+
+A rule test runs one analyzer on a fixture its author wrote for it. It
+shows that the analyzer recognises each shape of the violation, and nothing
+about the service: whether code that obeys every other rule can contain the
+violation, whether the rule is active there, and whether a second rule
+reports the same line. `TestMutationsBreakOnlyTheirRule` answers those on
+the baseline service: `new` with every capability, then `add order` and
+`add billing --contract`, which builds and has no findings.
+
+A mutation is a git patch to the baseline,
+`internal/cli/testdata/mutations/<group>/<rule>/<case>.patch`, one for each
+diagnostic a rule can give. Variants of one diagnostic stay in the rule's
+fixture. The test applies the patch, runs every rule and requires that:
+
+- the service still loads, so the violation is code that compiles;
+- the rule reports a message matching the patch's `want: <regexp>` line;
+- no other rule reports, except those the patch names in
+  `also: <rule> <reason>` lines, each of which must report.
+
+An `also:` line records an overlap that no rewrite of the patch removes; it
+is a statement about the rule set, and the reason says why two rules read
+the same change. A diagnostic that no legal service can reach has no patch
+and is a defect of the rule: remove the clause or correct what it matches.
+
+`TestEveryRuleHasAMutation` runs in `make verify` and requires a patch for
+every registered rule, or an entry in `unmutated` with the reason a
+mutation cannot reach it: `contract/breaking` compares two commits,
+`health/retracted-deps` and `health/stale-deps` read the module proxy, and
+`health/components-v1` reports a service on which the other rules are
+inactive.
+
+To write a patch, keep the baseline with
+`JIMU_E2E=1 JIMU_BASELINE=<new dir> go test -run TestMutationsBreakOnlyTheirRule ./internal/cli/`,
+change it until `go tool jimu lint ./...` there reports the one rule, and
+save `git diff` under the header lines.
 
 ### Following the template
 

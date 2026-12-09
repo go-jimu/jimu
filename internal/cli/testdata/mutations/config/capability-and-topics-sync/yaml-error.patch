@@ -1,0 +1,15 @@
+want: configs/server/defaults\.yml stops parsing: yaml: 
+
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..60254b7 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -60,7 +60,7 @@ inbox:
+ task:
+   redis:
+     addr: ${REDIS_ADDR:localhost:6379}
+-    password: ${REDIS_PASSWORD:}
++   password: ${REDIS_PASSWORD:}
+     db: ${REDIS_DB:0}
+   # How many tasks the worker runs at once.
+   concurrency: 4

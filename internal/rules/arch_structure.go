@@ -13,7 +13,7 @@ var genericNames = map[string]bool{
 var entrypointAndPkgIsolation = Rule{
 	ID:        "arch/entrypoint-and-pkg-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and another service's RPC contract belongs to the infrastructure of the context that calls it",
+	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -47,12 +47,12 @@ var entrypointAndPkgIsolation = Rule{
 				return t.Contract != nil && t.Contract.RPC && t.Role.Area == project.AreaExternal
 			},
 			found: func(s Source, t Target) string {
-				return s.Rel + " imports " + t.Path + ", another service's RPC contract"
+				return s.Rel + " imports " + t.Path + ", an RPC contract from another module"
 			},
 			Guidance: Guidance{
-				Design:    "Shared runtime calls another service, so a collaboration one context needs sits in the shared runtime",
-				Principle: "a context reaches another service through a Port that its infrastructure adapts",
-				Change:    "Declare a Port in the context that calls the service and implement it with the RPC client in that context's infrastructure",
+				Design:    "Shared runtime serves or calls an RPC contract, so a collaboration one context owns sits in the shared runtime",
+				Principle: "a context serves an RPC contract from its transport and reaches another service through a Port that its infrastructure adapts",
+				Change:    "Move the code into the context that owns the collaboration: a handler in its transport that its module registers when the context serves the contract, or a Port it declares, implemented with the RPC client in its infrastructure, when it calls the contract",
 			},
 		},
 	}, nil),

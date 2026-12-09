@@ -1,0 +1,31 @@
+want: order/domain imports github\.com/go-jimu/components/transaction \(go-jimu/components runtime\)\. The domain model coordinates go-jimu runtime, such as a transaction, a task or a message, so the use case that orchestrates it is missing
+
+diff --git a/internal/business/order/domain/rename.go b/internal/business/order/domain/rename.go
+new file mode 100644
+index 0000000..b138868
+--- /dev/null
++++ b/internal/business/order/domain/rename.go
+@@ -0,0 +1,23 @@
++package domain
++
++import (
++	"context"
++	"strings"
++
++	"github.com/go-jimu/components/transaction"
++)
++
++// RenameOrder loads the Order with id, changes its name to a trimmed name and saves it in one transaction, or returns ErrInvalidOrder.
++func RenameOrder(ctx context.Context, transactor transaction.Transactor, repository Repository, id, name string) error {
++	return transactor.Within(ctx, func(ctx context.Context) error {
++		order, err := repository.Get(ctx, id)
++		if err != nil {
++			return err
++		}
++		order.Name = strings.TrimSpace(name)
++		if err := order.Validate(); err != nil {
++			return err
++		}
++		return repository.Save(ctx, order)
++	})
++}

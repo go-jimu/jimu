@@ -1,0 +1,24 @@
+want: column billing\.paid_at is DATETIME
+
+diff --git a/migrations/mysql/patches/0003_add_billing_paid_at.sql b/migrations/mysql/patches/0003_add_billing_paid_at.sql
+new file mode 100644
+index 0000000..c7fe43b
+--- /dev/null
++++ b/migrations/mysql/patches/0003_add_billing_paid_at.sql
+@@ -0,0 +1,4 @@
++-- Intent: record when a billing is paid.
++-- Compatibility: a nullable column that running versions never read, so it deploys before the code that writes it.
++-- Reversal: ALTER TABLE `billing` DROP COLUMN `paid_at`;
++ALTER TABLE `billing` ADD COLUMN `paid_at` datetime NULL COMMENT 'When the billing was paid' AFTER `name`;
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..af7c223 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -81,6 +81,7 @@ CREATE TABLE `order` (
+ CREATE TABLE `billing` (
+   `id` varchar(36) NOT NULL COMMENT 'Billing UUIDv7; sorts in creation order',
+   `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'Billing name',
++  `paid_at` datetime NULL COMMENT 'When the billing was paid',
+   `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+   `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+   `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',

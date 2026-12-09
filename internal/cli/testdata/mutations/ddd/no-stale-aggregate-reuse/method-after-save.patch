@@ -1,0 +1,57 @@
+want: domain\.Order\.Rename changes the aggregate after Save
+
+diff --git a/internal/business/order/application/rename.go b/internal/business/order/application/rename.go
+new file mode 100644
+index 0000000..e682e0b
+--- /dev/null
++++ b/internal/business/order/application/rename.go
+@@ -0,0 +1,30 @@
++package application
++
++import "context"
++
++// RenameOrder is the command of Application.RenameOrder.
++type RenameOrder struct {
++	ID   string
++	Name string
++}
++
++// RenameOrder gives the Order a new name.
++func (a *Application) RenameOrder(ctx context.Context, cmd RenameOrder) (*Order, error) {
++	order, err := a.repository.Get(ctx, cmd.ID)
++	if err != nil {
++		return nil, err
++	}
++	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++		if err := a.repository.Save(ctx, order); err != nil {
++			return err
++		}
++		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
++	})
++	if err != nil {
++		return nil, err
++	}
++	if err := order.Rename(cmd.Name); err != nil {
++		return nil, err
++	}
++	return AssembleOrder(order), nil
++}
+diff --git a/internal/business/order/domain/order.go b/internal/business/order/domain/order.go
+index 30fd5fd..3f31378 100644
+--- a/internal/business/order/domain/order.go
++++ b/internal/business/order/domain/order.go
+@@ -53,3 +53,14 @@ func (o *Order) Validate() error {
+ 	}
+ 	return nil
+ }
++
++// Rename gives the Order a trimmed new name, or returns ErrInvalidOrder and keeps the old one.
++func (o *Order) Rename(name string) error {
++	previous := o.Name
++	o.Name = strings.TrimSpace(name)
++	if err := o.Validate(); err != nil {
++		o.Name = previous
++		return err
++	}
++	return nil
++}

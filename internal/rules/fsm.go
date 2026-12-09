@@ -2,8 +2,11 @@ package rules
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
+	"go/types"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -15,7 +18,7 @@ var fsmMustFreeze = Rule{
 	ID:        "fsm/must-freeze",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/fsm", Symbol: "MustFreeze"},
-	Checks:    "state machines are frozen with `fsm.MustFreeze` in package-level variables",
+	Checks:    "state machines are frozen with `fsm.MustFreeze` once, as the package initialises, in package-level variables; a function literal's body runs later, on each call",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -29,9 +32,9 @@ func checkFSMFreeze(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 		return
 	}
 	for _, f := range productionFiles(pass) {
-		packageLevel := packageVarRanges(f)
+		packageLevel, deferred := packageVarRanges(f), deferredFuncLitRanges(f)
 		ast.Inspect(f, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok && isSymbol(calleeOf(pass.TypesInfo, call), "fsm.MustFreeze") && !inRanges(packageLevel, call.Pos()) {
+			if call, ok := n.(*ast.CallExpr); ok && isSymbol(calleeOf(pass.TypesInfo, call), "fsm.MustFreeze") && (!inRanges(packageLevel, call.Pos()) || inRanges(deferred, call.Pos())) {
 				reportAt(pass, call.Pos(), "fsm.MustFreeze runs inside a function", Guidance{
 					Design: "The machine is checked on each call, so a broken definition panics at its first use in a request instead of when the package loads",
 					Change: "Declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level in domain",
@@ -47,7 +50,7 @@ var fsmLabel = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 var fsmStateLabelFormat = Rule{
 	ID:        "fsm/state-label-format",
 	Kind:      KindStyle,
-	Checks:    "`fsm.StateLabel` literals read `<aggregate>.<state>` in lowercase snake_case, such as `order.paid`",
+	Checks:    "string constants that become an `fsm.StateLabel`, literals and untyped or `string` constants alike, read `<aggregate>.<state>` in lowercase snake_case, such as `order.paid`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -60,19 +63,56 @@ func checkFSMLabels(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 	if pass.TypesInfo == nil {
 		return
 	}
+	seen := map[*types.Const]bool{}
 	for _, f := range productionFiles(pass) {
 		ast.Inspect(f, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING || !isNamedSymbol(pass.TypesInfo.TypeOf(lit), "fsm.StateLabel") {
+			e, ok := n.(ast.Expr)
+			if !ok {
 				return true
 			}
-			if label := strings.Trim(lit.Value, "\"`"); !fsmLabel.MatchString(label) {
-				found, g := labelFinding(lit.Value, label)
-				reportAt(pass, lit.Pos(), found, g)
+			tv := pass.TypesInfo.Types[e]
+			if tv.Value == nil || tv.Value.Kind() != constant.String || !isNamedSymbol(tv.Type, "fsm.StateLabel") {
+				return true
+			}
+			pos, origin := labelOrigin(pass, e, seen)
+			if label := constant.StringVal(tv.Value); origin && !fsmLabel.MatchString(label) {
+				found, g := labelFinding(strconv.Quote(label), label)
+				reportAt(pass, pos, found, g)
 			}
 			return true
 		})
 	}
+}
+
+// labelOrigin reports where the constant label e first becomes an fsm.StateLabel: a literal, a constant of another type at its declaration in this package or else at its first use, or a conversion of such a constant.
+func labelOrigin(pass *analysis.Pass, e ast.Expr, seen map[*types.Const]bool) (token.Pos, bool) {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		return e.Pos(), true
+	case *ast.Ident, *ast.SelectorExpr:
+		c, ok := pass.TypesInfo.Uses[identOf(e)].(*types.Const)
+		if !ok || isNamedSymbol(c.Type(), "fsm.StateLabel") || seen[c] {
+			return token.NoPos, false
+		}
+		seen[c] = true
+		if c.Pkg() == pass.Pkg {
+			return c.Pos(), true
+		}
+		return e.Pos(), true
+	case *ast.CallExpr:
+		if len(e.Args) == 1 && pass.TypesInfo.Types[e.Fun].IsType() && !isNamedSymbol(pass.TypesInfo.TypeOf(e.Args[0]), "fsm.StateLabel") {
+			return e.Pos(), true
+		}
+	}
+	return token.NoPos, false
+}
+
+func identOf(e ast.Expr) *ast.Ident {
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		return sel.Sel
+	}
+	id, _ := e.(*ast.Ident)
+	return id
 }
 
 // labelFinding describes how label, written as lit, departs from <aggregate>.<state> and the label to rename it to.
@@ -131,6 +171,26 @@ func packageVarRanges(f *ast.File) [][2]token.Pos {
 			out = append(out, [2]token.Pos{gd.Pos(), gd.End()})
 		}
 	}
+	return out
+}
+
+// deferredFuncLitRanges spans the bodies of f's function literals that run later than where they are written, so every literal except one called in place.
+func deferredFuncLitRanges(f *ast.File) [][2]token.Pos {
+	called := map[*ast.FuncLit]bool{}
+	var out [][2]token.Pos
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+				called[lit] = true
+			}
+		case *ast.FuncLit:
+			if !called[n] {
+				out = append(out, [2]token.Pos{n.Body.Pos(), n.Body.End()})
+			}
+		}
+		return true
+	})
 	return out
 }
 

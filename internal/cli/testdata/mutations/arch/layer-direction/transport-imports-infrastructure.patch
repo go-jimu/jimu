@@ -1,0 +1,58 @@
+want: transport/connectrpc imports example\.com/acme/shop/internal/business/order/infrastructure\. The handler reaches past the use case into an adapter
+
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..0527364 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -7,14 +7,19 @@ package infrastructure
+ import (
+ 	"context"
+ 	"database/sql"
++	"errors"
+ 	"time"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"example.com/acme/shop/internal/pkg/database"
++	"github.com/go-sql-driver/mysql"
+ 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	"github.com/samber/oops"
+ )
+ 
++// ErrOrderExists means an Order with the same ID is stored already.
++var ErrOrderExists = errors.New("order exists")
++
+ type orderRepository struct {
+ 	db *jimuxorm.DB
+ }
+@@ -65,6 +70,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 		data.Version = 1
+ 		data.CreatedAt = now
+ 		affected, err := session.Insert(data)
++		var duplicate *mysql.MySQLError
++		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
++			return errs.Wrap(ErrOrderExists)
++		}
+ 		if err != nil {
+ 			return errs.Wrap(err)
+ 		}
+diff --git a/internal/business/order/transport/connectrpc/error.go b/internal/business/order/transport/connectrpc/error.go
+index 4b71675..8ba2ce2 100644
+--- a/internal/business/order/transport/connectrpc/error.go
++++ b/internal/business/order/transport/connectrpc/error.go
+@@ -6,6 +6,7 @@ import (
+ 
+ 	"connectrpc.com/connect/v2"
+ 	"example.com/acme/shop/internal/business/order/domain"
++	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	"github.com/go-jimu/components/transaction"
+ )
+ 
+@@ -24,6 +25,8 @@ func mapError(err error) error {
+ 		return publicError(connect.CodeNotFound, domain.ErrOrderNotFound, err)
+ 	case errors.Is(err, domain.ErrInvalidOrder):
+ 		return publicError(connect.CodeInvalidArgument, domain.ErrInvalidOrder, err)
++	case errors.Is(err, infrastructure.ErrOrderExists):
++		return publicError(connect.CodeAlreadyExists, infrastructure.ErrOrderExists, err)
+ 	case errors.Is(err, domain.ErrConcurrentModification):
+ 		return publicError(connect.CodeAborted, domain.ErrConcurrentModification, err)
+ 	default:

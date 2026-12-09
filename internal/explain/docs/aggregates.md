@@ -36,6 +36,10 @@ The aggregate changes after `Save`, so the returned state drifts from the
 stored row and its `version`. Is the later change part of the same
 operation, or a reaction to it? Run the whole command before `Save`, or
 raise an event that a handler applies in its own transaction.
+A `Save` inside a callback counts at the call that runs it, such as
+`Within`. The method bodies sit in domain, so a change is read from the
+call: a pointer-receiver method returning nothing or only an `error`,
+except `Validate()`, which checks the invariants.
 
 ## ddd/create-through-factory
 
@@ -58,7 +62,10 @@ translation. Which caller needs the data? The repository, use case or
 handler loads it and passes the result to the mapping. Application maps
 aggregates to DTOs; a mapping from an application type to an aggregate
 calls the aggregate's factory, and a stored aggregate comes from its
-repository.
+repository. I/O is a call taking a `context.Context`, or a call into
+`net`, `net/http`, `os` or `database/sql` that returns an error or works on
+one of their handles (a connection, file, client or `ResponseWriter`); a
+value helper such as `net.ParseIP` maps values.
 
 ## ddd/convert-copy-mutable-fields
 
@@ -74,7 +81,11 @@ configuration or wire format has entered the model. Which boundary owns
 that format? Give it its own model there (a data object in infrastructure,
 a DTO, the contract) and translate between the models there. Domain
 Events and the struct types their fields reach are the domain types with
-`json` tags, because the outbox stores them as JSON.
+`json` tags, because the outbox stores them as JSON. A type with its own
+`MarshalJSON` counts as well, together with the types its fields reach:
+its method may encode its fields, as in `json.Marshal(plain(c))`, so its
+tags are allowed; `outbox/event-json-tags` requires them only up to it,
+because the method decides the shape.
 
 ## ddd/validate-tags-in-domain-or-transport
 

@@ -1,0 +1,15 @@
+want: internal/business/order/application field CreateOrder\.Name has a validate tag
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..f4474cb 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -8,7 +8,7 @@ import (
+ 
+ // CreateOrder is the command of Application.CreateOrder.
+ type CreateOrder struct {
+-	Name string
++	Name string `validate:"required,max=64"`
+ }
+ 
+ // CreateOrder creates the Order Aggregate, saving it and dispatching OrderCreated in one transaction.

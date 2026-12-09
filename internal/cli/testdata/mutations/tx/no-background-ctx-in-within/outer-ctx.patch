@@ -1,0 +1,20 @@
+want: domain\.Repository\.Save inside a transaction callback gets a ctx from outside the callback
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..01320e8 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -17,11 +17,11 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++	err = a.transactor.Within(ctx, func(txCtx context.Context) error {
+ 		if err := a.repository.Save(ctx, order); err != nil {
+ 			return err
+ 		}
+-		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
++		return a.dispatcher.DispatchAll(txCtx, order.Events.Drain())
+ 	})
+ 	if err != nil {
+ 		return nil, err

@@ -43,7 +43,11 @@ func jimuRepo(t *testing.T) string {
 
 func newService(t *testing.T, module string, capabilities []string) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), filepath.Base(module))
+	return newServiceIn(t, filepath.Join(t.TempDir(), filepath.Base(module)), module, capabilities)
+}
+
+func newServiceIn(t *testing.T, dir, module string, capabilities []string) string {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Replace: jimuRepo(t)}}
 	args := []string{"new", "--dir", dir}

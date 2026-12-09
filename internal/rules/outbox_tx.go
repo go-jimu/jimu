@@ -94,15 +94,29 @@ var markDoneTail = Rule{
 					})
 					return
 				}
-				if after := fx.after(region.Open); after != nil {
-					rep.report(after.Pos(), siteName(after.Common())+" runs after the transaction that calls outbox.MarkDone", Guidance{
-						Design: "That transaction completes the event, so the outbox records it done and a failure of this call is lost",
-						Change: "Run this effect before the transaction that calls outbox.MarkDone, and make that transaction the last thing Handle does",
-					})
-				}
+				reportAfterMarkDone(rep, fx, region)
 			})
 		}
+		for _, region := range r.All {
+			if !isSymbol(region.Callback.Object(), "outbox.MarkDone") {
+				continue
+			}
+			if outer := r.RegionOf(region.Open); outer != nil {
+				region = outer
+			}
+			reportAfterMarkDone(rep, fx, region)
+		}
 	}),
+}
+
+// reportAfterMarkDone reports the first effect after the transaction that completes the event.
+func reportAfterMarkDone(rep *reporter, fx *effects, region *txRegion) {
+	if after := fx.after(region.Open); after != nil {
+		rep.report(after.Pos(), siteName(after.Common())+" runs after the transaction that calls outbox.MarkDone", Guidance{
+			Design: "That transaction completes the event, so the outbox records it done and a failure of this call is lost",
+			Change: "Run this effect before the transaction that calls outbox.MarkDone, and make that transaction the last thing Handle does",
+		})
+	}
 }
 
 // effects classifies calls by whether they reach a system: a transaction, a dispatch, a Repository, a Port, a publisher or a task queue.

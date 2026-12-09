@@ -1,0 +1,24 @@
+want: internal/pkg logs an error as a plain attribute
+
+diff --git a/internal/pkg/hostname.go b/internal/pkg/hostname.go
+index 9ddfa2a..16cd5bd 100644
+--- a/internal/pkg/hostname.go
++++ b/internal/pkg/hostname.go
+@@ -3,8 +3,6 @@ package pkg
+ import (
+ 	"log/slog"
+ 	"os"
+-
+-	"github.com/go-jimu/components/logging"
+ )
+ 
+ // Hostname returns the host's name for a lease owner, or "" after a Warn log
+@@ -12,7 +10,7 @@ import (
+ func Hostname(logger *slog.Logger) string {
+ 	name, err := os.Hostname()
+ 	if err != nil {
+-		logger.Warn("hostname unavailable; lease owner falls back to a random name", logging.Error(err))
++		logger.Warn("hostname unavailable; lease owner falls back to a random name", slog.Any("error", err))
+ 		return ""
+ 	}
+ 	return name

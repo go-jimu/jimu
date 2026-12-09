@@ -19,11 +19,13 @@ lint:
 # e2e generates a service with jimu new without capabilities and one with
 # every capability and builds, vets and lints them with go tool jimu lint, and
 # adds a local-contract and a --contract context to a service with every
-# capability before the same checks; it needs the network and buf, so verify
-# leaves it out. CI runs it within a minute.
+# capability before the same checks; CI runs these within a minute. It then
+# applies every rule mutation to that service and requires that the mutated
+# rule alone reports it. It needs the network and buf, so verify leaves it
+# out.
 .PHONY: e2e
 e2e:
-	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates' ./internal/cli/
+	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates|TestMutationsBreakOnlyTheirRule' ./internal/cli/
 
 # follow checks that the skeleton with every capability is the template's
 # infrastructure at TEMPLATE_REF; it needs the network, so verify leaves it

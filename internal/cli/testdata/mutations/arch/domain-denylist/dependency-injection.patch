@@ -1,0 +1,34 @@
+want: order/domain imports go\.uber\.org/fx\. Domain wires itself
+
+diff --git a/internal/business/order/domain/module.go b/internal/business/order/domain/module.go
+new file mode 100644
+index 0000000..1e3a326
+--- /dev/null
++++ b/internal/business/order/domain/module.go
+@@ -0,0 +1,6 @@
++package domain
++
++import "go.uber.org/fx"
++
++// Module supplies the validator the Order's invariants run on.
++var Module = fx.Module("business.order.domain", fx.Supply(validate))
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..d1bae81 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -5,6 +5,7 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"example.com/acme/shop/internal/business/order/domain"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+@@ -15,6 +16,7 @@ import (
+ // ConnectRPC server.
+ var Module = fx.Module(
+ 	"business.order",
++	domain.Module,
+ 	fx.Provide(
+ 		infrastructure.NewOrderRepository,
+ 		infrastructure.NewOrderQueryRepository,

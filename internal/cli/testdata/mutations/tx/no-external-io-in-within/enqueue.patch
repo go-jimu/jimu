@@ -1,0 +1,97 @@
+want: task\.Enqueuer\.Enqueue runs inside a transaction callback
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..068416e 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -10,6 +10,7 @@ package application
+ import (
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/go-jimu/components/event"
++	"github.com/go-jimu/components/task"
+ 	"github.com/go-jimu/components/transaction"
+ )
+ 
+@@ -18,6 +19,7 @@ type Application struct {
+ 	transactor transaction.Transactor
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
++	tasks      task.Enqueuer
+ }
+ 
+ // NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+@@ -25,10 +27,12 @@ func NewApplication(
+ 	transactor transaction.Transactor,
+ 	repository domain.Repository,
+ 	dispatcher event.Dispatcher,
++	tasks task.Enqueuer,
+ ) *Application {
+ 	return &Application{
+ 		transactor: transactor,
+ 		repository: repository,
+ 		dispatcher: dispatcher,
++		tasks:      tasks,
+ 	}
+ }
+diff --git a/internal/business/order/application/application_test.go b/internal/business/order/application/application_test.go
+index fb5a094..7393f93 100644
+--- a/internal/business/order/application/application_test.go
++++ b/internal/business/order/application/application_test.go
+@@ -59,7 +59,7 @@ func newApplication(t *testing.T, repository domain.Repository, dispatcher event
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	return application.NewApplication(manager, repository, dispatcher), driver
++	return application.NewApplication(manager, repository, dispatcher, nil), driver
+ }
+ 
+ // The Order and OrderCreated commit in one transaction.
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..6b85074 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -4,8 +4,17 @@ import (
+ 	"context"
+ 
+ 	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/task"
+ )
+ 
++// confirmationTask sends the confirmation of a created Order.
++var confirmationTask = task.Definition{Kind: "order.confirmation.v1"}
++
++// confirmation is the payload of confirmationTask.
++type confirmation struct {
++	OrderID string `json:"order_id"`
++}
++
+ // CreateOrder is the command of Application.CreateOrder.
+ type CreateOrder struct {
+ 	Name string
+@@ -21,6 +30,13 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		if err := a.repository.Save(ctx, order); err != nil {
+ 			return err
+ 		}
++		confirm, err := task.NewJSON(confirmationTask, confirmation{OrderID: order.ID})
++		if err != nil {
++			return err
++		}
++		if err := a.tasks.Enqueue(ctx, confirm); err != nil {
++			return err
++		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+ 	})
+ 	if err != nil {
+diff --git a/internal/business/order/transport/connectrpc/handler_test.go b/internal/business/order/transport/connectrpc/handler_test.go
+index 41b83d9..35cd3e5 100644
+--- a/internal/business/order/transport/connectrpc/handler_test.go
++++ b/internal/business/order/transport/connectrpc/handler_test.go
+@@ -28,7 +28,7 @@ func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error)
+ func newClient(t *testing.T, repository query.Repository) orderv1connect.OrderServiceClient {
+ 	t.Helper()
+ 	registry := connect.NewServer()
+-	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository))
++	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil, nil), query.NewOrders(repository))
+ 	orderv1connect.RegisterOrderServiceHandler(registry, handler)
+ 	mux := http.NewServeMux()
+ 	connecthttp.Mount(mux, registry)

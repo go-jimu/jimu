@@ -1,0 +1,22 @@
+want: calls log\.Printf
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..3ea6891 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -6,6 +6,7 @@ package connectrpc
+ 
+ import (
+ 	"context"
++	"log"
+ 
+ 	orderv1 "example.com/acme/shop/gen/order/private/v1"
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+@@ -33,6 +34,7 @@ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
++	log.Printf("order %s created", result.ID)
+ 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
+ }
+ 

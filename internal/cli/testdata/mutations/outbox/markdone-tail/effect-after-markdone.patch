@@ -1,0 +1,113 @@
+want: task\.Enqueuer\.Enqueue runs after the transaction that calls outbox\.MarkDone
+
+diff --git a/internal/business/order/application/eventhandler/confirmation.go b/internal/business/order/application/eventhandler/confirmation.go
+new file mode 100644
+index 0000000..9852de8
+--- /dev/null
++++ b/internal/business/order/application/eventhandler/confirmation.go
+@@ -0,0 +1,46 @@
++// Package eventhandler reacts to the order context's own Domain Events.
++package eventhandler
++
++import (
++	"context"
++	"errors"
++	"fmt"
++
++	ordertask "example.com/acme/shop/internal/business/order/application/task"
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event/outbox"
++	"github.com/go-jimu/components/task"
++	"github.com/go-jimu/components/transaction"
++	"github.com/samber/oops"
++)
++
++// ConfirmationScheduler is the must-run Event Handler that enqueues each
++// created Order's confirmation task.
++type ConfirmationScheduler struct {
++	transactor transaction.Transactor
++	enqueuer   task.Enqueuer
++}
++
++// NewConfirmationScheduler creates the scheduler.
++func NewConfirmationScheduler(transactor transaction.Transactor, enqueuer task.Enqueuer) *ConfirmationScheduler {
++	return &ConfirmationScheduler{transactor: transactor, enqueuer: enqueuer}
++}
++
++// Name is the stable name that keys the must-run Event Handler's Outbox records.
++func (*ConfirmationScheduler) Name() string { return "order.schedule-confirmation" }
++
++// Handle marks the event done and enqueues the confirmation task, treating task.ErrDuplicate as already scheduled.
++func (h *ConfirmationScheduler) Handle(ctx context.Context, created domain.OrderCreated) error {
++	confirmation, err := ordertask.NewConfirmOrder(created.OrderID)
++	if err != nil {
++		return fmt.Errorf("%w: %w", outbox.ErrPermanent, err)
++	}
++	if err := h.transactor.Within(ctx, outbox.MarkDone); err != nil {
++		return err
++	}
++	err = h.enqueuer.Enqueue(ctx, confirmation)
++	if err == nil || errors.Is(err, task.ErrDuplicate) {
++		return nil
++	}
++	return oops.With("order_id", created.OrderID).Wrap(err)
++}
+diff --git a/internal/business/order/application/task/confirm.go b/internal/business/order/application/task/confirm.go
+new file mode 100644
+index 0000000..2af8981
+--- /dev/null
++++ b/internal/business/order/application/task/confirm.go
+@@ -0,0 +1,24 @@
++// Package task defines the order context's internal tasks.
++package task
++
++import (
++	"github.com/go-jimu/components/task"
++	"github.com/samber/oops"
++)
++
++// ConfirmOrder confirms a created Order with the warehouse.
++var ConfirmOrder = task.Definition{Kind: "order.confirm.v1"}
++
++// ConfirmOrderPayload is the payload of ConfirmOrder.
++type ConfirmOrderPayload struct {
++	OrderID string `json:"order_id"`
++}
++
++// NewConfirmOrder builds the confirmation task under the Order's ID, so an Order has at most one confirmation queued at a time.
++func NewConfirmOrder(orderID string) (task.Task, error) {
++	built, err := task.NewJSON(ConfirmOrder, ConfirmOrderPayload{OrderID: orderID}, task.WithID(orderID))
++	if err != nil {
++		return task.Task{}, oops.With("order_id", orderID).Wrap(err)
++	}
++	return built, nil
++}
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..90b81d7 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -4,10 +4,12 @@ package order
+ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
++	"example.com/acme/shop/internal/business/order/application/eventhandler"
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
++	"github.com/go-jimu/components/event/outbox"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -21,7 +23,11 @@ var Module = fx.Module(
+ 		application.NewApplication,
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,
++		eventhandler.NewConfirmationScheduler,
+ 	),
++	fx.Invoke(func(relay *outbox.Outbox, scheduler *eventhandler.ConfirmationScheduler) error {
++		return outbox.Bind(relay, scheduler.Name(), scheduler.Handle)
++	}),
+ 	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
+ 		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
+ 	}),

@@ -1,0 +1,30 @@
+want: Transactor restates transaction\.Transactor
+also: outbox/dispatch-inside-tx a use case running Within through the restated interface leaves its transaction invisible to the rule, which tracks transaction.Transactor.Within, and every use case of the baseline saves and dispatches inside Within
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..d8b525a 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -8,14 +8,21 @@
+ package application
+ 
+ import (
++	"context"
++
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/go-jimu/components/event"
+ 	"github.com/go-jimu/components/transaction"
+ )
+ 
++// Transactor runs a use case's writes in one transaction.
++type Transactor interface {
++	Within(ctx context.Context, fn func(ctx context.Context) error) error
++}
++
+ // Application is the order context's write side, called by Transport adapters.
+ type Application struct {
+-	transactor transaction.Transactor
++	transactor Transactor
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
+ }

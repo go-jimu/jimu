@@ -1,0 +1,47 @@
+want: Upload calls the use case application\.Application\.CreateBilling in a loop
+
+diff --git a/internal/business/billing/transport/connectrpc/handler.go b/internal/business/billing/transport/connectrpc/handler.go
+index ca5b76c..146a7fb 100644
+--- a/internal/business/billing/transport/connectrpc/handler.go
++++ b/internal/business/billing/transport/connectrpc/handler.go
+@@ -9,12 +9,15 @@ package connectrpc
+ import (
+ 	connect "connectrpc.com/connect/v2"
+ 	context "context"
++	"errors"
+ 	"example.com/acme/shop/internal/business/billing/application"
+ 	"example.com/acme/shop/internal/business/billing/application/query"
+ 	billingv1 "example.com/idl/gen/billing/v1"
+ 	billingv1connect "example.com/idl/gen/billing/v1/billingv1connect"
+ 	commonv1 "example.com/idl/gen/common/v1"
+ 	moneyv1 "example.com/idl/gen/money/v1"
++	"github.com/samber/oops"
++	"io"
+ )
+ 
+ // Handler serves the InvoiceService contract.
+@@ -40,9 +43,22 @@ func (h *Handler) Watch(ctx context.Context, request *commonv1.Ref, stream billi
+ 	return connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Watch is not implemented")
+ }
+ 
+-// Upload reports CodeUnimplemented until it delegates to a use case of h.application or h.queries.
++// Upload creates a Billing for each streamed line and returns how many it created.
+ func (h *Handler) Upload(ctx context.Context, stream billingv1connect.InvoiceServiceUploadServerStream) (*moneyv1.Amount, error) {
+-	return nil, connect.NewError(connect.CodeUnimplemented, "billing.v1.InvoiceService.Upload is not implemented")
++	var created int64
++	for {
++		line, err := stream.Receive()
++		if errors.Is(err, io.EOF) {
++			return &moneyv1.Amount{Units: created}, nil
++		}
++		if err != nil {
++			return nil, oops.Wrap(err)
++		}
++		if _, err := h.application.CreateBilling(ctx, application.CreateBilling{Name: line.GetText()}); err != nil {
++			return nil, mapError(err)
++		}
++		created++
++	}
+ }
+ 
+ // Edit reports CodeUnimplemented until it delegates to a use case of h.application or h.queries.

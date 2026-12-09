@@ -1,0 +1,43 @@
+want: application/query imports example\.com/acme/shop/internal/pkg/database\. The use case depends on a runtime implementation
+
+diff --git a/internal/business/order/application/query/dto.go b/internal/business/order/application/query/dto.go
+index 9ab043c..b991994 100644
+--- a/internal/business/order/application/query/dto.go
++++ b/internal/business/order/application/query/dto.go
+@@ -1,7 +1,10 @@
+ package query
+ 
++import "example.com/acme/shop/internal/pkg/database"
++
+ // Order is the read model of one Order.
+ type Order struct {
+-	ID   string
+-	Name string
++	ID        string
++	Name      string
++	CreatedAt database.Timestamp
+ }
+diff --git a/internal/business/order/infrastructure/convert.go b/internal/business/order/infrastructure/convert.go
+index cf1af5b..56806b1 100644
+--- a/internal/business/order/infrastructure/convert.go
++++ b/internal/business/order/infrastructure/convert.go
+@@ -36,5 +36,5 @@ func orderFromDO(data *orderDO) (*domain.Order, error) {
+ }
+ 
+ func orderReadModelFromDO(data *orderDO) query.Order {
+-	return query.Order{ID: data.ID, Name: data.Name}
++	return query.Order{ID: data.ID, Name: data.Name, CreatedAt: data.CreatedAt}
+ }
+diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
+index 6e7f160..9341140 100644
+--- a/internal/business/order/infrastructure/query_repository.go
++++ b/internal/business/order/infrastructure/query_repository.go
+@@ -28,7 +28,7 @@ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order,
+ 		return query.Order{}, errs.Wrap(err)
+ 	}
+ 	data := new(orderDO)
+-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
++	found, err := session.Cols("id", "name", "created_at").Where("id = ?", id).Get(data)
+ 	if err != nil {
+ 		return query.Order{}, errs.Wrap(err)
+ 	}

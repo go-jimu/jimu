@@ -1,0 +1,24 @@
+want: event payload Channel\.Region has an implicit json name
+
+diff --git a/internal/business/order/domain/event.go b/internal/business/order/domain/event.go
+index db064bd..accdbf1 100644
+--- a/internal/business/order/domain/event.go
++++ b/internal/business/order/domain/event.go
+@@ -13,6 +13,7 @@ const EventKindOrderCreated event.Kind = "order.created"
+ type OrderCreated struct {
+ 	OrderID    string    `json:"order_id"`
+ 	Name       string    `json:"name"`
++	Channel    Channel   `json:"channel"`
+ 	OccurredAt time.Time `json:"occurred_at"`
+ }
+ 
+@@ -21,3 +22,9 @@ func (OrderCreated) Kind() event.Kind { return EventKindOrderCreated }
+ 
+ // Key implements event.Keyed, so the events of one Order are handled in order.
+ func (e OrderCreated) Key() string { return e.OrderID }
++
++// Channel is where an Order was placed.
++type Channel struct {
++	Code   string `json:"code"`
++	Region string
++}

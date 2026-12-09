@@ -1,0 +1,45 @@
+want: append-only table billing_payment lacks created_at
+
+diff --git a/migrations/mysql/patches/0003_create_billing_payment.sql b/migrations/mysql/patches/0003_create_billing_payment.sql
+new file mode 100644
+index 0000000..8a02cb3
+--- /dev/null
++++ b/migrations/mysql/patches/0003_create_billing_payment.sql
+@@ -0,0 +1,14 @@
++-- Intent: create the billing_payment table, which records the payments of billings.
++-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
++-- Reversal: DROP TABLE `billing_payment`;
++CREATE TABLE `billing_payment` (
++  `id` varchar(36) NOT NULL COMMENT 'Payment UUIDv7; sorts in creation order',
++  `billing_id` varchar(36) NOT NULL COMMENT 'Billing the payment settles',
++  `amount` bigint NOT NULL COMMENT 'Paid amount in minor units',
++  `paid_at` bigint NOT NULL COMMENT 'Payment timestamp in milliseconds',
++  PRIMARY KEY (`id`),
++  KEY `idx_billing` (`billing_id`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Payments of billings';
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..14989ee 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -89,3 +89,18 @@ CREATE TABLE `billing` (
+   DEFAULT CHARSET=utf8mb4
+   COLLATE=utf8mb4_unicode_ci
+   COMMENT='Billing Aggregate persistence';
++
++-- Owner: billing
++-- Role: append-only
++-- The payments recorded against a Billing; rows are only inserted.
++CREATE TABLE `billing_payment` (
++  `id` varchar(36) NOT NULL COMMENT 'Payment UUIDv7; sorts in creation order',
++  `billing_id` varchar(36) NOT NULL COMMENT 'Billing the payment settles',
++  `amount` bigint NOT NULL COMMENT 'Paid amount in minor units',
++  `paid_at` bigint NOT NULL COMMENT 'Payment timestamp in milliseconds',
++  PRIMARY KEY (`id`),
++  KEY `idx_billing` (`billing_id`)
++) ENGINE=InnoDB
++  DEFAULT CHARSET=utf8mb4
++  COLLATE=utf8mb4_unicode_ci
++  COMMENT='Payments of billings';

@@ -41,8 +41,9 @@ adapter forming. Which existing adapter should this code go through?
 puts context-specific code into shared wiring. Which context owns it? Export
 it from that context's module, which registers it with the runtime. A
 message contract from another module, such as the identity contract its
-issuer publishes, is the runtime's to use; another service's RPC contract
-sits behind a Port adapter in the calling context's infrastructure.
+issuer publishes, is the runtime's to use; an RPC contract from another
+module belongs to the context that serves it from transport or calls it
+through a Port adapter in infrastructure.
 
 ## arch/no-generic-package-names
 

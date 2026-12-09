@@ -1,0 +1,115 @@
+want: the best-effort handler OrderCreated drops this error
+
+diff --git a/internal/business/order/application/eventhandler/eventhandler.go b/internal/business/order/application/eventhandler/eventhandler.go
+new file mode 100644
+index 0000000..fa060bd
+--- /dev/null
++++ b/internal/business/order/application/eventhandler/eventhandler.go
+@@ -0,0 +1,29 @@
++// Package eventhandler holds the order context's best-effort Event Handlers.
++package eventhandler
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event"
++)
++
++// Notifications tells customers about their orders.
++type Notifications struct {
++	notifier domain.Notifier
++}
++
++// NewNotifications creates the Notifications handler.
++func NewNotifications(notifier domain.Notifier) *Notifications {
++	return &Notifications{notifier: notifier}
++}
++
++// Bind subscribes the handlers to the best-effort dispatcher.
++func Bind(sub event.Subscriber, n *Notifications) error {
++	return event.Bind(sub, n.OrderCreated)
++}
++
++// OrderCreated notifies the customer; a lost notification is acceptable.
++func (n *Notifications) OrderCreated(ctx context.Context, created domain.OrderCreated) {
++	_ = n.notifier.NotifyCreated(ctx, created.OrderID)
++}
+diff --git a/internal/business/order/domain/repository.go b/internal/business/order/domain/repository.go
+index 642e948..826a28d 100644
+--- a/internal/business/order/domain/repository.go
++++ b/internal/business/order/domain/repository.go
+@@ -9,3 +9,9 @@ type Repository interface {
+ 	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+ 	Save(context.Context, *Order) error
+ }
++
++// Notifier is the Port to the customer notification service.
++type Notifier interface {
++	// NotifyCreated tells the customer that the Order with the ID was placed.
++	NotifyCreated(ctx context.Context, id string) error
++}
+diff --git a/internal/business/order/infrastructure/notifier.go b/internal/business/order/infrastructure/notifier.go
+new file mode 100644
+index 0000000..aa90932
+--- /dev/null
++++ b/internal/business/order/infrastructure/notifier.go
+@@ -0,0 +1,24 @@
++package infrastructure
++
++import (
++	"context"
++	"log/slog"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/logging"
++)
++
++type logNotifier struct{}
++
++var _ domain.Notifier = logNotifier{}
++
++// NewLogNotifier creates the domain.Notifier that records each notification in the ctx's log until the notification service exists.
++func NewLogNotifier() domain.Notifier {
++	return logNotifier{}
++}
++
++// NotifyCreated logs the notification.
++func (logNotifier) NotifyCreated(ctx context.Context, id string) error {
++	logging.FromContext(ctx).InfoContext(ctx, "order created notification", slog.String("order_id", id))
++	return nil
++}
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..d3baa72 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -4,10 +4,12 @@ package order
+ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
++	"example.com/acme/shop/internal/business/order/application/eventhandler"
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
++	"github.com/go-jimu/components/event"
+ 	"go.uber.org/fx"
+ )
+ 
+@@ -18,6 +20,8 @@ var Module = fx.Module(
+ 	fx.Provide(
+ 		infrastructure.NewOrderRepository,
+ 		infrastructure.NewOrderQueryRepository,
++		infrastructure.NewLogNotifier,
++		eventhandler.NewNotifications,
+ 		application.NewApplication,
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,
+@@ -25,4 +29,7 @@ var Module = fx.Module(
+ 	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
+ 		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
+ 	}),
++	fx.Invoke(func(sub event.Subscriber, notifications *eventhandler.Notifications) error {
++		return eventhandler.Bind(sub, notifications)
++	}),
+ )

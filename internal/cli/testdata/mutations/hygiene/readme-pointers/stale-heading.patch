@@ -1,0 +1,29 @@
+want: cites "Getting Started" in README\.md, which has no such heading
+
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..ae3e509
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,8 @@
++# shop
++
++The shop service: the order and billing bounded contexts on go-jimu.
++
++## Getting started
++
++Start MySQL and Kafka, apply migrations/mysql/schema.sql, then run
++`make server`.
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..da16c17 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -22,6 +22,8 @@
+ // "sql.conn.prepare" then "sql.stmt.query" or "sql.stmt.exec"; turning it on
+ // would leave such statements untraced, which
+ // TestMySQLTracesStatementsUnderCallerSpan catches.
++//
++// "Getting Started" in README.md shows how to run MySQL locally.
+ package database
+ 
+ import (

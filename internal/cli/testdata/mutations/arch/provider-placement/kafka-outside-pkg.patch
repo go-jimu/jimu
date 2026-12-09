@@ -1,0 +1,35 @@
+want: order/infrastructure imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/pkg
+
+diff --git a/internal/business/order/infrastructure/announcer.go b/internal/business/order/infrastructure/announcer.go
+new file mode 100644
+index 0000000..2f689ef
+--- /dev/null
++++ b/internal/business/order/infrastructure/announcer.go
+@@ -0,0 +1,27 @@
++package infrastructure
++
++import (
++	"context"
++
++	"github.com/samber/oops"
++	"github.com/twmb/franz-go/pkg/kgo"
++)
++
++// Announcer tells other services about an Order on Kafka.
++type Announcer struct {
++	client *kgo.Client
++}
++
++// NewAnnouncer creates the Announcer on a Kafka client.
++func NewAnnouncer(client *kgo.Client) *Announcer {
++	return &Announcer{client: client}
++}
++
++// Announce publishes the Order's ID to the order.announced topic.
++func (a *Announcer) Announce(ctx context.Context, orderID string) error {
++	record := &kgo.Record{Topic: "order.announced", Key: []byte(orderID), Value: []byte(orderID)}
++	if err := a.client.ProduceSync(ctx, record).FirstErr(); err != nil {
++		return oops.With("order_id", orderID).Wrap(err)
++	}
++	return nil
++}

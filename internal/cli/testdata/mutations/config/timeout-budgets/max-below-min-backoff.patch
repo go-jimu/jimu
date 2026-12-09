@@ -1,0 +1,15 @@
+want: outbox\.max-backoff 5m0s is below outbox\.min-backoff 10m0s
+
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..0b31fb4 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -17,7 +17,7 @@ outbox:
+   poll-interval: 5s
+   workers: 4
+   batch-size: 32
+-  min-backoff: 1s
++  min-backoff: 10m
+   max-backoff: 5m
+   # How long completed records stay before the Relay purges them.
+   retention: 168h

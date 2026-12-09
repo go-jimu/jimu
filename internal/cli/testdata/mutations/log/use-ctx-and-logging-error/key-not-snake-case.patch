@@ -1,0 +1,22 @@
+want: logs the key "orderID"
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..d8ecd35 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -11,6 +11,7 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"github.com/go-jimu/components/logging"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -33,6 +34,7 @@ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
++	logging.FromContext(ctx).InfoContext(ctx, "order created", "orderID", result.ID)
+ 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
+ }
+ 

@@ -1,0 +1,36 @@
+want: order/infrastructure imports github\.com/hibiken/asynq\. The task queue is reached outside internal/pkg
+
+diff --git a/internal/business/order/infrastructure/reminder.go b/internal/business/order/infrastructure/reminder.go
+new file mode 100644
+index 0000000..c80a7d5
+--- /dev/null
++++ b/internal/business/order/infrastructure/reminder.go
+@@ -0,0 +1,28 @@
++package infrastructure
++
++import (
++	"context"
++	"time"
++
++	"github.com/hibiken/asynq"
++	"github.com/samber/oops"
++)
++
++// Reminder schedules a reminder about an Order on the task queue.
++type Reminder struct {
++	client *asynq.Client
++}
++
++// NewReminder creates the Reminder on an asynq client.
++func NewReminder(client *asynq.Client) *Reminder {
++	return &Reminder{client: client}
++}
++
++// Remind schedules the order:remind task for the Order after delay.
++func (r *Reminder) Remind(ctx context.Context, orderID string, delay time.Duration) error {
++	task := asynq.NewTask("order:remind", []byte(orderID))
++	if _, err := r.client.EnqueueContext(ctx, task, asynq.ProcessIn(delay)); err != nil {
++		return oops.With("order_id", orderID).Wrap(err)
++	}
++	return nil
++}

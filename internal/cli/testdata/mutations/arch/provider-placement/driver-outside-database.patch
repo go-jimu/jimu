@@ -1,0 +1,14 @@
+want: cmd/server imports github\.com/go-sql-driver/mysql\. A database driver registers itself outside internal/pkg/database
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..1f74344 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -21,6 +21,7 @@ import (
+ 	"github.com/go-jimu/components/config/loader"
+ 	"github.com/go-jimu/components/logging"
+ 	otelobs "github.com/go-jimu/contrib/observe/otel"
++	_ "github.com/go-sql-driver/mysql"
+ 	"github.com/samber/oops"
+ 	"go.uber.org/fx"
+ 	"go.uber.org/fx/fxevent"

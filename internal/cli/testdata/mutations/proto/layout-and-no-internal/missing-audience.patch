@@ -1,0 +1,21 @@
+want: order_events\.proto sits outside proto/<ctx>/<audience>/v<N>.*Publish the file in proto/<ctx>/<audience>/v<N>
+
+diff --git a/proto/order/v1/order_events.proto b/proto/order/v1/order_events.proto
+new file mode 100644
+index 0000000..55525bf
+--- /dev/null
++++ b/proto/order/v1/order_events.proto
+@@ -0,0 +1,13 @@
++syntax = "proto3";
++
++package order.v1;
++
++option go_package = "example.com/acme/shop/gen/order/v1;orderv1";
++
++// OrderCreated tells other services that an order was created.
++message OrderCreated {
++  // id is the order identifier.
++  string id = 1;
++  // name is the order's name.
++  string name = 2;
++}

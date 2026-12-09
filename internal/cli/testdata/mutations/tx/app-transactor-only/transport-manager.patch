@@ -1,0 +1,88 @@
+want: internal/business/order/transport/connectrpc calls transaction\.Manager\.Within
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..ccffaa4 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -11,6 +11,7 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"github.com/go-jimu/components/transaction"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -18,18 +19,24 @@ import (
+ type Handler struct {
+ 	application *application.Application
+ 	queries     *query.Orders
++	transactor  *transaction.Manager
+ }
+ 
+ var _ orderv1connect.OrderServiceHandler = (*Handler)(nil)
+ 
+ // NewHandler creates the OrderService handler.
+-func NewHandler(app *application.Application, queries *query.Orders) orderv1connect.OrderServiceHandler {
+-	return &Handler{application: app, queries: queries}
++func NewHandler(app *application.Application, queries *query.Orders, transactor *transaction.Manager) orderv1connect.OrderServiceHandler {
++	return &Handler{application: app, queries: queries, transactor: transactor}
+ }
+ 
+-// Create maps the request to CreateOrder.
++// Create maps the request to CreateOrder, run in a transaction of its own.
+ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
+-	result, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
++	var result *application.Order
++	err := h.transactor.Within(ctx, func(ctx context.Context) error {
++		var err error
++		result, err = h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
++		return err
++	})
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
+diff --git a/internal/business/order/transport/connectrpc/handler_test.go b/internal/business/order/transport/connectrpc/handler_test.go
+index 41b83d9..4ff8db8 100644
+--- a/internal/business/order/transport/connectrpc/handler_test.go
++++ b/internal/business/order/transport/connectrpc/handler_test.go
+@@ -28,7 +28,7 @@ func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error)
+ func newClient(t *testing.T, repository query.Repository) orderv1connect.OrderServiceClient {
+ 	t.Helper()
+ 	registry := connect.NewServer()
+-	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository))
++	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository), nil)
+ 	orderv1connect.RegisterOrderServiceHandler(registry, handler)
+ 	mux := http.NewServeMux()
+ 	connecthttp.Mount(mux, registry)
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..466a571 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -194,3 +194,9 @@ func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
+ func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
+ 	return db.Manager()
+ }
++
++// NewManager returns db's transaction Manager itself, for code that needs
++// more than Within.
++func NewManager(db *jimuxorm.DB) *transaction.Manager {
++	return db.Manager()
++}
+diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+index 2cc3967..7fb8739 100644
+--- a/internal/pkg/database/module.go
++++ b/internal/pkg/database/module.go
+@@ -2,10 +2,12 @@ package database
+ 
+ import "go.uber.org/fx"
+ 
+-// Module provides the MySQL driver, the database handle and its Transactor.
++// Module provides the MySQL driver, the database handle, its Transactor and
++// its Manager.
+ var Module = fx.Module(
+ 	"internal.database",
+ 	fx.Provide(NewMySQLDriver),
+ 	fx.Provide(NewDB),
+ 	fx.Provide(NewTransactor),
++	fx.Provide(NewManager),
+ )

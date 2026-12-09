@@ -1,0 +1,15 @@
+want: idempotency\.retention 20s is below idempotency\.lease 30s
+
+diff --git a/configs/server/defaults.yml b/configs/server/defaults.yml
+index 609c5cc..954e746 100644
+--- a/configs/server/defaults.yml
++++ b/configs/server/defaults.yml
+@@ -29,7 +29,7 @@ idempotency:
+   # it and run the use case again.
+   lease: 30s
+   # How long a completed request replays its response to retries.
+-  retention: 24h
++  retention: 20s
+   purge-interval: 1h
+ kafka:
+   brokers:

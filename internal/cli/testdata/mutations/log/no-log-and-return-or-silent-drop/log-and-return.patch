@@ -1,0 +1,22 @@
+want: the error is logged and also returned
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..4f06a5c 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -11,6 +11,7 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"github.com/go-jimu/components/logging"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -31,6 +32,7 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
+ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
+ 	result, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
+ 	if err != nil {
++		logging.FromContext(ctx).ErrorContext(ctx, "create order failed", logging.Error(err))
+ 		return nil, mapError(err)
+ 	}
+ 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil

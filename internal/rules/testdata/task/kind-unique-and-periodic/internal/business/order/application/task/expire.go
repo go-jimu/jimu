@@ -40,3 +40,34 @@ func Schedule(schedule task.Schedule, at time.Time) error {
 	_, err = task.NewPeriodic("order.at", schedule, nightly, task.WithProcessAt(at), task.WithDeadline(at)) // want `passes task\.WithProcessAt to task\.NewPeriodic` `passes task\.WithDeadline to task\.NewPeriodic`
 	return err
 }
+
+// ScheduleEncoded registers periodic tasks built by the encoding constructors.
+func ScheduleEncoded(schedule task.Schedule, schemas *task.SchemaRegistry) error {
+	plain, err := task.NewProto(ExpireOrders, nil) // allowed
+	if err != nil {
+		return err
+	}
+	if _, err := task.NewPeriodic("order.plain", schedule, plain); err != nil { // allowed
+		return err
+	}
+	fixed, err := task.NewJSON(SendReceipt, nil, task.WithID("receipt"))
+	if err != nil {
+		return err
+	}
+	if _, err := task.NewPeriodic("order.json", schedule, fixed); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic`
+		return err
+	}
+	encoded, err := task.NewEncoded(SendReceipt, "yaml", nil, task.WithID("receipt"))
+	if err != nil {
+		return err
+	}
+	if _, err := task.NewPeriodic("order.encoded", schedule, encoded); err != nil { // want `passes a task created with task\.WithID to task\.NewPeriodic`
+		return err
+	}
+	registered, err := schemas.NewProto(nil, task.WithID("receipt"))
+	if err != nil {
+		return err
+	}
+	_, err = task.NewPeriodic("order.registered", schedule, registered) // want `passes a task created with task\.WithID to task\.NewPeriodic`
+	return err
+}

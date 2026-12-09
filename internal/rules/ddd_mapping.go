@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -161,17 +162,40 @@ func isStatefulDependency(m *project.Model, t types.Type) bool {
 	return isRepositoryType(t) || adopted || isNamedSymbol(t, "jimuxorm.DB")
 }
 
+// doesIO reports whether fn takes a context, or is a function or method of an I/O package that returns an error or takes one of the package's pointer or interface types, such as a connection or a ResponseWriter.
 func doesIO(fn *types.Func) bool {
-	if fn.Pkg() != nil && ioPackages[fn.Pkg().Path()] {
+	sig := fn.Signature()
+	for v := range sig.Params().Variables() {
+		if isContext(v.Type()) {
+			return true
+		}
+	}
+	if fn.Pkg() == nil || !ioPackages[fn.Pkg().Path()] {
+		return false
+	}
+	if res := sig.Results(); res.Len() > 0 && isErrorType(res.At(res.Len()-1).Type()) {
 		return true
 	}
-	params := fn.Signature().Params()
-	for i := range params.Len() {
-		if isContext(params.At(i).Type()) {
+	vars := slices.Collect(sig.Params().Variables())
+	if sig.Recv() != nil {
+		vars = append(vars, sig.Recv())
+	}
+	for _, v := range vars {
+		if ioHandle(v.Type()) {
 			return true
 		}
 	}
 	return false
+}
+
+func ioHandle(t types.Type) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	} else if !types.IsInterface(t) {
+		return false
+	}
+	n := namedTypeOf(t)
+	return n != nil && n.Obj().Pkg() != nil && ioPackages[n.Obj().Pkg().Path()]
 }
 
 func elemType(t types.Type) types.Type {

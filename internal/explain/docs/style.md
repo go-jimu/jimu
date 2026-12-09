@@ -9,6 +9,10 @@ generated service follows every one.
 An error becomes an `oops` error once, where it starts: where the module
 creates it, or where it first takes it over from a library. From there it
 passes up unchanged, so it carries one stack trace and one set of context.
+A method that delegates to the method of the same name on what it wraps,
+such as a `Read` over an `io.Reader`, returns that method's error as it is,
+so callers still compare sentinels such as `io.EOF`; a function of the same
+name takes the error over and wraps it.
 
 ## log/no-pii-in-logs-or-oops
 

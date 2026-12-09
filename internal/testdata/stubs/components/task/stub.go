@@ -102,6 +102,28 @@ type ExecutionInfo struct {
 // New mirrors the components function.
 func New(def Definition, payload []byte, opts ...Option) (Task, error) { return Task{}, nil }
 
+// NewJSON mirrors the components function.
+func NewJSON(def Definition, payload any, opts ...Option) (Task, error) { return Task{}, nil }
+
+// NewProto mirrors the components function.
+func NewProto(def Definition, payload any, opts ...Option) (Task, error) { return Task{}, nil }
+
+// NewEncoded mirrors the components function.
+func NewEncoded(def Definition, codecName string, payload any, opts ...Option) (Task, error) {
+	return Task{}, nil
+}
+
+// New mirrors the components method.
+func (r *SchemaRegistry) New(codecName string, payload any, opts ...Option) (Task, error) {
+	return Task{}, nil
+}
+
+// NewJSON mirrors the components method.
+func (r *SchemaRegistry) NewJSON(payload any, opts ...Option) (Task, error) { return Task{}, nil }
+
+// NewProto mirrors the components method.
+func (r *SchemaRegistry) NewProto(payload any, opts ...Option) (Task, error) { return Task{}, nil }
+
 // WithID mirrors the components function.
 func WithID(id string) Option { return nil }
 

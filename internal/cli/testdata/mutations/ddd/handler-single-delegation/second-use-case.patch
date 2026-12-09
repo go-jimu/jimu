@@ -1,0 +1,24 @@
+want: Create calls a second use case on one path, query\.Orders\.Get
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..6d3eb7e 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -29,11 +29,15 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
+ 
+ // Create maps the request to CreateOrder.
+ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
+-	result, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
++	created, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
+-	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
++	result, err := h.queries.Get(ctx, created.ID)
++	if err != nil {
++		return nil, mapError(err)
++	}
++	return &orderv1.CreateResponse{Order: readModelToProto(result)}, nil
+ }
+ 
+ // Get maps the request to the Orders.Get query.

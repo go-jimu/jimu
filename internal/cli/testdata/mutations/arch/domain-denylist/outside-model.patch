@@ -1,0 +1,28 @@
+want: order/domain imports example\.com/acme/shop/internal/money\. Domain borrows a concept from code outside the model
+
+diff --git a/internal/business/order/domain/total.go b/internal/business/order/domain/total.go
+new file mode 100644
+index 0000000..9be2ebe
+--- /dev/null
++++ b/internal/business/order/domain/total.go
+@@ -0,0 +1,6 @@
++package domain
++
++import "example.com/acme/shop/internal/money"
++
++// Total is the amount an Order charges.
++type Total = money.Amount
+diff --git a/internal/money/money.go b/internal/money/money.go
+new file mode 100644
+index 0000000..3c148b5
+--- /dev/null
++++ b/internal/money/money.go
+@@ -0,0 +1,8 @@
++// Package money holds amounts of money in minor units of a currency.
++package money
++
++// Amount is a non-negative amount in minor units of Currency.
++type Amount struct {
++	Units    int64
++	Currency string
++}

@@ -1,0 +1,15 @@
+want: internal/business/order/domain field Order\.Name has a xorm tag
+
+diff --git a/internal/business/order/domain/order.go b/internal/business/order/domain/order.go
+index 30fd5fd..97a2222 100644
+--- a/internal/business/order/domain/order.go
++++ b/internal/business/order/domain/order.go
+@@ -23,7 +23,7 @@ var validate = validator.New()
+ // its methods.
+ type Order struct {
+ 	ID      string `validate:"required,uuid"`
+-	Name    string `validate:"required,max=64"`
++	Name    string `xorm:"'name'" validate:"required,max=64"`
+ 	Version int
+ 	Events  event.Collection
+ }

@@ -1,0 +1,27 @@
+want: order/domain imports log/slog\. Domain reports through a logger
+
+diff --git a/internal/business/order/domain/rename.go b/internal/business/order/domain/rename.go
+new file mode 100644
+index 0000000..08a6295
+--- /dev/null
++++ b/internal/business/order/domain/rename.go
+@@ -0,0 +1,19 @@
++package domain
++
++import (
++	"context"
++	"log/slog"
++	"strings"
++)
++
++// Rename changes the Order's name to a trimmed name, or returns ErrInvalidOrder and keeps the old name.
++func (o *Order) Rename(ctx context.Context, name string) error {
++	previous := o.Name
++	o.Name = strings.TrimSpace(name)
++	if err := o.Validate(); err != nil {
++		o.Name = previous
++		return err
++	}
++	slog.InfoContext(ctx, "order renamed", slog.String("order_id", o.ID))
++	return nil
++}

@@ -18,6 +18,11 @@ func (*Handler) Handle(ctx context.Context, msg message.Message, payload *userin
 }
 
 // HandleShipped consumes OrderShippedV1.
-func (*Handler) HandleShipped(_ context.Context, _ message.Message, p *orderintegrationv1.OrderShippedV1) error { // want "message handler HandleShipped consumes order.integration.v1.OrderShippedV1, which kafka.topics in configs/server/defaults.yml lacks"
+func (*Handler) HandleShipped(_ context.Context, _ message.Message, p *orderintegrationv1.OrderShippedV1) error { // allowed: message.Bind decides what the service consumes, and this method stays unbound
+	return nil
+}
+
+// Ship handles a shipped order without its envelope.
+func (*Handler) Ship(_ context.Context, p *orderintegrationv1.OrderShippedV1) error {
 	return nil
 }

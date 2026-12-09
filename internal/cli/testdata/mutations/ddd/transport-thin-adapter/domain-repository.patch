@@ -1,0 +1,56 @@
+want: internal/business/order/transport/connectrpc uses domain\.Repository
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..457d965 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -11,6 +11,7 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/samber/oops"
+ )
+ 
+@@ -18,13 +19,14 @@ import (
+ type Handler struct {
+ 	application *application.Application
+ 	queries     *query.Orders
++	orders      domain.Repository
+ }
+ 
+ var _ orderv1connect.OrderServiceHandler = (*Handler)(nil)
+ 
+ // NewHandler creates the OrderService handler.
+-func NewHandler(app *application.Application, queries *query.Orders) orderv1connect.OrderServiceHandler {
+-	return &Handler{application: app, queries: queries}
++func NewHandler(app *application.Application, queries *query.Orders, orders domain.Repository) orderv1connect.OrderServiceHandler {
++	return &Handler{application: app, queries: queries, orders: orders}
+ }
+ 
+ // Create maps the request to CreateOrder.
+@@ -41,9 +43,9 @@ func (h *Handler) Get(ctx context.Context, request *orderv1.GetRequest) (*orderv
+ 	if request.GetId() == "" {
+ 		return nil, invalidArgument(oops.With("field", "id").New("id is required"))
+ 	}
+-	result, err := h.queries.Get(ctx, request.GetId())
++	order, err := h.orders.Get(ctx, request.GetId())
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
+-	return &orderv1.GetResponse{Order: readModelToProto(result)}, nil
++	return &orderv1.GetResponse{Order: &orderv1.Order{Id: order.ID, Name: order.Name}}, nil
+ }
+diff --git a/internal/business/order/transport/connectrpc/handler_test.go b/internal/business/order/transport/connectrpc/handler_test.go
+index 41b83d9..4ff8db8 100644
+--- a/internal/business/order/transport/connectrpc/handler_test.go
++++ b/internal/business/order/transport/connectrpc/handler_test.go
+@@ -28,7 +28,7 @@ func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error)
+ func newClient(t *testing.T, repository query.Repository) orderv1connect.OrderServiceClient {
+ 	t.Helper()
+ 	registry := connect.NewServer()
+-	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository))
++	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository), nil)
+ 	orderv1connect.RegisterOrderServiceHandler(registry, handler)
+ 	mux := http.NewServeMux()
+ 	connecthttp.Mount(mux, registry)

@@ -1,0 +1,16 @@
+want: order/application \(proto\.go\) imports example\.com/acme/shop/gen/order/private/v1, contract order\.private\.v1\. The contract reaches past its boundary adapter
+
+diff --git a/internal/business/order/application/proto.go b/internal/business/order/application/proto.go
+new file mode 100644
+index 0000000..6e76712
+--- /dev/null
++++ b/internal/business/order/application/proto.go
+@@ -0,0 +1,8 @@
++package application
++
++import orderv1 "example.com/acme/shop/gen/order/private/v1"
++
++// Proto returns the result as the OrderService contract carries it.
++func (o *Order) Proto() *orderv1.Order {
++	return &orderv1.Order{Id: o.ID, Name: o.Name}
++}

@@ -1,5 +1,75 @@
 # Change log
 
+## v0.2.1
+
+Rule tests on a real service (go-jimu/jimu#16).
+
+- Added: rule mutations. `make e2e` applies each patch under
+  `internal/cli/testdata/mutations/<group>/<rule>/` to a generated service
+  with two contexts, runs every rule, and requires that the patch's rule
+  reports it and that no rule the patch does not name reports it. A rule test
+  shows that an analyzer recognises a violation; a mutation shows that the
+  violation compiles in a service that obeys every other rule, that the rule
+  is active there, and which rules report the same change
+  (`docs/architecture.md`, Rule mutations). `make verify` requires a
+  mutation for every registered rule.
+- Changed: a rule test fails when the rule is inactive on its own fixture,
+  as `tx/no-raw-db-in-business` was: its fixture never used the transaction
+  component, so a full run on it skipped the rule.
+- Changed: the one-minute budget of `make e2e` covers the `new` and `add`
+  gates; the mutations run in the same job outside it.
+- Added: one rule reports each violation (`docs/principles.md`, Rule
+  lifecycle). Where two rules met on the same code, one now reports it and
+  the other's `Checks` names that rule:
+  - a blank database driver import in application or transport:
+    `arch/provider-placement`;
+  - domain importing another context's task contract:
+    `arch/context-isolation`;
+  - a context package beside the layers, and a top-level `internal/pkg`
+    package with a generic name and no `Module`:
+    `arch/no-generic-package-names`;
+  - `message.Publisher` in application or domain:
+    `arch/core-no-contrib-or-sdk` and `arch/domain-denylist`, which report
+    the import; `message/publisher-placement` decides transport, and accepts
+    the context's root package passing a Publisher to the bindings it wires;
+  - `task.ExecutionInfoFromContext` in domain: `arch/domain-denylist`.
+- Fixed, each found by a mutation of the generated service:
+  - `ddd/no-stale-aggregate-reuse` reports a change after a `Within` whose
+    callback saves the aggregate, the shape every generated use case has,
+    and leaves `Validate()` and value-receiver methods alone.
+  - `ddd/no-wrapper-for-adopted-contracts` recognises a restated `Within`
+    whose callback names its parameter.
+  - `ddd/pure-mapping` counts as I/O a call that takes a context, or a call
+    into `net`, `net/http`, `os` or `database/sql` that fails or takes one
+    of their handles, so `net.ParseIP` maps a value.
+  - `ddd/no-infra-tags-in-domain` allows json tags on an event payload type
+    with its own `MarshalJSON` or `MarshalText` and on the types it reaches.
+  - `task/kind-unique-and-periodic` reports `task.WithID` on a periodic task
+    built with any constructor (`NewJSON`, `NewProto`, `NewEncoded`,
+    `SchemaRegistry.New*`), where it read `task.New` alone.
+  - `outbox/markdone-tail` reports an effect after `Within(ctx,
+    outbox.MarkDone)`, where `MarkDone` is the callback itself.
+  - `retry/predicate-safety` reports `WithIf(func(err error) bool { return
+    err != nil })`: retry passes non-nil errors only, so it is always true.
+  - `outbox/publish-pure-translation` gives an unset `Outgoing.OccurredAt`
+    or `Payload` its own guidance: publishing fails the record.
+  - `config/capability-and-topics-sync` checks the kinds `message.Bind`
+    subscribes, a func literal and a constant `WithKind` included, where it
+    read every function shaped like a Message Handler; its cost is `types`.
+  - `arch/provider-placement` checks Kafka, asynq, storage-client and fx
+    imports in every package of the service, such as `internal/broker`;
+    its storage-client message also fits configuration in `cmd`.
+  - `arch/entrypoint-and-pkg-isolation` names an RPC contract from another
+    module by what is known of it: a context of the service may serve it.
+  - `fsm/state-label-format` checks untyped and `string` constants where
+    they become an `fsm.StateLabel`.
+  - `fsm/must-freeze` reports `fsm.MustFreeze` in a function literal held
+    by a package-level variable; a literal called in place passes.
+  - `err/oops-at-origin` exempts a method delegating to the same-named
+    method, and reports a function that shares the name of what it calls.
+  - `hygiene/readme-pointers` reports at the line citing the heading, and
+    every stale citation of a comment group.
+
 ## v0.2.0
 
 The template leads and the skeleton follows (go-jimu/jimu#23).

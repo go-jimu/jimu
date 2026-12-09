@@ -1,0 +1,34 @@
+want: the service uses inboxxorm\.Store and no schema\.sql creates inbox_records
+
+diff --git a/migrations/mysql/patches/0003_drop_inbox_records.sql b/migrations/mysql/patches/0003_drop_inbox_records.sql
+new file mode 100644
+index 0000000..0f56d3b
+--- /dev/null
++++ b/migrations/mysql/patches/0003_drop_inbox_records.sql
+@@ -0,0 +1,4 @@
++-- Intent: drop the inbox_records table, which no context reads.
++-- Compatibility: running versions still write the table, so it deploys after the code that stops using it.
++-- Reversal: recreate inbox_records from contrib/message/inbox/xorm Store.Schema.
++DROP TABLE `inbox_records`;
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..ee652f2 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -51,17 +51,6 @@ CREATE TABLE `idempotency_records` (
+   KEY idx_expires_at (expires_at)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+ 
+--- Owner: messagebus
+--- Inbox records, one per consumer and consumed message ID. Mirrors
+--- contrib/message/inbox/xorm Store.Schema; change both together.
+-CREATE TABLE `inbox_records` (
+-  consumer     VARCHAR(191) NOT NULL,
+-  message_id   VARCHAR(191) NOT NULL,
+-  processed_at BIGINT       NOT NULL,
+-  PRIMARY KEY (consumer, message_id),
+-  KEY idx_processed_at (processed_at)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-
+ -- Owner: order
+ -- The Order Aggregate.
+ CREATE TABLE `order` (

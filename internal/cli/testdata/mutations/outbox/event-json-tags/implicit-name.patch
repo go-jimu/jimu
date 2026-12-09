@@ -1,0 +1,15 @@
+want: event OrderCreated\.Name has an implicit json name
+
+diff --git a/internal/business/order/domain/event.go b/internal/business/order/domain/event.go
+index db064bd..13c0cb1 100644
+--- a/internal/business/order/domain/event.go
++++ b/internal/business/order/domain/event.go
+@@ -12,7 +12,7 @@ const EventKindOrderCreated event.Kind = "order.created"
+ // OrderCreated records the creation of the Order Aggregate.
+ type OrderCreated struct {
+ 	OrderID    string    `json:"order_id"`
+-	Name       string    `json:"name"`
++	Name       string
+ 	OccurredAt time.Time `json:"occurred_at"`
+ }
+ 

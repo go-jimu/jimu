@@ -1,0 +1,104 @@
+want: orderToDO shares order\.Tags \(\[\]string\) with its copy
+
+diff --git a/internal/business/order/domain/order.go b/internal/business/order/domain/order.go
+index 30fd5fd..fc26ec5 100644
+--- a/internal/business/order/domain/order.go
++++ b/internal/business/order/domain/order.go
+@@ -22,8 +22,9 @@ var validate = validator.New()
+ // exported for Infrastructure's conversion; other layers change it through
+ // its methods.
+ type Order struct {
+-	ID      string `validate:"required,uuid"`
+-	Name    string `validate:"required,max=64"`
++	ID      string   `validate:"required,uuid"`
++	Name    string   `validate:"required,max=64"`
++	Tags    []string `validate:"max=10,dive,required,max=32"`
+ 	Version int
+ 	Events  event.Collection
+ }
+diff --git a/internal/business/order/infrastructure/convert.go b/internal/business/order/infrastructure/convert.go
+index cf1af5b..b9a6fc7 100644
+--- a/internal/business/order/infrastructure/convert.go
++++ b/internal/business/order/infrastructure/convert.go
+@@ -2,6 +2,7 @@ package infrastructure
+ 
+ import (
+ 	"errors"
++	"slices"
+ 
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/domain"
+@@ -14,7 +15,7 @@ import (
+ var errCorruptOrder = errors.New("stored order is invalid")
+ 
+ func orderToDO(order *domain.Order) *orderDO {
+-	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
++	return &orderDO{ID: order.ID, Name: order.Name, Tags: order.Tags, Version: order.Version}
+ }
+ 
+ // orderFromDO restores the Order of a row, reporting an invalid row as errCorruptOrder rather than domain.ErrInvalidOrder.
+@@ -26,6 +27,7 @@ func orderFromDO(data *orderDO) (*domain.Order, error) {
+ 	order := &domain.Order{
+ 		ID:      data.ID,
+ 		Name:    data.Name,
++		Tags:    slices.Clone(data.Tags),
+ 		Version: data.Version,
+ 		Events:  event.NewCollection(),
+ 	}
+diff --git a/internal/business/order/infrastructure/do.go b/internal/business/order/infrastructure/do.go
+index 4e3337b..9894505 100644
+--- a/internal/business/order/infrastructure/do.go
++++ b/internal/business/order/infrastructure/do.go
+@@ -7,6 +7,7 @@ import "example.com/acme/shop/internal/pkg/database"
+ type orderDO struct {
+ 	ID        string             `xorm:"'id' pk"`
+ 	Name      string             `xorm:"'name'"`
++	Tags      []string           `xorm:"'tags' json"`
+ 	Version   int                `xorm:"'version'"`
+ 	CreatedAt database.Timestamp `xorm:"'created_at'"`
+ 	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index b0b70ed..77ae6ba 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -35,7 +35,7 @@ func (r *orderRepository) Get(ctx context.Context, id string) (*domain.Order, er
+ 	}
+ 	data := new(orderDO)
+ 	found, err := session.
+-		Cols("id", "name", "version", "created_at", "updated_at").
++		Cols("id", "name", "tags", "version", "created_at", "updated_at").
+ 		Where("id = ?", id).
+ 		Get(data)
+ 	if err != nil {
+@@ -75,7 +75,7 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 	}
+ 
+ 	affected, err := session.
+-		Cols("name", "updated_at").
++		Cols("name", "tags", "updated_at").
+ 		Incr("version").
+ 		Where("id = ? AND version = ?", order.ID, order.Version).
+ 		Update(data)
+diff --git a/migrations/mysql/patches/0003_add_order_tags.sql b/migrations/mysql/patches/0003_add_order_tags.sql
+new file mode 100644
+index 0000000..94649a1
+--- /dev/null
++++ b/migrations/mysql/patches/0003_add_order_tags.sql
+@@ -0,0 +1,5 @@
++-- Intent: add the tags column, which stores the Order's tags as a JSON array.
++-- Compatibility: a new column with a default that running versions never read, so it deploys before the code that uses it.
++-- Reversal: ALTER TABLE `order` DROP COLUMN `tags`;
++ALTER TABLE `order`
++  ADD COLUMN `tags` varchar(512) NOT NULL DEFAULT '[]' COMMENT 'Order tags as a JSON array' AFTER `name`;
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..681348a 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -67,6 +67,7 @@ CREATE TABLE `inbox_records` (
+ CREATE TABLE `order` (
+   `id` varchar(36) NOT NULL COMMENT 'Order UUIDv7; sorts in creation order',
+   `name` varchar(64) NOT NULL DEFAULT '' COMMENT 'Order name',
++  `tags` varchar(512) NOT NULL DEFAULT '[]' COMMENT 'Order tags as a JSON array',
+   `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Optimistic lock version',
+   `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Creation timestamp in milliseconds',
+   `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp in milliseconds',

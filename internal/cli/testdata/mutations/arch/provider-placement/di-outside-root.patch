@@ -1,0 +1,29 @@
+want: order/infrastructure imports go\.uber\.org/fx\. Code outside the composition root wires itself
+
+diff --git a/internal/business/order/infrastructure/module.go b/internal/business/order/infrastructure/module.go
+new file mode 100644
+index 0000000..90751d3
+--- /dev/null
++++ b/internal/business/order/infrastructure/module.go
+@@ -0,0 +1,6 @@
++package infrastructure
++
++import "go.uber.org/fx"
++
++// Module provides the order context's MySQL repositories.
++var Module = fx.Provide(NewOrderRepository, NewOrderQueryRepository)
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..139dd7d 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -15,9 +15,8 @@ import (
+ // ConnectRPC server.
+ var Module = fx.Module(
+ 	"business.order",
++	infrastructure.Module,
+ 	fx.Provide(
+-		infrastructure.NewOrderRepository,
+-		infrastructure.NewOrderQueryRepository,
+ 		application.NewApplication,
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,

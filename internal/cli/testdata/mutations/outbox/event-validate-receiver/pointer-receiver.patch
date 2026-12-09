@@ -1,0 +1,18 @@
+want: event domain\.OrderCreated implements Validate on a pointer receiver
+
+diff --git a/internal/business/order/domain/event.go b/internal/business/order/domain/event.go
+index db064bd..3349aa5 100644
+--- a/internal/business/order/domain/event.go
++++ b/internal/business/order/domain/event.go
+@@ -21,3 +21,11 @@ func (OrderCreated) Kind() event.Kind { return EventKindOrderCreated }
+ 
+ // Key implements event.Keyed, so the events of one Order are handled in order.
+ func (e OrderCreated) Key() string { return e.OrderID }
++
++// Validate returns ErrInvalidOrder when the event has no OrderID.
++func (e *OrderCreated) Validate() error {
++	if e.OrderID == "" {
++		return ErrInvalidOrder
++	}
++	return nil
++}

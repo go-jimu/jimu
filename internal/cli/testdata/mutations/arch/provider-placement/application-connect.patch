@@ -1,0 +1,23 @@
+want: order/application imports connectrpc\.com/connect/v2\. The use case serves or calls a connect API itself
+
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..f9c3752 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -3,6 +3,7 @@ package application
+ import (
+ 	"context"
+ 
++	"connectrpc.com/connect/v2"
+ 	"example.com/acme/shop/internal/business/order/domain"
+ )
+ 
+@@ -15,7 +16,7 @@ type CreateOrder struct {
+ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order, error) {
+ 	order, err := domain.NewOrder(cmd.Name)
+ 	if err != nil {
+-		return nil, err
++		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid order").WithCause(err)
+ 	}
+ 	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+ 		if err := a.repository.Save(ctx, order); err != nil {

@@ -1,0 +1,17 @@
+want: Validate returns the error time\.ParseDuration returns without oops
+
+diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+index 6ed728b..abbab65 100644
+--- a/internal/pkg/database/database.go
++++ b/internal/pkg/database/database.go
+@@ -85,9 +85,7 @@ func (o Option) Validate() error {
+ 			Wrap(err)
+ 	}
+ 	if _, err := time.ParseDuration(o.MaxLifetime); err != nil {
+-		return oops.With("option", "max-lifetime").
+-			With("value", o.MaxLifetime).
+-			Wrap(err)
++		return err
+ 	}
+ 	return nil
+ }

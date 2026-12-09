@@ -1,0 +1,14 @@
+want: internal/pkg/idempotency registers runtime name "inbox", also registered at
+
+diff --git a/internal/pkg/idempotency/idempotency.go b/internal/pkg/idempotency/idempotency.go
+index 4668a45..dcc7ef1 100644
+--- a/internal/pkg/idempotency/idempotency.go
++++ b/internal/pkg/idempotency/idempotency.go
+@@ -111,6 +111,6 @@ var Module = fx.Module(
+ 	"internal.idempotency",
+ 	fx.Provide(NewGuard),
+ 	pkg.Contribute(func(guard *idempotency.Guard, logger *slog.Logger) pkg.Runtime {
+-		return pkg.Background("idempotency", pkg.StageMaintain, guard, logger)
++		return pkg.Background("inbox", pkg.StageMaintain, guard, logger)
+ 	}),
+ )

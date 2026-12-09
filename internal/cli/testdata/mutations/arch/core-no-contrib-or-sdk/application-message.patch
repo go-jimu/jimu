@@ -1,0 +1,49 @@
+want: order/application imports github\.com/go-jimu/components/message\. The use case publishes integration messages itself
+
+diff --git a/internal/business/order/application/announce.go b/internal/business/order/application/announce.go
+new file mode 100644
+index 0000000..00d2c09
+--- /dev/null
++++ b/internal/business/order/application/announce.go
+@@ -0,0 +1,41 @@
++package application
++
++import (
++	"context"
++
++	"github.com/go-jimu/components/message"
++	"github.com/samber/oops"
++	"google.golang.org/protobuf/types/known/wrapperspb"
++)
++
++// KindOrderAnnounced is the kind of the message that announces an Order to other services.
++const KindOrderAnnounced message.Kind = "order.announced"
++
++// AnnounceOrder is the command of Announcer.AnnounceOrder.
++type AnnounceOrder struct {
++	OrderID string
++}
++
++// Broadcaster is the Application Port that sends integration messages to other services.
++type Broadcaster interface {
++	Broadcast(context.Context, message.Message) error
++}
++
++// Announcer tells other services about an Order.
++type Announcer struct {
++	broadcaster Broadcaster
++}
++
++// NewAnnouncer creates the Announcer on a Broadcaster.
++func NewAnnouncer(broadcaster Broadcaster) *Announcer {
++	return &Announcer{broadcaster: broadcaster}
++}
++
++// AnnounceOrder publishes the Order's ID as KindOrderAnnounced.
++func (a *Announcer) AnnounceOrder(ctx context.Context, cmd AnnounceOrder) error {
++	msg, err := message.New(KindOrderAnnounced, wrapperspb.String(cmd.OrderID), message.WithKey(cmd.OrderID))
++	if err != nil {
++		return oops.With("order_id", cmd.OrderID).Wrap(err)
++	}
++	return a.broadcaster.Broadcast(ctx, msg)
++}

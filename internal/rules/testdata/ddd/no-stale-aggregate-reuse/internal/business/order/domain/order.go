@@ -39,6 +39,12 @@ func (o *Order) Pay() error {
 // Paid reports whether the order is paid.
 func (o *Order) Paid() bool { return o.Status == "paid" }
 
+// Rename renames the order.
+func (o *Order) Rename() { o.Status = "renamed" }
+
+// Audit hands the order's ID to log; its value receiver reads a copy.
+func (o Order) Audit(log func(string)) { log(o.ID) }
+
 // Validate checks a restored order.
 func (o *Order) Validate() error { return nil }
 

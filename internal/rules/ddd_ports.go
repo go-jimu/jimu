@@ -135,22 +135,25 @@ func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role)
 }
 
 func methodKey(f *types.Func) string {
-	sig := f.Signature()
-	qual := func(p *types.Package) string { return p.Path() }
+	return f.Name() + signatureKey(f.Signature())
+}
+
+// signatureKey writes sig with package paths and without parameter names, so signatures that types.Identical equates share one key.
+func signatureKey(sig *types.Signature) string {
 	var params []string
 	for i := range sig.Params().Len() {
 		t := sig.Params().At(i).Type()
 		if sig.Variadic() && i == sig.Params().Len()-1 {
-			params = append(params, "..."+types.TypeString(t.(*types.Slice).Elem(), qual))
+			params = append(params, "..."+typeKey(t.(*types.Slice).Elem()))
 			continue
 		}
-		params = append(params, types.TypeString(t, qual))
+		params = append(params, typeKey(t))
 	}
 	var results []string
 	for i := range sig.Results().Len() {
-		results = append(results, types.TypeString(sig.Results().At(i).Type(), qual))
+		results = append(results, typeKey(sig.Results().At(i).Type()))
 	}
-	key := f.Name() + "(" + strings.Join(params, ", ") + ")"
+	key := "(" + strings.Join(params, ", ") + ")"
 	switch len(results) {
 	case 0:
 	case 1:
@@ -159,4 +162,11 @@ func methodKey(f *types.Func) string {
 		key += " (" + strings.Join(results, ", ") + ")"
 	}
 	return key
+}
+
+func typeKey(t types.Type) string {
+	if sig, ok := types.Unalias(t).(*types.Signature); ok {
+		return "func" + signatureKey(sig)
+	}
+	return types.TypeString(t, func(p *types.Package) string { return p.Path() })
 }

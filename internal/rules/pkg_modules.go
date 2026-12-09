@@ -17,7 +17,7 @@ import (
 var pkgRuntimeModules = Rule{
 	ID:        "arch/pkg-runtime-modules",
 	Kind:      KindDesign,
-	Checks:    "each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes",
+	Checks:    "each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes; `arch/no-generic-package-names` reports one with a generic name and without a `Module`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -74,7 +74,7 @@ func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
 		mf := pkgs[path]
 		role := m.Role(path)
-		if role.Area != project.AreaPkg || strings.Contains(role.Sub, "/") {
+		if role.Area != project.AreaPkg || strings.Contains(role.Sub, "/") || !mf.Module.IsValid() && genericNames[role.Sub] {
 			continue
 		}
 		rel := strings.TrimPrefix(strings.TrimPrefix(path, m.Module), "/")

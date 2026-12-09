@@ -1,0 +1,123 @@
+want: stores creationSnapshot from idempotency\.DoWithin, whose fields creationSnapshot\.BillingID lack json tags
+
+diff --git a/internal/business/billing/application/application.go b/internal/business/billing/application/application.go
+index d864ad1..ef41ba6 100644
+--- a/internal/business/billing/application/application.go
++++ b/internal/business/billing/application/application.go
+@@ -10,6 +10,7 @@ package application
+ import (
+ 	"example.com/acme/shop/internal/business/billing/domain"
+ 	"github.com/go-jimu/components/event"
++	"github.com/go-jimu/components/idempotency"
+ 	"github.com/go-jimu/components/transaction"
+ )
+ 
+@@ -18,17 +19,20 @@ type Application struct {
+ 	transactor transaction.Transactor
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
++	guard      *idempotency.Guard
+ }
+ 
+-// NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
++// NewApplication creates the write side; repository, dispatcher and guard must use transactor's database, so they commit together.
+ func NewApplication(
+ 	transactor transaction.Transactor,
+ 	repository domain.Repository,
+ 	dispatcher event.Dispatcher,
++	guard *idempotency.Guard,
+ ) *Application {
+ 	return &Application{
+ 		transactor: transactor,
+ 		repository: repository,
+ 		dispatcher: dispatcher,
++		guard:      guard,
+ 	}
+ }
+diff --git a/internal/business/billing/application/application_test.go b/internal/business/billing/application/application_test.go
+index fbaeaba..6affdc7 100644
+--- a/internal/business/billing/application/application_test.go
++++ b/internal/business/billing/application/application_test.go
+@@ -59,7 +59,7 @@ func newApplication(t *testing.T, repository domain.Repository, dispatcher event
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	return application.NewApplication(manager, repository, dispatcher), driver
++	return application.NewApplication(manager, repository, dispatcher, nil), driver
+ }
+ 
+ // The Billing and BillingCreated commit in one transaction.
+diff --git a/internal/business/billing/application/create.go b/internal/business/billing/application/create.go
+index 456f44a..d2e16e6 100644
+--- a/internal/business/billing/application/create.go
++++ b/internal/business/billing/application/create.go
+@@ -4,27 +4,60 @@ import (
+ 	"context"
+ 
+ 	"example.com/acme/shop/internal/business/billing/domain"
++	"github.com/go-jimu/components/idempotency"
++	"github.com/samber/oops"
+ )
+ 
++// createBillingScope names billing creation among the requests the Guard records.
++const createBillingScope = "billing.create"
++
+ // CreateBilling is the command of Application.CreateBilling.
+ type CreateBilling struct {
+-	Name string
++	// RequestID identifies the creation across its retries.
++	RequestID string
++	Name      string
++}
++
++// createBillingFingerprint is what a retry must repeat.
++type createBillingFingerprint struct {
++	Name string `json:"name"`
+ }
+ 
+-// CreateBilling creates the Billing Aggregate, saving it and dispatching BillingCreated in one transaction.
++// creationSnapshot is the replay the Guard stores for a creation.
++type creationSnapshot struct {
++	BillingID string
++}
++
++// CreateBilling creates the Billing Aggregate once per RequestID, saving it and dispatching BillingCreated in one transaction, and returns the stored Billing to a retry.
+ func (a *Application) CreateBilling(ctx context.Context, cmd CreateBilling) (*Billing, error) {
+ 	billing, err := domain.NewBilling(cmd.Name)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+-		if err := a.repository.Save(ctx, billing); err != nil {
+-			return err
+-		}
+-		return a.dispatcher.DispatchAll(ctx, billing.Events.Drain())
+-	})
++	fingerprint, err := idempotency.Fingerprint(createBillingFingerprint{Name: billing.Name})
++	if err != nil {
++		return nil, oops.Wrap(err)
++	}
++	request := idempotency.Request{Scope: createBillingScope, Key: cmd.RequestID, Fingerprint: fingerprint}
++	snapshot, replayed, err := idempotency.DoWithin(ctx, a.guard, request,
++		func(ctx context.Context) (creationSnapshot, error) {
++			if err := a.repository.Save(ctx, billing); err != nil {
++				return creationSnapshot{}, err
++			}
++			if err := a.dispatcher.DispatchAll(ctx, billing.Events.Drain()); err != nil {
++				return creationSnapshot{}, err
++			}
++			return creationSnapshot{BillingID: billing.ID}, nil
++		})
++	if err != nil {
++		return nil, err
++	}
++	if !replayed {
++		return AssembleBilling(billing), nil
++	}
++	stored, err := a.repository.Get(ctx, snapshot.BillingID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return AssembleBilling(billing), nil
++	return AssembleBilling(stored), nil
+ }

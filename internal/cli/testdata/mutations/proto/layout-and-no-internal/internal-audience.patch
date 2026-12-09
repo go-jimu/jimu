@@ -1,0 +1,30 @@
+want: order_admin\.proto sits outside proto/<ctx>/<audience>/v<N>.*Publish it as the private contract proto/order/private/v1
+
+diff --git a/proto/order/internal/v1/order_admin.proto b/proto/order/internal/v1/order_admin.proto
+new file mode 100644
+index 0000000..4ffebd0
+--- /dev/null
++++ b/proto/order/internal/v1/order_admin.proto
+@@ -0,0 +1,22 @@
++syntax = "proto3";
++
++package order.internal.v1;
++
++option go_package = "example.com/acme/shop/gen/order/internal/v1;orderv1";
++
++// OrderAdminService serves operators of the order context.
++service OrderAdminService {
++  // Rename changes the name of one order.
++  rpc Rename(RenameRequest) returns (RenameResponse) {}
++}
++
++// RenameRequest names the order and its new name.
++message RenameRequest {
++  // id is the order identifier.
++  string id = 1;
++  // name is the order's new name.
++  string name = 2;
++}
++
++// RenameResponse confirms the rename.
++message RenameResponse {}

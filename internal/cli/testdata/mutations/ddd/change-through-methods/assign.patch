@@ -1,0 +1,39 @@
+want: assigns domain\.Order\.Name outside domain
+
+diff --git a/internal/business/order/application/rename.go b/internal/business/order/application/rename.go
+new file mode 100644
+index 0000000..bf47733
+--- /dev/null
++++ b/internal/business/order/application/rename.go
+@@ -0,0 +1,31 @@
++package application
++
++import (
++	"context"
++	"strings"
++)
++
++// RenameOrder is the command of Application.RenameOrder.
++type RenameOrder struct {
++	ID   string
++	Name string
++}
++
++// RenameOrder gives the Order a new trimmed name and saves it.
++func (a *Application) RenameOrder(ctx context.Context, cmd RenameOrder) (*Order, error) {
++	order, err := a.repository.Get(ctx, cmd.ID)
++	if err != nil {
++		return nil, err
++	}
++	order.Name = strings.TrimSpace(cmd.Name)
++	if err := order.Validate(); err != nil {
++		return nil, err
++	}
++	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++		return a.repository.Save(ctx, order)
++	})
++	if err != nil {
++		return nil, err
++	}
++	return AssembleOrder(order), nil
++}

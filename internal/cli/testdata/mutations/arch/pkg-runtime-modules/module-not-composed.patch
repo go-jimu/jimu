@@ -1,0 +1,32 @@
+want: internal/pkg/clock\.Module is composed by no entry under cmd
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..914763c
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,24 @@
++// Package clock provides the Clock that tells the time in UTC, so every context stamps times alike.
++package clock
++
++import (
++	"time"
++
++	"go.uber.org/fx"
++)
++
++// Module provides the Clock.
++var Module = fx.Module("internal.clock", fx.Provide(New))
++
++// Clock tells the time in UTC.
++type Clock struct{}
++
++// New creates the Clock.
++func New() Clock {
++	return Clock{}
++}
++
++// Now returns the current time in UTC.
++func (Clock) Now() time.Time {
++	return time.Now().UTC()
++}

@@ -1,0 +1,62 @@
+want: internal/business/order/transport/connectrpc uses message\.Publisher
+
+diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
+index c35326f..54aea29 100644
+--- a/internal/business/order/transport/connectrpc/handler.go
++++ b/internal/business/order/transport/connectrpc/handler.go
+@@ -11,20 +11,26 @@ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
+ 	"example.com/acme/shop/internal/business/order/application/query"
++	"github.com/go-jimu/components/message"
+ 	"github.com/samber/oops"
++	"google.golang.org/protobuf/types/known/wrapperspb"
+ )
+ 
++// orderCreatedKind routes the message announcing a created Order.
++const orderCreatedKind message.Kind = "order.created.v1"
++
+ // Handler serves the private OrderService contract.
+ type Handler struct {
+ 	application *application.Application
+ 	queries     *query.Orders
++	publisher   message.Publisher
+ }
+ 
+ var _ orderv1connect.OrderServiceHandler = (*Handler)(nil)
+ 
+ // NewHandler creates the OrderService handler.
+-func NewHandler(app *application.Application, queries *query.Orders) orderv1connect.OrderServiceHandler {
+-	return &Handler{application: app, queries: queries}
++func NewHandler(app *application.Application, queries *query.Orders, publisher message.Publisher) orderv1connect.OrderServiceHandler {
++	return &Handler{application: app, queries: queries, publisher: publisher}
+ }
+ 
+ // Create maps the request to CreateOrder.
+@@ -33,6 +39,13 @@ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*
+ 	if err != nil {
+ 		return nil, mapError(err)
+ 	}
++	created, err := message.New(orderCreatedKind, wrapperspb.String(result.ID), message.WithKey(result.ID))
++	if err != nil {
++		return nil, mapError(err)
++	}
++	if err := h.publisher.Publish(ctx, created); err != nil {
++		return nil, mapError(err)
++	}
+ 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
+ }
+ 
+diff --git a/internal/business/order/transport/connectrpc/handler_test.go b/internal/business/order/transport/connectrpc/handler_test.go
+index 41b83d9..4ff8db8 100644
+--- a/internal/business/order/transport/connectrpc/handler_test.go
++++ b/internal/business/order/transport/connectrpc/handler_test.go
+@@ -28,7 +28,7 @@ func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error)
+ func newClient(t *testing.T, repository query.Repository) orderv1connect.OrderServiceClient {
+ 	t.Helper()
+ 	registry := connect.NewServer()
+-	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository))
++	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository), nil)
+ 	orderv1connect.RegisterOrderServiceHandler(registry, handler)
+ 	mux := http.NewServeMux()
+ 	connecthttp.Mount(mux, registry)

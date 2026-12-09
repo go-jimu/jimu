@@ -1,0 +1,24 @@
+want: table outbox_records differs from outboxxorm\.Store: missing trace
+
+diff --git a/migrations/mysql/patches/0003_drop_outbox_trace.sql b/migrations/mysql/patches/0003_drop_outbox_trace.sql
+new file mode 100644
+index 0000000..ae64129
+--- /dev/null
++++ b/migrations/mysql/patches/0003_drop_outbox_trace.sql
+@@ -0,0 +1,4 @@
++-- Intent: drop outbox_records.trace; the service does not propagate traces through the Relay.
++-- Compatibility: running versions still write the column, so it deploys after the code that stops writing it.
++-- Reversal: ALTER TABLE `outbox_records` ADD COLUMN `trace` text NOT NULL COMMENT 'Trace carrier of the dispatching request' AFTER `last_error`;
++ALTER TABLE `outbox_records` DROP COLUMN `trace`;
+diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
+index 4086a2f..98eefa3 100644
+--- a/migrations/mysql/schema.sql
++++ b/migrations/mysql/schema.sql
+@@ -19,7 +19,6 @@ CREATE TABLE `outbox_records` (
+   `lease_until` bigint NOT NULL COMMENT 'Lease expiry in microseconds',
+   `next_attempt_at` bigint NOT NULL COMMENT 'Next claim time in microseconds',
+   `last_error` mediumtext NOT NULL COMMENT 'Error of the last failed attempt',
+-  `trace` text NOT NULL COMMENT 'Trace carrier of the dispatching request',
+   `created_at` bigint NOT NULL COMMENT 'Commit time in microseconds',
+   `updated_at` bigint NOT NULL COMMENT 'Update time in microseconds',
+   PRIMARY KEY (`id`),

@@ -1,0 +1,39 @@
+want: internal/business/billing/application/query uses domain\.Repository
+
+diff --git a/internal/business/billing/application/query/query.go b/internal/business/billing/application/query/query.go
+index a7fe68f..f47168c 100644
+--- a/internal/business/billing/application/query/query.go
++++ b/internal/business/billing/application/query/query.go
+@@ -3,19 +3,27 @@
+ // or the write-side Application.
+ package query
+ 
+-import "context"
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/billing/domain"
++)
+ 
+ // Billings serves Billing reads.
+ type Billings struct {
+-	repository Repository
++	billings domain.Repository
+ }
+ 
+ // NewBillings creates the Billing read side.
+-func NewBillings(repository Repository) *Billings {
+-	return &Billings{repository: repository}
++func NewBillings(billings domain.Repository) *Billings {
++	return &Billings{billings: billings}
+ }
+ 
+ // Get returns one Billing read model, or domain.ErrBillingNotFound.
+ func (q *Billings) Get(ctx context.Context, id string) (Billing, error) {
+-	return q.repository.Get(ctx, id)
++	billing, err := q.billings.Get(ctx, id)
++	if err != nil {
++		return Billing{}, err
++	}
++	return Billing{ID: billing.ID, Name: billing.Name}, nil
+ }

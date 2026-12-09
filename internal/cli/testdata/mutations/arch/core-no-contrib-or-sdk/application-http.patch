@@ -1,0 +1,49 @@
+want: order/application imports net/http\. The use case calls another system over HTTP itself
+
+diff --git a/internal/business/order/application/stock.go b/internal/business/order/application/stock.go
+new file mode 100644
+index 0000000..65d1dda
+--- /dev/null
++++ b/internal/business/order/application/stock.go
+@@ -0,0 +1,41 @@
++package application
++
++import (
++	"context"
++	"errors"
++	"net/http"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/samber/oops"
++)
++
++// ErrOutOfStock means the inventory service holds no stock for the Order.
++var ErrOutOfStock = errors.New("out of stock")
++
++// StockChecker asks the inventory service whether an Order can be filled.
++type StockChecker struct {
++	client *http.Client
++	url    string
++}
++
++// NewStockChecker creates the StockChecker on the inventory service at url.
++func NewStockChecker(client *http.Client, url string) *StockChecker {
++	return &StockChecker{client: client, url: url}
++}
++
++// CheckStock returns ErrOutOfStock when the inventory service holds no stock for the Order.
++func (c *StockChecker) CheckStock(ctx context.Context, order *domain.Order) error {
++	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+"/stock/"+order.ID, nil)
++	if err != nil {
++		return oops.Wrap(err)
++	}
++	response, err := c.client.Do(request)
++	if err != nil {
++		return oops.With("order_id", order.ID).Wrap(err)
++	}
++	defer func() { _ = response.Body.Close() }()
++	if response.StatusCode == http.StatusNotFound {
++		return ErrOutOfStock
++	}
++	return nil
++}

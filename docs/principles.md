@@ -115,8 +115,9 @@ What lint expects of a service, independent of the directories `new` and
   `Module` that an entry composes. It reaches a context only through what
   that context's module registers, and uses a message contract from
   another module, such as the identity contract its issuer publishes,
-  directly; another service's RPC contract belongs to a Port adapter in
-  the infrastructure of the context that calls it. Domain and application
+  directly; an RPC contract from another module belongs to the context
+  that serves it from transport or calls it through a Port adapter in
+  infrastructure. Domain and application
   import none of it; transport, infrastructure and other runtime modules
   may. A reusable value
   with no runtime role goes elsewhere: a business concept to the context
@@ -138,6 +139,11 @@ What lint expects of a service, independent of the directories `new` and
   its `docs/rules.md` row names, such as `schema/sql-cross-owner`. A
   service adopting a new or tightened rule records its existing findings
   as exemptions with a reason and `until`.
+- Each violation is reported by one rule. Where two rules' checks meet on
+  the same code, the rule whose change resolves the cause reports it, and
+  the other's `Checks` names that rule. An overlap that remains is recorded
+  with its reason in a rule mutation
+  ([architecture.md](architecture.md#rule-mutations)).
 - An ID names its rule and changes whenever a clearer name helps.
 - Implementing, renaming, changing or deprecating a rule updates its row in
   `docs/rules.md` and the `CHANGELOG.md` in the same change.

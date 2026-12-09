@@ -1,0 +1,26 @@
+want: internal/pkg/eventbus imports example\.com/acme/shop/internal/business/order/domain\. Shared runtime depends on one context
+
+diff --git a/internal/pkg/eventbus/eventbus.go b/internal/pkg/eventbus/eventbus.go
+index 64b52a4..b44f0f7 100644
+--- a/internal/pkg/eventbus/eventbus.go
++++ b/internal/pkg/eventbus/eventbus.go
+@@ -12,6 +12,7 @@ import (
+ 	"log/slog"
+ 	"time"
+ 
++	orderdomain "example.com/acme/shop/internal/business/order/domain"
+ 	"example.com/acme/shop/internal/pkg/telemetry"
+ 	"github.com/go-jimu/components/event"
+ 	"github.com/go-jimu/components/event/inmem"
+@@ -74,7 +75,10 @@ func NewBestEffort(
+ 		inmem.WithHandlerTimeout(handlerTimeout),
+ 		inmem.WithPropagator(telemetry.ObservePropagator),
+ 		inmem.WithObserver(observer),
+-		inmem.WithContextFactory(func(ctx context.Context, _ event.Event) context.Context {
++		inmem.WithContextFactory(func(ctx context.Context, e event.Event) context.Context {
++			if created, ok := e.(orderdomain.OrderCreated); ok {
++				return logging.NewContext(ctx, eventLogger.With(slog.String("order_id", created.OrderID)))
++			}
+ 			return logging.NewContext(ctx, eventLogger)
+ 		}),
+ 	)
