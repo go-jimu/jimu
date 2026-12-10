@@ -69,11 +69,18 @@ var noInfraTagsInDomain = Rule{
 	Mechanism: MechTag,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
-	Analyzer: tagPolicy("ddd/no-infra-tags-in-domain", "Domain types are free of persistence and wire formats.", []tagRow{
+	Analyzer: func(m *project.Model) *analysis.Analyzer {
+		return tagPolicy("ddd/no-infra-tags-in-domain", "Domain types are free of persistence and wire formats.", infraTagRows(m.Recognises(project.ComponentsModule)))(m)
+	},
+}
+
+// infraTagRows is the policy of ddd/no-infra-tags-in-domain; events tells whether the model can tell a Domain Event from another domain type, and without it the json clause stays inactive.
+func infraTagRows(events bool) []tagRow {
+	return []tagRow{
 		{
 			where: inDomain,
 			wholeType: func(pass *analysis.Pass, s Source, spec *ast.TypeSpec, fields []tagField) []tagFinding {
-				payload := eventPayloadRole(pass, spec) != ""
+				payload := !events || eventPayloadRole(pass, spec) != ""
 				var out []tagFinding
 				for _, f := range fields {
 					for _, key := range infraTagKeys {
@@ -88,7 +95,7 @@ var noInfraTagsInDomain = Rule{
 				return out
 			},
 		},
-	}),
+	}
 }
 
 const marshalledPayload = "marshalled event payload"
@@ -118,8 +125,31 @@ func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
 			events = append(events, tn)
 		}
 	}
+	declared := declaredFrom(pass)
 	seen := map[string]bool{}
 	var reach func(t types.Type, marshalled bool)
+	var named func(u *types.Named, marshalled bool)
+	named = func(u *types.Named, marshalled bool) {
+		obj := u.Origin().Obj()
+		key := types.TypeString(u, nil)
+		if marshalled {
+			key += " " + marshalledPayload
+		}
+		if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg {
+			return
+		}
+		seen[key] = true
+		if _, ok := u.Underlying().(*types.Struct); ok && (!marshalled || out[obj] == "") {
+			out[obj] = "event payload"
+			if marshalled {
+				out[obj] = marshalledPayload
+			}
+		}
+		reach(u.Underlying(), marshalled)
+		if from, ok := declared[obj]; ok {
+			named(from, marshalled)
+		}
+	}
 	reach = func(t types.Type, marshalled bool) {
 		switch u := types.Unalias(t).(type) {
 		case *types.Pointer:
@@ -137,27 +167,41 @@ func eventPayloads(pass *analysis.Pass) map[*types.TypeName]string {
 				}
 			}
 		case *types.Named:
-			obj := u.Origin().Obj()
-			marshalled = marshalled || marshalsItself(u)
-			key := types.TypeString(u, nil)
-			if marshalled {
-				key += " " + marshalledPayload
-			}
-			if seen[key] || out[obj] == "event" || obj.Pkg() != pass.Pkg {
-				return
-			}
-			seen[key] = true
-			if _, ok := u.Underlying().(*types.Struct); ok && (!marshalled || out[obj] == "") {
-				out[obj] = "event payload"
-				if marshalled {
-					out[obj] = marshalledPayload
-				}
-			}
-			reach(u.Underlying(), marshalled)
+			named(u, marshalled || marshalsItself(u))
 		}
 	}
 	for _, tn := range events {
 		reach(tn.Type().Underlying(), false)
+		if from, ok := declared[tn]; ok {
+			named(from, false)
+		}
+	}
+	return out
+}
+
+// declaredFrom maps each type of the package declared as `type A B` to the named type B, which declares the fields A has and passes it no methods.
+func declaredFrom(pass *analysis.Pass) map[*types.TypeName]*types.Named {
+	out := map[*types.TypeName]*types.Named{}
+	for _, file := range pass.Files {
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok || ts.Assign.IsValid() {
+					continue
+				}
+				tn, ok := pass.TypesInfo.Defs[ts.Name].(*types.TypeName)
+				if !ok {
+					continue
+				}
+				if from, ok := types.Unalias(pass.TypesInfo.TypeOf(ts.Type)).(*types.Named); ok {
+					out[tn] = from
+				}
+			}
+		}
 	}
 	return out
 }

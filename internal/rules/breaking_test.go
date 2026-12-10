@@ -248,3 +248,31 @@ func toolsOnly(t *testing.T, names ...string) string {
 	}
 	return bin
 }
+
+func TestContractBreakingReadsAnUntrackedModuleFromTheWorkTree(t *testing.T) {
+	requireBuf(t)
+	imported := strings.Replace(publicOrder, "option go_package", "import \"shared/v1/shared.proto\";\n\noption go_package", 1)
+	imported = strings.Replace(imported, "  string note = 2;\n", "  string note = 2;\n  shared.v1.Money total = 3;\n", 1)
+	files := serviceFiles(map[string]string{"proto/order/public/v1/order.proto": imported})
+	files["buf.yaml"] += "- path: .deps/proto\n"
+	files[".gitignore"] = ".deps\n"
+	repo := t.TempDir()
+	module := filepath.Join(repo, "services", "order")
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	writeFiles(t, module, files)
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-qm", "base")
+	gitIn(t, repo, "checkout", "-qb", "feature")
+	writeFiles(t, module, map[string]string{
+		".deps/proto/shared/v1/shared.proto": "syntax = \"proto3\";\n\npackage shared.v1;\n\nmessage Money {\n  int64 units = 1;\n}\n",
+		"proto/order/public/v1/order.proto":  strings.Replace(imported, "  string note = 2;\n", "", 1),
+	})
+	gitIn(t, repo, "commit", "-qam", "drop note")
+	res, err := lintBreaking(t, module)
+	if err != nil {
+		t.Fatalf("Run: %v; the module git does not track is read from the work tree for both sides", err)
+	}
+	if len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, "FIELD_NO_DELETE") {
+		t.Fatalf("diagnostics = %+v, want the deleted field", res.Diagnostics)
+	}
+}

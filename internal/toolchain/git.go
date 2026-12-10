@@ -1,10 +1,13 @@
 package toolchain
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -76,6 +79,56 @@ func (Git) Files(ctx context.Context, dir, rev, path string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// Show returns the content of the file at path, relative to dir, at revision rev.
+func (Git) Show(ctx context.Context, dir, rev, path string) (string, error) {
+	return capture(ctx, dir, "git", "show", rev+":./"+path)
+}
+
+// Export writes the files under paths at revision rev, relative to dir, into the directory dest.
+func (Git) Export(ctx context.Context, dir, rev, dest string, paths ...string) error {
+	out, err := capture(ctx, dir, "git", append([]string{"archive", "--format=tar", rev, "--"}, paths...)...)
+	if err != nil {
+		return err
+	}
+	for r := tar.NewReader(strings.NewReader(out)); ; {
+		h, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read git archive of %s: %w", rev, err)
+		}
+		if h.Typeflag != tar.TypeReg || !filepath.IsLocal(h.Name) {
+			continue
+		}
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return fmt.Errorf("read %s from git archive of %s: %w", h.Name, rev, err)
+		}
+		target := filepath.Join(dest, filepath.FromSlash(h.Name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, data, 0o600); err != nil {
+			return err
+		}
+	}
+}
+
+// Snapshot makes dir a repository whose HEAD holds every file in it.
+func (Git) Snapshot(ctx context.Context, dir string) error {
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "-A", "-f", "."},
+		{"-c", "user.name=jimu", "-c", "user.email=jimu@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "snapshot"},
+	} {
+		if _, err := capture(ctx, dir, "git", args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Changed returns the porcelain status lines of the paths, relative to dir, that differ from HEAD or are untracked.

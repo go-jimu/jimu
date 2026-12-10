@@ -28,3 +28,6 @@ type Clock struct{}
 
 // NewClock creates the clock.
 func NewClock() *Clock { return &Clock{} }
+
+// NewOrderClient provides the generated client of another service.
+func NewOrderClient() orderv1connect.OrderServiceClient { return nil }

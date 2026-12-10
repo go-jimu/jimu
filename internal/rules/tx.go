@@ -219,7 +219,7 @@ func takesTxCtx(common *ssa.CallCommon) bool {
 var noExternalIOInWithin = Rule{
 	ID:        "tx/no-external-io-in-within",
 	Kind:      KindDesign,
-	Checks:    "`Within`/`DoWithin` callbacks call Repositories, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` and idempotency, and domain code, Ports the context's `domain` package implements included, generic types among them; other Domain and Application Ports, named by the interface the call is made on, and `task.Enqueuer.Enqueue` run before the transaction or after commit",
+	Checks:    "`Within`/`DoWithin` callbacks call Repositories, also through an interface that embeds one, transaction participants such as `DispatchAll`, `outbox.MarkDone`, `inbox.JoinTx` (also behind an interface restating it) and idempotency, and domain code, Ports the context's `domain` package implements included, generic types among them; other Domain and Application Ports, named by the interface the call is made on, and `task.Enqueuer.Enqueue` run before the transaction or after commit",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -236,6 +236,7 @@ var noExternalIOInWithin = Rule{
 						Principle: externalIOPrinciple,
 						Change:    "Raise a Domain Event in the transaction and enqueue the task from a must-run Event Handler after commit",
 					})
+				case joinsTransaction(c.Site), isRepositoryType(recvType(c.Callee)):
 				case isOutboundPort(m, pass.Pkg, siteRecv(c.Site.Common())):
 					rep.report(c.Site.Pos(), "the Port call "+siteName(c.Site.Common())+" runs inside a transaction callback", Guidance{
 						Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
@@ -246,6 +247,11 @@ var noExternalIOInWithin = Rule{
 			}
 		}
 	}),
+}
+
+func joinsTransaction(site ssa.CallInstruction) bool {
+	kind, _, _ := txCallback(site)
+	return kind != 0
 }
 
 const externalIOPrinciple = "a transaction callback holds the work that commits together, and other systems are called before it or after commit"

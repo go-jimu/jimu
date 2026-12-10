@@ -14,7 +14,7 @@ import (
 var noStaleAggregateReuse = Rule{
 	ID:        "ddd/no-stale-aggregate-reuse",
 	Kind:      KindDesign,
-	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, or the call that runs a callback saving it such as `transactor.Within`, `agg` is only read, assembled or drained; a change is a field assignment or a call of a pointer-receiver method returning nothing or only an `error`, the invariant check `Validate()` excepted",
+	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, or the call that runs a callback saving it such as `transactor.Within`, `agg` is only read, assembled or drained, until the function loads or takes another aggregate into it, as each turn of a loop over aggregates and a retry that reads the aggregate again do; a change is a field assignment or a call of a pointer-receiver method returning nothing or only an `error`, the invariant check `Validate()` excepted",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -42,7 +42,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	}
 	for _, st := range sites {
 		name := typeName(st.save.Common().Args[st.arg].Type())
-		eachAfter(st.at, func(instr ssa.Instruction) {
+		eachAfter(st.at, st.agg, func(instr ssa.Instruction) {
 			switch instr := instr.(type) {
 			case ssa.CallInstruction:
 				callee := calleeFunc(instr.Common())
@@ -172,10 +172,18 @@ func canonical(v ssa.Value) ssa.Value {
 	}
 }
 
-func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
+// eachAfter visits the instructions that may run after start while value still names what it named there: a path ends where value is defined again, as a loop does for a value its body defines.
+func eachAfter(start ssa.Instruction, value ssa.Value, visit func(ssa.Instruction)) {
+	defines := func(instr ssa.Instruction) bool {
+		v, ok := instr.(ssa.Value)
+		return ok && v == value
+	}
 	after := false
 	for _, instr := range start.Block().Instrs {
 		if after {
+			if defines(instr) {
+				return
+			}
 			visit(instr)
 		}
 		if instr == start {
@@ -191,11 +199,17 @@ func eachAfter(start ssa.Instruction, visit func(ssa.Instruction)) {
 			continue
 		}
 		seen[blk] = true
+		redefined := false
 		for _, instr := range blk.Instrs {
+			if redefined = defines(instr); redefined {
+				break
+			}
 			if instr != start {
 				visit(instr)
 			}
 		}
-		queue = append(queue, blk.Succs...)
+		if !redefined {
+			queue = append(queue, blk.Succs...)
+		}
 	}
 }

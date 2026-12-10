@@ -53,7 +53,7 @@ func compileError(annotations []BufAnnotation) error {
 	if len(failures) == 0 {
 		return nil
 	}
-	return fmt.Errorf("buf breaking compares only contracts that compile, and buf build fails on:\n  %s\nfix the imports or the module paths in buf.yaml until buf build passes", strings.Join(failures, "\n  "))
+	return fmt.Errorf("buf breaking compares only contracts that compile, and the work tree or the revision it is compared with fails to compile on:\n  %s\nfix the imports or the module paths in buf.yaml until buf build passes on both", strings.Join(failures, "\n  "))
 }
 
 func parseAnnotations(out []byte) ([]BufAnnotation, error) {

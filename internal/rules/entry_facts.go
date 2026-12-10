@@ -58,6 +58,7 @@ var entryAnalyzer = &analysis.Analyzer{
 
 func collectEntry(pass *analysis.Pass) (any, error) {
 	f := &entryFacts{Pkg: pass.Pkg.Path(), Validators: map[string]bool{}}
+	f.addValidators(pass.Pkg)
 	for _, file := range pass.Files {
 		if strings.HasSuffix(pass.Fset.Position(file.Pos()).Filename, "_test.go") {
 			continue
@@ -76,10 +77,7 @@ func collectEntry(pass *analysis.Pass) (any, error) {
 			return symbolRef{Qualifier: x.Name, Name: sel.Sel.Name, Imports: imports, Pos: pass.Fset.Position(sel.Pos())}, true
 		}
 		for _, decl := range file.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				f.addFunc(d)
-			case *ast.GenDecl:
+			if d, ok := decl.(*ast.GenDecl); ok {
 				f.addOption(d, ref)
 			}
 		}
@@ -118,11 +116,17 @@ func fileImports(file *ast.File) []importSpec {
 	return out
 }
 
-func (f *entryFacts) addFunc(d *ast.FuncDecl) {
-	params := flatParams(d.Type.Params)
-	if d.Name.Name == "Validate" && d.Recv != nil && len(d.Recv.List) == 1 && len(params) == 0 && returnsError(d.Type) {
-		if id, ok := d.Recv.List[0].Type.(*ast.Ident); ok {
-			f.Validators[id.Name] = true
+// addValidators records the package's types, aliases included, whose values have a Validate() error, declared or promoted.
+func (f *entryFacts) addValidators(pkg *types.Package) {
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		obj, _, _ := types.LookupFieldOrMethod(tn.Type(), false, pkg, "Validate")
+		if fn, ok := obj.(*types.Func); ok && fn.Signature().Params().Len() == 0 && fn.Signature().Results().Len() == 1 && isErrorType(fn.Signature().Results().At(0).Type()) {
+			f.Validators[name] = true
 		}
 	}
 }
@@ -167,28 +171,6 @@ func bindKind(info *types.Info, opts []ast.Expr) (string, bool) {
 		return "", false
 	}
 	return "", true
-}
-
-func flatParams(fields *ast.FieldList) []ast.Expr {
-	var out []ast.Expr
-	if fields == nil {
-		return nil
-	}
-	for _, field := range fields.List {
-		n := max(len(field.Names), 1)
-		for range n {
-			out = append(out, field.Type)
-		}
-	}
-	return out
-}
-
-func returnsError(ft *ast.FuncType) bool {
-	if ft.Results == nil || len(ft.Results.List) != 1 || len(ft.Results.List[0].Names) > 1 {
-		return false
-	}
-	id, ok := ft.Results.List[0].Type.(*ast.Ident)
-	return ok && id.Name == "error"
 }
 
 func (f *entryFacts) addOption(d *ast.GenDecl, ref func(ast.Expr) (symbolRef, bool)) {

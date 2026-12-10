@@ -1,5 +1,81 @@
 # Change log
 
+## v0.2.2
+
+False positives found by running `jimu lint` on four services.
+
+- Fixed: `ddd/no-infra-tags-in-domain` reported every `json` tag of a
+  service on components below v1, where jimu cannot tell a Domain Event from
+  another domain type; the `json` clause is now inactive there, as every
+  clause keyed on component package paths is.
+- Fixed: `ddd/no-infra-tags-in-domain` and `outbox/event-json-tags` missed
+  the fields of an event declared from another type (`type OrderAccepted
+  Confirmation`): the first reported their `json` tags and the second never
+  checked them.
+- Fixed: `arch/pkg-runtime-modules` and `wiring/context-module-shape`
+  reported a `Module` as composed by no entry when the entry runs options a
+  package it imports composes, such as `fx.New(app.Options())`.
+- Fixed: `err/oops-at-origin` reported an `oops.Wrap` as a second wrap
+  whenever the error came from a function of another package. A full run now
+  reports it only when that function returns oops errors, so the first wrap
+  of a sentinel stays; a run on some packages leaves these wraps unreported.
+- Fixed: `ddd/convert-copy-mutable-fields` reported any slice or map a
+  mapping assigns; it now reports those the mapping reads from its input.
+- Fixed: `ddd/port-no-lifecycle-methods` reported `Start`, `Close` and
+  `Shutdown` by name; a method that takes a business value is a business
+  operation.
+- Fixed: `log/no-pii-in-logs-or-oops` reported keys that name a secret's
+  identifier, such as `secret_ref` and `token_id`.
+- Fixed: `arch/provider-placement` and `tx/app-transactor-only` reported
+  test support packages (`*test`).
+- Fixed: `contract/breaking` stopped the run with exit code 2 when
+  `buf.yaml` names a module outside git's tracking, such as a link to a
+  dependency's contracts: the merge-base had none of its files, so the
+  contracts there failed to compile. The module is now read from the work
+  tree on both sides.
+- Fixed: `ddd/no-stale-aggregate-reuse` reported a loop that loads or takes
+  another aggregate on each turn, and a retry that reads the aggregate
+  again, as a change after `Save`.
+- Fixed: `config/capability-and-topics-sync` missed a `Validate` reached
+  through a type alias or promoted from an embedded type, and compared
+  `message.Bind` kinds with `kafka.topics` in a `defaults.yml` without that
+  key.
+- Fixed: the transaction rules stopped at a callback handed to a helper,
+  such as `received.Once(ctx, inbox, msg, fn)` inside `Within`, so
+  `outbox/dispatch-inside-tx` reported a `Save` and `DispatchAll` there as
+  outside the transaction and the other `tx` rules saw none of the code. A
+  call given the transaction's context now runs the callbacks it is handed
+  inside the transaction. Expect findings the rules could not see before,
+  such as a Port call or `Enqueue` in such a callback.
+- Fixed: `tx/no-external-io-in-within` reported `JoinTx` and `Within` behind
+  an interface restating `inbox.Inbox`, and a `Save` promoted from a
+  Repository an interface embeds, as Port calls.
+- Fixed: `wiring/handlers-bound-in-module` took a generated connect client,
+  which has the methods of its handler, for a handler left unbound.
+- Fixed: `outbox/handler-name-unique` and the other registered-value rules
+  reported a constant as computed when a variable assigned once holds it or
+  an unexported function of the package forwards it from its callers.
+- Fixed: `ddd/one-port-per-collaborator` gave every Port of an adapter every
+  collaborator the adapter holds; a Port now reaches what the methods
+  implementing it read. A Port that embeds another extends it.
+- Changed: `ddd/one-port-per-collaborator` counts the contracts of one
+  context as one collaborator, so two Ports reaching its private and its
+  public contract are reported once, as sharing the context.
+- Changed: `github.com/ClickHouse/clickhouse-go` is a database client, which
+  `arch/provider-placement` keeps in infrastructure and `internal/pkg`.
+- Fixed: `arch/contract-visibility` reported the transport and root package
+  of a context that serves a private or public contract another module
+  defines, when the service has no context of the contract's name.
+- Fixed: `err/oops-at-origin` took `errgroup.Group.Wait` for the origin of
+  the error it passes up.
+- Fixed: `ddd/convert-copy-mutable-fields` reported a value the mapping
+  places in a value it encodes, which is no part of its result.
+- Changed: the guidance of `log/use-ctx-and-logging-error` names
+  `sloghelper.Error` for a service on components below v1.
+- Changed: `ddd/create-through-factory` lets `T{}` pass where it creates no
+  value a caller uses: returned beside an error other than `nil`, or as
+  what a value is compared with (`docs/principles.md`, Domain objects).
+
 ## v0.2.1
 
 Rule tests on a real service (go-jimu/jimu#16).

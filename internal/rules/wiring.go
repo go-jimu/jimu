@@ -22,7 +22,7 @@ const modulePrinciple = "a bounded context composes itself in its module, declar
 var contextModuleShape = Rule{
 	ID:        "wiring/context-module-shape",
 	Kind:      KindDesign,
-	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)` as its `Module`, which an entry under `cmd` composes directly or through a module it composes",
+	Checks:    "each context's root package exposes one `fx.Module(\"business.<ctx>\", ...)` as its `Module`, which an entry under `cmd` composes, in its own package or in one it imports",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -161,7 +161,7 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
 	Kind:      KindDesign,
-	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
+	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers; a generated connect client is a client), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,

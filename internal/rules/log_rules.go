@@ -149,7 +149,7 @@ func errorFinding(s Source, at ast.Expr) symbolFinding {
 		Found: s.Rel + " logs an error as a plain attribute",
 		Guidance: Guidance{
 			Design: "Errors are logged through logging.Error(err), which records the message and the oops context in one attribute",
-			Change: "Pass logging.Error(err) in place of the key and error",
+			Change: "Pass logging.Error(err), or sloghelper.Error(err) below components v1, in place of the key and error",
 		},
 	}
 }

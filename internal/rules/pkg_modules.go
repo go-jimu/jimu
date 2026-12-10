@@ -6,7 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -17,7 +17,7 @@ import (
 var pkgRuntimeModules = Rule{
 	ID:        "arch/pkg-runtime-modules",
 	Kind:      KindDesign,
-	Checks:    "each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes; `arch/no-generic-package-names` reports one with a generic name and without a `Module`",
+	Checks:    "each top-level package of `internal/pkg` is a runtime module: it exports a `Module` that an entry under `cmd` composes, in its own package or in one it imports; `arch/no-generic-package-names` reports one with a generic name and without a `Module`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -25,12 +25,13 @@ var pkgRuntimeModules = Rule{
 	Global:    joinGlobal(moduleAnalyzer, checkPkgRuntimeModules),
 }
 
-// moduleFacts records a package's exported Module and the Module values its production files reference.
+// moduleFacts records a package's exported Module, the Module values its production files reference and the packages they import.
 type moduleFacts struct {
 	Path    string
 	Package token.Position
 	Module  token.Position
 	Refs    []string
+	Imports []string
 }
 
 var moduleAnalyzer = &analysis.Analyzer{
@@ -42,10 +43,15 @@ var moduleAnalyzer = &analysis.Analyzer{
 		if obj := pass.Pkg.Scope().Lookup("Module"); obj != nil && obj.Exported() {
 			facts.Module = pass.Fset.Position(obj.Pos())
 		}
-		refs := map[string]bool{}
+		refs, imports := map[string]bool{}, map[string]bool{}
 		for _, f := range productionFiles(pass) {
 			if !facts.Package.IsValid() {
 				facts.Package = pass.Fset.Position(f.Name.Pos())
+			}
+			for _, spec := range f.Imports {
+				if path, err := strconv.Unquote(spec.Path.Value); err == nil {
+					imports[path] = true
+				}
 			}
 			ast.Inspect(f, func(n ast.Node) bool {
 				id, ok := n.(*ast.Ident)
@@ -58,10 +64,8 @@ var moduleAnalyzer = &analysis.Analyzer{
 				return true
 			})
 		}
-		for r := range refs {
-			facts.Refs = append(facts.Refs, r)
-		}
-		sort.Strings(facts.Refs)
+		facts.Refs = slices.Sorted(maps.Keys(refs))
+		facts.Imports = slices.Sorted(maps.Keys(imports))
 		return facts, nil
 	},
 }
@@ -96,7 +100,7 @@ func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 	return out
 }
 
-// composedModules returns each package's module facts, the packages whose Module an entry under cmd composes directly or through composed modules, and whether the service has an entry.
+// composedModules returns each package's module facts, the packages whose Module an entry under cmd or a package it imports references, and whether the service has an entry.
 func composedModules(m *project.Model, facts []any) (map[string]*moduleFacts, map[string]bool, bool) {
 	pkgs := map[string]*moduleFacts{}
 	var entries []string
@@ -113,20 +117,19 @@ func composedModules(m *project.Model, facts []any) (map[string]*moduleFacts, ma
 			entries = append(entries, mf.Path)
 		}
 	}
-	composed := map[string]bool{}
+	composed, reached := map[string]bool{}, map[string]bool{}
 	queue := append([]string(nil), entries...)
 	for len(queue) > 0 {
 		next := pkgs[queue[0]]
 		queue = queue[1:]
-		if next == nil {
+		if next == nil || reached[next.Path] {
 			continue
 		}
+		reached[next.Path] = true
 		for _, r := range next.Refs {
-			if !composed[r] {
-				composed[r] = true
-				queue = append(queue, r)
-			}
+			composed[r] = true
 		}
+		queue = append(queue, next.Imports...)
 	}
 	return pkgs, composed, len(entries) > 0
 }
@@ -141,5 +144,6 @@ func mergeModuleFacts(a, b *moduleFacts) *moduleFacts {
 		refs[r] = true
 	}
 	merged.Refs = slices.Sorted(maps.Keys(refs))
+	merged.Imports = slices.Compact(slices.Sorted(slices.Values(append(append([]string(nil), a.Imports...), b.Imports...))))
 	return &merged
 }

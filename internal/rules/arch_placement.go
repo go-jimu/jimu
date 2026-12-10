@@ -101,15 +101,26 @@ var runtimeOnly = func(s Source) bool {
 	return outside(inArea(project.AreaPkg))(s) && !inLayer(project.LayerApplication, project.LayerTransport)(s)
 }
 
+// exceptTestSupport returns rows with test support packages (`*test`) left out of their sources.
+func exceptTestSupport(rows []importRow) []importRow {
+	out := make([]importRow, len(rows))
+	for i, r := range rows {
+		from := r.from
+		r.from = func(s Source) bool { return notTestSupport(s) && from(s) }
+		out[i] = r
+	}
+	return out
+}
+
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg` only; database drivers in `internal/pkg/database`; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", []importRow{
+	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptTestSupport([]importRow{
 		{
 			from: runtimeOnly,
 			to:   toCategory(project.CatKafka),
@@ -168,17 +179,18 @@ var providerPlacement = Rule{
 				Change:    "Keep the constructor a plain function and provide it from the context module with fx.Provide",
 			},
 		},
-	}, nil),
+	}), nil),
 }
 
-func ownsRPC(s Source, c *project.Contract) bool {
-	return s.Role.Context == c.Context && (s.Role.Layer == project.LayerTransport || s.Role.Layer == project.LayerRoot)
+// servesRPC reports whether s is the transport or root package of the context that owns the contract of t, or of any context when the service has no context of that name and so serves or calls a contract another module defines.
+func servesRPC(s Source, t Target) bool {
+	return (s.Role.Context == t.Contract.Context || t.Foreign) && (s.Role.Layer == project.LayerTransport || s.Role.Layer == project.LayerRoot)
 }
 
 var contractVisibility = Rule{
 	ID:        "arch/contract-visibility",
 	Kind:      KindDesign,
-	Checks:    "private and public contracts in the owner's transport and root package and in other contexts' infrastructure; integration contracts in the owner's infrastructure and in other contexts' transport and infrastructure; task contracts in the owner's application and transport; external contracts named outside `<ctx>.<audience>.v<N>` in transport, infrastructure and the root package; `cmd` uses any contract",
+	Checks:    "private and public contracts in the owner's transport and root package and in other contexts' infrastructure, and one of a context the service lacks, which another module defines, also in the transport and root package of the context that serves it; integration contracts in the owner's infrastructure and in other contexts' transport and infrastructure; task contracts in the owner's application and transport; external contracts named outside `<ctx>.<audience>.v<N>` in transport, infrastructure and the root package; `cmd` uses any contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -191,7 +203,7 @@ var contractVisibility = Rule{
 				if c == nil || (c.Audience != project.AudiencePrivate && c.Audience != project.AudiencePublic) {
 					return false
 				}
-				return !ownsRPC(s, c) && (s.Role.Layer != project.LayerInfrastructure || s.Role.Context == c.Context)
+				return !servesRPC(s, t) && (s.Role.Layer != project.LayerInfrastructure || s.Role.Context == c.Context)
 			},
 			found: contractFound,
 			Guidance: Guidance{

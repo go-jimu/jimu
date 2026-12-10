@@ -30,6 +30,7 @@ type Target struct {
 	Role       project.Role
 	Categories []project.Category
 	Contract   *project.Contract
+	Foreign    bool
 }
 
 // Is reports whether the target belongs to any of the categories.
@@ -129,6 +130,7 @@ func target(m *project.Model, path string) Target {
 	t := Target{Path: path, Role: m.Role(path), Categories: m.Categorize(path), Recognised: m.Recognises(path)}
 	if c, ok := m.Contract(path); ok {
 		t.Contract = &c
+		t.Foreign = c.Conventional() && !m.HasContext(c.Context)
 	}
 	return t
 }

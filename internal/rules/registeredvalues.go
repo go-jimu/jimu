@@ -106,34 +106,72 @@ func collectValues(pass *analysis.Pass, m *project.Model, row registryRow) *regi
 	for _, s := range row.sites {
 		sites[s.symbol(m)] = s
 	}
-	for _, f := range moduleFiles(pass, m) {
+	forwards := map[*types.Func]forwarded{}
+	handled := map[token.Pos]bool{}
+	record := func(f sourceFile, site valueSite, value ast.Expr, stack []ast.Node) {
+		if handled[value.Pos()] {
+			return
+		}
+		handled[value.Pos()] = true
+		r := registration{Site: site.label, Rel: f.Rel, Context: f.Role.Context, Position: pass.Fset.Position(value.Pos())}
+		switch resolved := resolveValue(pass, m, value, stack, site, facts.Returns); resolved.kind {
+		case valueConstant:
+			r.Value = resolved.value
+			if g, bad := checkFormat(row, r); bad {
+				pass.Reportf(value.Pos(), "%s", Message(fmt.Sprintf("%s registers %s %q with %s", f.Rel, row.what, r.Value, site.label), g))
+			}
+		case valueElsewhere:
+			r.Callee = resolved.value
+		case valueForwarded:
+			if resolved.through != nil {
+				forwards[resolved.through] = forwarded{site: site, arg: resolved.arg}
+			}
+			return
+		default:
+			pass.Reportf(value.Pos(), "%s", Message(fmt.Sprintf("%s passes a computed %s to %s", f.Rel, row.what, site.label), row.constant))
+			return
+		}
+		facts.Values = append(facts.Values, r)
+	}
+	files := moduleFiles(pass, m)
+	for _, f := range files {
 		if f.Test {
 			continue
 		}
 		inspectWithStack(f.File, func(n ast.Node, stack []ast.Node) {
-			site, value, ok := siteValue(pass, sites, n)
-			if !ok {
-				return
+			if site, value, ok := siteValue(pass, sites, n); ok {
+				record(f, site, value, stack)
 			}
-			r := registration{Site: site.label, Rel: f.Rel, Context: f.Role.Context, Position: pass.Fset.Position(value.Pos())}
-			switch resolved := resolveValue(pass, m, value, stack, site, facts.Returns); resolved.kind {
-			case valueConstant:
-				r.Value = resolved.value
-				if g, bad := checkFormat(row, r); bad {
-					pass.Reportf(value.Pos(), "%s", Message(fmt.Sprintf("%s registers %s %q with %s", f.Rel, row.what, r.Value, site.label), g))
-				}
-			case valueElsewhere:
-				r.Callee = resolved.value
-			case valueForwarded:
-				return
-			default:
-				pass.Reportf(value.Pos(), "%s", Message(fmt.Sprintf("%s passes a computed %s to %s", f.Rel, row.what, site.label), row.constant))
-				return
-			}
-			facts.Values = append(facts.Values, r)
 		})
 	}
+	for known := -1; known != len(forwards); {
+		known = len(forwards)
+		for _, f := range files {
+			if f.Test {
+				continue
+			}
+			inspectWithStack(f.File, func(n ast.Node, stack []ast.Node) {
+				call, ok := n.(*ast.CallExpr)
+				if !ok || call.Ellipsis.IsValid() {
+					return
+				}
+				fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
+				if !ok {
+					return
+				}
+				if fw, ok := forwards[fn.Origin()]; ok && fw.arg < len(call.Args) {
+					record(f, fw.site, call.Args[fw.arg], stack)
+				}
+			})
+		}
+	}
 	return facts
+}
+
+// forwarded is a parameter an unexported function of the package passes on to a site, so the function's callers in the package name the value.
+type forwarded struct {
+	site valueSite
+	arg  int
 }
 
 func checkFormat(row registryRow, r registration) (Guidance, bool) {
@@ -188,80 +226,6 @@ func fieldValue(named *types.Named, lit *ast.CompositeLit, field string) (ast.Ex
 		}
 	}
 	return nil, false
-}
-
-type valueKind int
-
-const (
-	valueComputed valueKind = iota
-	valueConstant
-	valueElsewhere
-	valueForwarded
-)
-
-type resolved struct {
-	kind  valueKind
-	value string
-}
-
-func resolveValue(pass *analysis.Pass, m *project.Model, e ast.Expr, stack []ast.Node, site valueSite, returns map[string]string) resolved {
-	if v, ok := constString(pass, e); ok {
-		return resolved{valueConstant, v}
-	}
-	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok && len(call.Args) == 0 {
-		fn := typeutil.StaticCallee(pass.TypesInfo, call)
-		if fn == nil || fn.Pkg() == nil {
-			return resolved{}
-		}
-		if v, ok := returns[fn.FullName()]; ok {
-			return resolved{valueConstant, v}
-		}
-		if fn.Pkg() != pass.Pkg && m.Role(fn.Pkg().Path()).Area != project.AreaExternal {
-			return resolved{valueElsewhere, fn.FullName()}
-		}
-		return resolved{}
-	}
-	if id, ok := ast.Unparen(e).(*ast.Ident); ok && site.symbol(m).Path == pass.Pkg.Path() && isParam(pass, id, stack) {
-		return resolved{kind: valueForwarded}
-	}
-	return resolved{}
-}
-
-func isParam(pass *analysis.Pass, id *ast.Ident, stack []ast.Node) bool {
-	obj := pass.TypesInfo.Uses[id]
-	ft, _ := enclosingFunc(stack)
-	if obj == nil || ft == nil {
-		return false
-	}
-	for _, field := range ft.Params.List {
-		for _, name := range field.Names {
-			if pass.TypesInfo.Defs[name] == obj {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func constantReturns(pass *analysis.Pass) map[string]string {
-	out := map[string]string{}
-	for _, f := range pass.Files {
-		for _, decl := range f.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Body == nil || len(fd.Body.List) != 1 {
-				continue
-			}
-			ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-			if !ok || len(ret.Results) != 1 {
-				continue
-			}
-			fn, ok := pass.TypesInfo.Defs[fd.Name].(*types.Func)
-			if v, isConst := constString(pass, ret.Results[0]); ok && isConst {
-				out[fn.FullName()] = v
-			}
-		}
-	}
-	return out
 }
 
 func registryGlobal(row registryRow) *Global {

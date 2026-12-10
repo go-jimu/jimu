@@ -3,6 +3,9 @@ package domain
 
 import (
 	"context"
+	"errors"
+
+	"github.com/samber/oops"
 
 	"github.com/go-jimu/components/event"
 )
@@ -60,4 +63,23 @@ type Repository interface {
 // InvoiceRepository stores invoices.
 type InvoiceRepository interface {
 	Save(ctx context.Context, invoice *Invoice) error
+}
+
+// ErrInvalidID is the sentinel ParseID returns.
+var ErrInvalidID = errors.New("invalid order id")
+
+// ParseID reads an order ID.
+func ParseID(raw string) (string, error) {
+	if raw == "" {
+		return "", ErrInvalidID // allowed: a package-level sentinel returned as it is
+	}
+	return raw, nil
+}
+
+// Restore rebuilds a stored order.
+func Restore(id string) (*Order, error) {
+	if id == "" {
+		return nil, oops.Errorf("order has no id") // allowed
+	}
+	return &Order{ID: id}, nil
 }

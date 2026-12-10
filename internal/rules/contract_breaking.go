@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
@@ -18,7 +21,7 @@ import (
 var contractBreaking = Rule{
 	ID:        "contract/breaking",
 	Kind:      KindDesign,
-	Checks:    "`buf breaking` against the merge-base for local public, integration and task contracts (with `#subdir` when the module sits below the git root); `jimu.lint.json` rejects entries for it",
+	Checks:    "`buf breaking` against the merge-base for local public, integration and task contracts (with `#subdir` when the module sits below the git root); a module of `buf.yaml` outside git's tracking, such as a link to a dependency's contracts, is read from the work tree on both sides; `jimu.lint.json` rejects entries for it",
 	Severity:  SeverityError,
 	Mechanism: MechBuf,
 	Cost:      CostArtifacts,
@@ -68,10 +71,11 @@ func checkContractBreaking(ctx context.Context, env Env) ([]Finding, []string, e
 	if err := toolchain.RequireBuf(ctx, toolchain.Buf{}, m.Root, want); err != nil {
 		return nil, nil, err
 	}
-	against, err := againstInput(ctx, git, m.Root, mergeBase)
+	against, remove, err := againstInput(ctx, git, m.Root, mergeBase, baseFiles)
 	if err != nil {
 		return nil, nil, err
 	}
+	defer remove()
 	annotations, err := toolchain.Buf{}.Breaking(ctx, m.Root, against, paths)
 	if err != nil {
 		return nil, nil, err
@@ -122,7 +126,99 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func againstInput(ctx context.Context, git toolchain.Git, root, rev string) (string, error) {
+// againstInput returns the buf input holding the contracts at rev and a function that removes what it made: the revision itself, or, when buf.yaml at rev names modules git does not track, a repository made for the comparison, holding the tracked modules at rev beside copies of the untracked ones in the work tree.
+func againstInput(ctx context.Context, git toolchain.Git, root, rev string, baseFiles []string) (string, func(), error) {
+	tracked, untracked, err := bufModules(ctx, git, root, rev, baseFiles)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(untracked) == 0 {
+		input, err := revisionInput(ctx, git, root, rev)
+		return input, func() {}, err
+	}
+	dir, err := os.MkdirTemp("", "jimu-breaking-")
+	if err != nil {
+		return "", nil, err
+	}
+	remove := func() { _ = os.RemoveAll(dir) }
+	if err := git.Export(ctx, root, rev, dir, tracked...); err != nil {
+		remove()
+		return "", nil, err
+	}
+	for _, module := range untracked {
+		if err := copyProtos(filepath.Join(root, module), filepath.Join(dir, module)); err != nil {
+			remove()
+			return "", nil, err
+		}
+	}
+	if err := git.Snapshot(ctx, dir); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return filepath.Join(dir, ".git") + "#ref=HEAD", remove, nil
+}
+
+// copyProtos copies the .proto files under from, links followed, to the same paths under to.
+func copyProtos(from, to string) error {
+	source, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".proto" {
+			return err
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path) //nolint:gosec // The path is a .proto file under a module buf.yaml names.
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600) //nolint:gosec // The target stays under the directory made for the comparison: rel comes from walking source.
+	})
+}
+
+// bufModules splits what buf.yaml at rev needs into the paths git tracks there, buf.yaml and buf.lock included, and the module paths it does not track that the work tree holds.
+func bufModules(ctx context.Context, git toolchain.Git, root, rev string, baseFiles []string) (tracked, untracked []string, err error) {
+	data, err := git.Show(ctx, root, rev, "buf.yaml")
+	if err != nil {
+		return nil, nil, err
+	}
+	var config struct {
+		Modules []struct {
+			Path string `yaml:"path"`
+		} `yaml:"modules"`
+	}
+	if err := yaml.Unmarshal([]byte(data), &config); err != nil {
+		return nil, nil, fmt.Errorf("buf.yaml at %s: %w", shortRev(rev), err)
+	}
+	tracked = []string{"buf.yaml"}
+	if contains(baseFiles, "buf.lock") {
+		tracked = append(tracked, "buf.lock")
+	}
+	for _, module := range config.Modules {
+		path := filepath.ToSlash(filepath.Clean(module.Path))
+		switch {
+		case path == "." || !filepath.IsLocal(path):
+			return []string{"."}, nil, nil
+		case slices.ContainsFunc(baseFiles, func(f string) bool { return strings.HasPrefix(f, path+"/") }):
+			tracked = append(tracked, path)
+		default:
+			if _, err := os.Stat(filepath.Join(root, path)); err == nil {
+				untracked = append(untracked, path)
+			}
+		}
+	}
+	return tracked, untracked, nil
+}
+
+func revisionInput(ctx context.Context, git toolchain.Git, root, rev string) (string, error) {
 	top, err := git.TopLevel(ctx, root)
 	if err != nil {
 		return "", err

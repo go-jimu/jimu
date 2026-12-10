@@ -47,7 +47,7 @@ func ssaOf(pass *analysis.Pass) *buildssa.SSA {
 var handlerInterfaces = []string{"event.Handler", "outbox.Handler", "message.Handler", "task.Handler"}
 
 func isHandlerType(t types.Type, from *types.Package) bool {
-	if t == nil {
+	if t == nil || isGeneratedClient(t) {
 		return false
 	}
 	for _, iface := range registrationInterfaces(t, from) {
@@ -56,6 +56,12 @@ func isHandlerType(t types.Type, from *types.Package) bool {
 		}
 	}
 	return false
+}
+
+// isGeneratedClient reports whether t is the client interface connect generates beside a handler, which has the handler's methods and calls the service.
+func isGeneratedClient(t types.Type) bool {
+	n := namedTypeOf(t)
+	return n != nil && n.Obj().Pkg() != nil && types.IsInterface(n) && strings.HasSuffix(n.Obj().Pkg().Name(), "connect") && strings.HasSuffix(n.Obj().Name(), "Client")
 }
 
 func registrationInterfaces(t types.Type, from *types.Package) []*types.Interface {

@@ -17,6 +17,7 @@ var Module = fx.Module(
 		http.NewHandler,       // allowed
 		http.NewAdmin,         // want `http.NewAdmin is provided, and no fx.Invoke passes its handler`
 		http.NewClock,         // allowed: a plain dependency implements no registration interface
+		http.NewOrderClient,   // allowed: a generated client calls a service, though it has the methods of its handler
 	),
 	bindings,
 )

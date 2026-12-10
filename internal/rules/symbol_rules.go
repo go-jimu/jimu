@@ -37,7 +37,7 @@ var noRawDBInBusiness = Rule{
 var appTransactorOnly = Rule{
 	ID:        "tx/app-transactor-only",
 	Kind:      KindDesign,
-	Checks:    "application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`; transport uses only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`, and leaves a `Transactor` it holds to `ddd/transport-thin-adapter`; domain leaves `transaction` to application (`arch/domain-denylist`)",
+	Checks:    "application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`, which its test support packages (`*test`) may hold; transport uses only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`, and leaves a `Transactor` it holds to `ddd/transport-thin-adapter`; domain leaves `transaction` to application (`arch/domain-denylist`)",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -46,7 +46,7 @@ var appTransactorOnly = Rule{
 	Analyzer: symbolPolicy("tx/app-transactor-only", "Application depends on the Transactor port.", []symbolRow{
 		{
 			match: known("transaction.Manager"),
-			where: inLayer(project.LayerApplication),
+			where: func(s Source) bool { return inLayer(project.LayerApplication)(s) && notTestSupport(s) },
 			Guidance: Guidance{
 				Design:    "The use case depends on the transaction runtime, so the Transactor port between them is missing",
 				Principle: "application depends on ports, and the composition root supplies implementations",

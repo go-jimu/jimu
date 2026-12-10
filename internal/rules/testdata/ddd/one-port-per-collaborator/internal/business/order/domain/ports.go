@@ -3,18 +3,23 @@ package domain
 import "context"
 
 // Payments authorizes order payments.
-type Payments interface { // global `^Port domain\.Payments shares contract billing\.private\.v1 with domain\.Refunds\. .*Merge domain\.Payments and domain\.Refunds into one Domain-owned Port named after the collaborator`
+type Payments interface { // global `^Port domain\.Payments shares the billing context with domain\.Refunds\. .*Merge domain\.Payments and domain\.Refunds into one Domain-owned Port named after the collaborator`
 	Authorize(ctx context.Context, orderID string) error
 }
 
 // Refunds refunds order payments.
-type Refunds interface { // global `^Port domain\.Refunds shares contract billing\.private\.v1 with domain\.Payments\. `
+type Refunds interface { // global `^Port domain\.Refunds shares the billing context with domain\.Payments\. `
 	Refund(ctx context.Context, orderID string) error
 }
 
 // Stock reserves the order's items.
-type Stock interface { // allowed: one Port per collaborator
+type Stock interface { // global `^Port domain\.Stock shares the stock context with domain\.Catalog\. `
 	Reserve(ctx context.Context, orderID string) error
+}
+
+// Catalog reads the stock context's public contract, a second Port to the context Stock reaches.
+type Catalog interface { // global `^Port domain\.Catalog shares the stock context with domain\.Stock\. `
+	Describe(ctx context.Context, sku string) error
 }
 
 // Notifier tells the customer about the order.

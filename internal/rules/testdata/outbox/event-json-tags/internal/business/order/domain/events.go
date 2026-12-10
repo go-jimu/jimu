@@ -144,3 +144,15 @@ type Currency struct {
 
 // MarshalJSON writes the price as a string.
 func (p Price) MarshalJSON() ([]byte, error) { return []byte(`"0"`), nil }
+
+// Confirmation declares the fields OrderAccepted carries.
+type Confirmation struct {
+	OrderID string `json:"order_id"` // allowed
+	Signer  string // want `event payload Confirmation\.Signer has an implicit json name`
+}
+
+// OrderAccepted is a Domain Event declared from Confirmation.
+type OrderAccepted Confirmation
+
+// Kind names the event.
+func (OrderAccepted) Kind() event.Kind { return "order.accepted" }

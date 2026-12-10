@@ -34,3 +34,13 @@ type Subscription interface {
 	Close() error    // allowed: a handle a port method returns may have Close
 	Shutdown() error // want `port Subscription declares Shutdown`
 }
+
+// Session is a customer's signed-in session.
+type Session struct{ ID string }
+
+// Sessions stores sessions.
+type Sessions interface {
+	Start(ctx context.Context, session Session) error // allowed: a method that takes a business value is a business operation
+	Close(ctx context.Context, id string) error       // allowed
+	Shutdown(ctx context.Context) error               // want `port Sessions declares Shutdown`
+}

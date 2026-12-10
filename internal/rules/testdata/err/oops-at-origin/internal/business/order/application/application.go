@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/samber/oops"
+	"golang.org/x/sync/errgroup"
 
 	"example.com/svc/internal/business/order/domain"
 )
@@ -113,4 +114,27 @@ func cancelled(ctx context.Context) error {
 // Close releases what c holds.
 func Close(c io.Closer) error {
 	return c.Close() // want `Close returns the error io\.Closer\.Close returns without oops`
+}
+
+func readID(raw string) (string, error) {
+	id, err := domain.ParseID(raw)
+	if err != nil {
+		return "", oops.With("raw", raw).Wrap(err) // allowed: domain.ParseID returns a sentinel, so this wrap is the first
+	}
+	return id, nil
+}
+
+func restore(id string) (*domain.Order, error) {
+	order, err := domain.Restore(id)
+	if err != nil {
+		return nil, oops.Wrap(err) // global `oops.Wrap wraps the error domain.Restore already returns`
+	}
+	return order, nil
+}
+
+func both(first, second func() error) error {
+	var group errgroup.Group
+	group.Go(first)
+	group.Go(second)
+	return group.Wait() // allowed: Wait passes up the first error the group's functions return
 }

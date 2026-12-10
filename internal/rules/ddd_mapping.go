@@ -223,12 +223,63 @@ func isDomainType(m *project.Model, t types.Type, context string) bool {
 var convertCopyMutableFields = Rule{
 	ID:        "ddd/convert-copy-mutable-fields",
 	Kind:      KindDesign,
-	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies `[]byte`, slices and maps",
+	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies the `[]byte`, slices and maps it reads from its input into its result; a value the mapping builds or decodes, and one it places in a value it encodes, share nothing",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopePackage,
 	Analyzer:  customRule("ddd/convert-copy-mutable-fields", "Mappings between models copy shared storage.", checkConvertCopies),
+}
+
+// inputStorage reports whether an expression of decl reads storage its inputs hold: a parameter or the receiver, a variable assigned or ranged from one, and what a selector, index, slice or dereference of them reaches.
+func inputStorage(pass *analysis.Pass, decl *ast.FuncDecl) func(ast.Expr) bool {
+	inputs := map[types.Object]bool{}
+	fields := append([]*ast.Field(nil), decl.Type.Params.List...)
+	if decl.Recv != nil {
+		fields = append(fields, decl.Recv.List...)
+	}
+	for _, f := range fields {
+		for _, name := range f.Names {
+			inputs[pass.TypesInfo.Defs[name]] = true
+		}
+	}
+	var reads func(ast.Expr) bool
+	reads = func(e ast.Expr) bool {
+		switch e := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			return inputs[pass.TypesInfo.ObjectOf(e)]
+		case *ast.SelectorExpr:
+			return reads(e.X)
+		case *ast.IndexExpr:
+			return reads(e.X)
+		case *ast.SliceExpr:
+			return reads(e.X)
+		case *ast.StarExpr:
+			return reads(e.X)
+		}
+		return false
+	}
+	derive := func(lhs ast.Expr) {
+		if id, ok := lhs.(*ast.Ident); ok && id.Name != "_" {
+			inputs[pass.TypesInfo.ObjectOf(id)] = true
+		}
+	}
+	ast.Inspect(decl, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.RangeStmt:
+			if reads(n.X) && n.Value != nil {
+				derive(n.Value)
+			}
+		case *ast.AssignStmt:
+			for i, rhs := range n.Rhs {
+				if i < len(n.Lhs) && len(n.Lhs) == len(n.Rhs) && reads(rhs) {
+					derive(n.Lhs[i])
+				}
+			}
+		}
+		return true
+	})
+	return reads
 }
 
 func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role) {
@@ -237,10 +288,14 @@ func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role
 	}
 	for _, mp := range mappings(pass, m, role) {
 		name := mp.decl.Name.Name
+		shared := inputStorage(pass, mp.decl)
 		check := func(value ast.Expr) {
 			switch ast.Unparen(value).(type) {
 			case *ast.SelectorExpr, *ast.Ident:
 			default:
+				return
+			}
+			if !shared(value) {
 				return
 			}
 			t := pass.TypesInfo.TypeOf(value)
@@ -256,16 +311,24 @@ func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role
 				})
 			}
 		}
+		kept := resultTypes(pass, mp.decl)
 		ast.Inspect(mp.decl, func(n ast.Node) bool {
 			switch n := n.(type) {
-			case *ast.KeyValueExpr:
-				if id, ok := n.Value.(*ast.Ident); !ok || id.Name != "nil" {
-					check(n.Value)
+			case *ast.CompositeLit:
+				if !kept[namedTypeOf(pass.TypesInfo.TypeOf(n))] {
+					return true
+				}
+				for _, elt := range n.Elts {
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						if id, ok := kv.Value.(*ast.Ident); !ok || id.Name != "nil" {
+							check(kv.Value)
+						}
+					}
 				}
 			case *ast.AssignStmt:
 				for i, rhs := range n.Rhs {
 					if i < len(n.Lhs) {
-						if _, ok := n.Lhs[i].(*ast.SelectorExpr); ok {
+						if sel, ok := n.Lhs[i].(*ast.SelectorExpr); ok && kept[namedTypeOf(pass.TypesInfo.TypeOf(sel.X))] {
 							check(rhs)
 						}
 					}
@@ -274,4 +337,37 @@ func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role
 			return true
 		})
 	}
+}
+
+// resultTypes returns the named types the result of the mapping decl holds: the result type and the types its fields reach.
+func resultTypes(pass *analysis.Pass, decl *ast.FuncDecl) map[*types.Named]bool {
+	out := map[*types.Named]bool{}
+	var reach func(types.Type)
+	reach = func(t types.Type) {
+		switch t := types.Unalias(t).(type) {
+		case *types.Pointer:
+			reach(t.Elem())
+		case *types.Slice:
+			reach(t.Elem())
+		case *types.Array:
+			reach(t.Elem())
+		case *types.Map:
+			reach(t.Elem())
+		case *types.Struct:
+			for f := range t.Fields() {
+				reach(f.Type())
+			}
+		case *types.Named:
+			if !out[t] {
+				out[t] = true
+				reach(t.Underlying())
+			}
+		}
+	}
+	if decl.Type.Results != nil {
+		for _, field := range decl.Type.Results.List {
+			reach(pass.TypesInfo.TypeOf(field.Type))
+		}
+	}
+	return out
 }

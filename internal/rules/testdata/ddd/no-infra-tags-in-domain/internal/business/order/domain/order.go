@@ -108,3 +108,20 @@ func (c Channel) MarshalJSON() ([]byte, error) {
 type Hop struct {
 	Via string `json:"via"` // allowed: an event payload type beyond a MarshalJSON
 }
+
+// Confirmation declares the fields two events share.
+type Confirmation struct {
+	OrderID string `json:"order_id"` // allowed: OrderAccepted is declared from this type
+	By      Signer `json:"by"`       // allowed
+}
+
+// Signer is reached from an event through the type it is declared from.
+type Signer struct {
+	Name string `json:"name"` // allowed: an event payload type
+}
+
+// OrderAccepted is a Domain Event declared from Confirmation.
+type OrderAccepted Confirmation
+
+// Kind names the event.
+func (OrderAccepted) Kind() event.Kind { return "order.accepted" }
