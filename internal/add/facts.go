@@ -14,13 +14,20 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const connectModule = "connectrpc.com/connect"
+const (
+	connectModule = "connectrpc.com/connect"
+	contribModule = "github.com/go-jimu/contrib"
+)
 
 // service is what add reads from the service before planning.
 type service struct {
 	module  string
 	connect string
 	require map[string]project.Requirement
+	// adapters are the databases of the contrib transaction adapters go.mod requires, and migrations the directories under migrations/; database is the one they name together.
+	adapters   []project.Database
+	migrations []string
+	database   project.Database
 }
 
 func readService(dir string) (service, error) {
@@ -34,7 +41,7 @@ func readService(dir string) (service, error) {
 	if gomod.Module == "" {
 		return service{}, usage.Wrap(errors.New("go.mod declares no module; run add from the service's module root"))
 	}
-	s := service{module: gomod.Module, require: map[string]project.Requirement{}}
+	s := service{module: gomod.Module, require: map[string]project.Requirement{}, adapters: gomod.AdapterDatabases()}
 	for _, r := range gomod.Requires {
 		s.require[r.Path] = r
 		isConnect := r.Path == connectModule || strings.HasPrefix(r.Path, connectModule+"/v")
@@ -42,7 +49,40 @@ func readService(dir string) (service, error) {
 			s.connect = r.Path
 		}
 	}
+	if s.migrations, err = subdirs(dir, "migrations", "*"); err != nil {
+		return service{}, err
+	}
+	s.database = project.DatabaseOf(gomod, s.migrations)
 	return s, nil
+}
+
+// requireDatabase returns the service's database, or a usage error that names what add read when the service has no one database.
+func (s service) requireDatabase() (project.Database, error) {
+	if s.database != "" {
+		return s.database, nil
+	}
+	adapters := "no contrib transaction adapter"
+	if len(s.adapters) > 0 {
+		titles := make([]string, len(s.adapters))
+		for i, d := range s.adapters {
+			titles[i] = d.Title()
+		}
+		adapters = "the contrib transaction adapters of " + strings.Join(titles, " and ")
+	}
+	migrations := "no directory"
+	if len(s.migrations) > 0 {
+		migrations = strings.Join(s.migrations, ", ")
+	}
+	return "", usage.Wrap(fmt.Errorf("add cannot tell the service's database: go.mod requires %s, and migrations/ holds %s; a service runs on one database, so require one adapter, %s/transaction/xorm for MySQL or %s/transaction/pgx for PostgreSQL, and keep its schema in migrations/mysql or migrations/postgresql", adapters, migrations, contribModule, contribModule))
+}
+
+// schemaOf returns the path of the schema.sql of database, or a usage error when the service lacks it.
+func schemaOf(dir string, database project.Database) (string, error) {
+	schemaPath := "migrations/" + string(database) + "/schema.sql"
+	if !exists(dir, schemaPath) {
+		return "", usage.Wrap(fmt.Errorf("%s does not exist; the service runs on %s and add appends its tables to that schema, so restore it", schemaPath, database.Title()))
+	}
+	return schemaPath, nil
 }
 
 // choice describes the directories one flag picks among, such as the entries under cmd/.

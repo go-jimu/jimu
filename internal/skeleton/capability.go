@@ -3,10 +3,12 @@ package skeleton
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/go-jimu/jimu/internal/project"
 	"golang.org/x/mod/module"
 )
 
@@ -48,9 +50,15 @@ func Lookup(name string) (Capability, bool) {
 	return Capabilities[i], true
 }
 
-// Slot returns the template of the text capability adds to slot, which exists only when the capability fills it.
-func Slot(capability, slot string) string {
-	return path.Join(capability, "slots", slot+".tmpl")
+// Slot returns the template of the text capability adds to slot on database, from the layer's part for that database or its shared part, and false when the capability fills no such slot.
+func Slot(capability, slot string, database project.Database) (string, bool) {
+	for _, dir := range []string{path.Join(capability, string(database)), capability} {
+		name := path.Join(dir, "slots", slot+".tmpl")
+		if _, err := fs.Stat(FS, name); err == nil {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // Guide returns the template of the guide to using capability in a bounded context, which add capability renders.

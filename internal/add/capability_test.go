@@ -14,17 +14,26 @@ import (
 	"github.com/go-jimu/jimu/internal/add"
 	"github.com/go-jimu/jimu/internal/create"
 	"github.com/go-jimu/jimu/internal/explain"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/rules"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/usage"
 	"golang.org/x/tools/txtar"
 )
 
-// add capability plans exactly testdata/capability-<name>.txtar, the patches, the edited files and the guide; the package it creates is the one new renders, which TestCapabilityCreatesThePackageNewRenders checks; run go test ./internal/add -update after an intended change.
+// add capability plans exactly testdata/<database>/capability-<name>.txtar on each database, the patches, the edited files and the guide; the package it creates is the one new renders, which TestCapabilityCreatesThePackageNewRenders checks; run go test ./internal/add -update after an intended change.
 func TestCapabilityMatchesGolden(t *testing.T) {
+	for _, database := range project.Databases {
+		t.Run(string(database), func(t *testing.T) {
+			capabilityGoldens(t, database)
+		})
+	}
+}
+
+func capabilityGoldens(t *testing.T, database project.Database) {
 	for _, name := range skeleton.Names() {
 		t.Run(name, func(t *testing.T) {
-			dir := newService(t)
+			dir := newServiceOn(t, database)
 			write(t, dir, "internal/business/order/order.go", "package order\n")
 			c, err := add.PlanCapability(context.Background(), add.CapabilityRequest{Dir: dir, Capability: name, Context: "order"}, tools(&fakeGo{}))
 			if err != nil {
@@ -45,9 +54,9 @@ func TestCapabilityMatchesGolden(t *testing.T) {
 			archive.Files = append(archive.Files, txtar.File{Name: "guide.md", Data: []byte(c.Guide)})
 			got := txtar.Format(archive)
 
-			golden := filepath.Join("testdata", "capability-"+name+".txtar")
+			golden := filepath.Join("testdata", string(database), "capability-"+name+".txtar")
 			if *update {
-				if err := os.WriteFile(golden, got, 0o600); err != nil {
+				if err := writeGolden(golden, got); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -64,34 +73,40 @@ func TestCapabilityMatchesGolden(t *testing.T) {
 }
 
 func TestCapabilityCreatesThePackageNewRenders(t *testing.T) {
-	for _, name := range skeleton.Names() {
-		t.Run(name, func(t *testing.T) {
-			service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: filepath.Join(t.TempDir(), "shop"), Capabilities: []string{name}, Jimu: create.Jimu{Version: "v0.1.0"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]string{}
-			for _, f := range service.Plan.Files {
-				want[f.Path] = string(f.Data)
-			}
-			c, err := add.PlanCapability(context.Background(), add.CapabilityRequest{Dir: newService(t), Capability: name}, tools(&fakeGo{}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			created := 0
-			for _, f := range c.Plan.Files {
-				if !strings.HasPrefix(f.Path, "internal/pkg/") {
-					continue
-				}
-				created++
-				if want[f.Path] != string(f.Data) {
-					t.Errorf("%s differs from the file new --with %s renders", f.Path, name)
-				}
-			}
-			if created == 0 {
-				t.Fatal("add capability created no file under internal/pkg")
-			}
-		})
+	for _, database := range project.Databases {
+		for _, name := range skeleton.Names() {
+			t.Run(string(database)+"/"+name, func(t *testing.T) {
+				createsThePackageNewRenders(t, database, name)
+			})
+		}
+	}
+}
+
+func createsThePackageNewRenders(t *testing.T, database project.Database, name string) {
+	service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: filepath.Join(t.TempDir(), "shop"), Capabilities: []string{name}, Database: string(database), Jimu: create.Jimu{Version: "v0.1.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, f := range service.Plan.Files {
+		want[f.Path] = string(f.Data)
+	}
+	c, err := add.PlanCapability(context.Background(), add.CapabilityRequest{Dir: newServiceOn(t, database), Capability: name}, tools(&fakeGo{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := 0
+	for _, f := range c.Plan.Files {
+		if !strings.HasPrefix(f.Path, "internal/pkg/") {
+			continue
+		}
+		created++
+		if want[f.Path] != string(f.Data) {
+			t.Errorf("%s differs from the file new --with %s renders", f.Path, name)
+		}
+	}
+	if created == 0 {
+		t.Fatal("add capability created no file under internal/pkg")
 	}
 }
 

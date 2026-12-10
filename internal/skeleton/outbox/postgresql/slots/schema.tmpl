@@ -1,0 +1,24 @@
+
+-- Owner: outbox
+-- Outbox records, one per transaction and must-run handler. Mirrors
+-- contrib/event/outbox/pgx Store.Schema; change both together.
+CREATE TABLE outbox_records (
+  id              TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 64),
+  handler         TEXT COLLATE "C" NOT NULL CHECK (char_length(handler) <= 191),
+  events          JSON         NOT NULL,
+  event_count     INTEGER      NOT NULL,
+  progress        INTEGER      NOT NULL,
+  status          SMALLINT     NOT NULL,
+  attempts        INTEGER      NOT NULL,
+  lease_owner     TEXT COLLATE "C" NOT NULL CHECK (char_length(lease_owner) <= 191),
+  lease_until     TIMESTAMPTZ  NOT NULL,
+  next_attempt_at TIMESTAMPTZ  NOT NULL,
+  last_error      TEXT         NOT NULL,
+  trace           JSONB,
+  created_at      TIMESTAMPTZ  NOT NULL,
+  updated_at      TIMESTAMPTZ  NOT NULL
+);
+CREATE INDEX outbox_records_pending_idx ON outbox_records (handler, next_attempt_at) WHERE status = 1;
+CREATE INDEX outbox_records_failed_idx ON outbox_records (created_at) WHERE status = 3;
+CREATE INDEX outbox_records_done_idx ON outbox_records (updated_at) WHERE status = 2;
+COMMENT ON TABLE outbox_records IS 'Outbox records of must-run Domain Event handlers';

@@ -11,6 +11,10 @@
 // the go toolchain, the jimu version to pin), so tests run commands in
 // process.
 //
+// new --database takes mysql, the default, or postgresql; another name exits
+// 2, as an unknown capability does. add has no database flag: it renders on
+// the database the service runs on.
+//
 // add takes what it adds as its first argument, context or capability, then
 // that command's own flags and name. add capability prints the changes it
 // made and, with --context, the capability's guide for that context, as

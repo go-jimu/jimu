@@ -38,7 +38,6 @@ type Request struct {
 	Contract string
 	Service  string
 	Cmd      string
-	DB       string
 }
 
 // Git reports uncommitted changes.

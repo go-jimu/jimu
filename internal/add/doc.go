@@ -8,8 +8,15 @@
 // Write writes it into the service, then generates, requires and builds
 // what the context needs.
 //
-// Plan reads the service (go.mod, the entries under cmd/, the databases under
-// migrations/), refuses what it would have to overwrite or what git could not
+// Both commands render the skeleton on the service's database, which
+// project.DatabaseOf reads from the contrib transaction adapter go.mod
+// requires and the directories under migrations/; a service without one
+// database is a usage error that names what add read. The tables go to
+// migrations/<database>/schema.sql; other directories under migrations/ are
+// left alone.
+//
+// Plan reads the service (go.mod, the entries under cmd/, its database),
+// refuses what it would have to overwrite or what git could not
 // restore (uncommitted changes in the entry's main.go, schema.sql, go.mod or
 // go.sum), checks buf against the Makefile's BUF_VERSION for a local
 // contract and refuses a buf.gen.yaml with clean: true, which would delete

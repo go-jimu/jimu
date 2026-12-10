@@ -36,7 +36,6 @@ func runAddCapability(env Env, args []string) int {
 	req := add.CapabilityRequest{Dir: cmp.Or(env.Dir, ".")}
 	flags.StringVar(&req.Context, "context", "", "the bounded context to print the capability's guide for")
 	flags.StringVar(&req.Cmd, "cmd", "", "the entry under cmd/ that runs the capability; needed when there are several")
-	flags.StringVar(&req.DB, "db", "", "the database under migrations/ that holds the capability's tables; needed when there are several")
 	dryRun := flags.Bool("dry-run", false, "list the changes without making them")
 	asJSON := flags.Bool("json", false, "print the result and diagnostics as JSON")
 	positional, err := parseInterspersed(flags, args)

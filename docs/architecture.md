@@ -32,7 +32,7 @@ flowchart LR
   runtime code is written, tested and fixed first; a go-jimu/jimu issue then
   carries the change into the skeleton, so the skeleton with every capability
   renders that infrastructure. The reason is where the code can be proven:
-  the template runs it against a real MySQL and with its example contexts,
+  the template runs it against a real database and with its example contexts,
   and the skeleton holds only text. `make follow` checks it
   ([Following the template](#following-the-template)). The running binary
   still never reads the template: `new` and `add` render the embedded
@@ -46,7 +46,7 @@ flowchart LR
 
 | Command | Does |
 |---|---|
-| `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks`; `--owner @org/team` also writes `.github/CODEOWNERS` |
+| `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton on `--database mysql` (the default) or `postgresql`, with `--with outbox,idempotency,messaging,tasks`; `--owner @org/team` also writes `.github/CODEOWNERS` |
 | `go tool jimu add context <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu add capability <capability> [--context <name>]` | Add `outbox`, `idempotency`, `messaging` or `tasks` to a service that lacks it, and with `--context` print how that context uses it |
 | `go tool jimu lint ./...` | Check the service against the rules |
@@ -72,8 +72,8 @@ flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
     cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"] & feedbackc["feedback"]
     feedbackc --> project & skel
-    cli -. "selectors, capability names, default base" .-> ruleset & skel & toolchain
-    create --> render & plan & skel
+    cli -. "selectors, capability and database names, default base" .-> ruleset & skel & toolchain & project
+    create --> render & plan & skel & project
     addc --> render & plan & skel & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
     lintc --> project & ruleset["rules"]
     ruleset --> project & toolchain & skel
@@ -118,8 +118,15 @@ and builds the entry and `internal/pkg`.
   `--owner` no CODEOWNERS is written, since jimu cannot know the team.
 - `add` refuses to run while the files it would modify have uncommitted
   changes, so an interrupted run is recoverable with git.
-- `--cmd` and `--db` pick the entry and the database when there is more than
-  one; with exactly one, it is chosen.
+- `--cmd` picks the entry when there is more than one; with exactly one, it
+  is chosen.
+- `add` renders on the service's database, the project model's fact
+  (`project.DatabaseOf`): the database of the contrib transaction adapter
+  `go.mod` requires, else the one the directories under `migrations/` name.
+  Its tables go to `migrations/<database>/schema.sql`, and other directories
+  under `migrations/`, such as a second store's, are left alone. A service
+  has one database, so `add` takes no flag for it; when the service names
+  none or two, `add` exits 2 and says what it read.
 - `add capability` brings a capability to a service that grew into needing
   it. A capability is in the service when its package under `internal/pkg`
   exists. One that is missing is added as `new --with` renders it, together
@@ -150,7 +157,7 @@ chosen never appears, so nothing is pruned.
 
 | Layer | Package | `main.go` module | `Option` field | Config section | `schema.sql` tables | Tests |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
-| base (connect, MySQL, inmem events) | ● | ● | ● | ● | | ● |
+| base (connect, the database, inmem events) | ● | ● | ● | ● | | ● |
 | `outbox` | ● | ● | ● | ● | ● | ● |
 | `idempotency` | ● | ● | ● | ● | ● | ● |
 | `messaging` (implies `outbox`) | ● | ● | ● | ● | ● | ● |
@@ -162,13 +169,48 @@ creates, each a `text/template` named `<path>.tmpl` with `[[ ]]` delimiters;
 `slots/<slot>.tmpl` holds what it adds to a slot the base opens (`go.require`,
 `main.import`, `main.option`, `main.module`, `defaults`, `schema`). Rendering
 fails when a layer fills a slot no file opens or two layers create one path,
-and a golden txtar file per combination pins the output.
+and a golden txtar file per combination of capabilities on each database pins
+the output.
+
+A service runs on one database, MySQL with xorm or PostgreSQL with pgx,
+chosen by `new --database`. A database is a copy of the files that differ,
+and no more: each layer keeps what both databases share in `files/` and
+`slots/`, and gains a directory per database, laid out the same way, for the
+rest.
+
+```
+base/files/                      the same on both databases
+base/mysql/{files,slots}/        as the template's master has them
+base/postgresql/{files,slots}/   as the template's postgresql branch has them
+outbox/…  outbox/mysql/…  outbox/postgresql/…
+context/…  context/mysql/…  context/postgresql/…
+```
+
+Rendering a layer takes its shared part and the part of the chosen database,
+files and slot text alike; a path in both fails the render, as two layers
+creating one path does. The line between them is the template's
+`scripts/variants.sh`: a path it binds to the database has a copy per
+database, whole even when it differs by one line, and every other path is
+shared. No template names the database, and a test keeps both true: no file
+is stored alike under `mysql/` and `postgresql/` of one layer, and no
+template action names a database. The files that open slots (`go.mod`,
+`cmd/server/main.go`, `configs/server/defaults.yml`,
+`migrations/<database>/schema.sql`) are bound, so each database has its own
+copy, and every copy opens the same slots. Of a capability with tables, the
+package's main file, its `schema_integration_test.go` and the `schema` and
+`go.require` slots are per database. Of the context layer, `do.go`, the
+repositories, the integration test, `table.sql.tmpl` and `patch.sql.tmpl`
+are: on PostgreSQL the Data Object carries `db` tags and no `TableName()`,
+the repositories write SQL on the Executor of `DB.Session(ctx)` and scan with
+`pgx.RowToAddrOfStructByName`, and the table name is quoted, since a context name
+such as `order` is a reserved word.
 
 A capability layer holds two more templates, which only `add capability`
 renders: `guide.md.tmpl`, the guide for a context, and, when the layer has
 tables, `patch.sql.tmpl`, the `Intent`, `Compatibility` and `Reversal`
-header of the patch that creates them. `add capability` renders the layer's
-`files/` and each of its slots on its own, and puts the slot text where the
+header of the patch that creates them; both suit either database, so they
+are shared. `add capability` renders the layer's `files/` and each of its
+slots on its own, on the service's database, and puts the slot text where the
 base's slot is: `new` and `add capability` write the same text.
 
 `skeleton.Capabilities` is the registry: names in render order (`outbox`,
@@ -184,7 +226,8 @@ one path, so a file that several capabilities share lives in the base:
 is there, as in the template.
 
 The base carries the schema checks every service runs in `make
-integration` (`internal/pkg/database/mysqltest`): `schema.sql` at the
+integration`, in `internal/pkg/database/mysqltest` on MySQL and
+`postgrestest` on PostgreSQL. On MySQL, `schema.sql` at the
 merge-base with `SCHEMA_BASE` (CI passes the pull request's base branch;
 the check skips without a merge-base), plus the text the patches gained
 since, must build what `schema.sql` builds, table by table through `SHOW
@@ -192,8 +235,14 @@ CREATE TABLE`; patches only append. `information_schema` then confirms the
 physical properties: InnoDB, `utf8mb4_unicode_ci` or `utf8mb4_0900_bin`, no
 `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP` or `DATETIME` columns, at most
 16 indexes per table and 5 columns per index, and no foreign keys,
-triggers, views, routines or events. Fixtures that break each check keep
-the checks themselves honest.
+triggers, views, routines or events. On PostgreSQL the same rebuild is
+compared table by table through the catalog (columns, constraints, indexes
+and comments), and the catalog then confirms: logged tables, no `REAL`,
+`DOUBLE PRECISION`, `MONEY`, `TIMESTAMP` without time zone, `TIME WITH TIME
+ZONE`, `CHAR(n)`, `VARCHAR(n)` or enum columns, identity columns in place of
+`SERIAL`, at most 16 indexes per table and 5 columns per index, and no
+foreign keys, triggers, views or routines. Fixtures that break each check
+keep the checks themselves honest.
 
 The skeleton ships no deployment manifests; configuration is `defaults.yml`
 overridden by environment variables or an external file. Its Makefile and CI
@@ -284,10 +333,20 @@ that every go doc target exists in the known-symbol index. jimu has no
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
+- The service's database is a fact of the project model that `new`, `add`
+  and the rules share, with no setting: the database of the contrib
+  transaction adapter that `go.mod` requires or a package imports, else the
+  one `migrations/<db>/` is named after. The `MySQL` and `PostgreSQL`
+  capabilities come from it, and a rule names in `When` each capability it
+  needs one of and, after "and", each it needs besides. A schema is read as
+  its directory's database quotes: in `migrations/postgresql/`, `"name"`
+  is an identifier and `$tag$` opens text. A rule that reads what xorm
+  declares stays inactive on PostgreSQL, and the reason is in
+  `docs/principles.md` (The database).
 - Packages load with the `integration` build tag too; unknown build tags warn.
 - A rule group that artifacts activate is silent when jimu finds none, and
   a missing schema reads like a schema that passed. So a full run on a
-  service that uses xorm and has no `migrations/<db>/schema.sql` warns on
+  service that has a database and no `migrations/<db>/schema.sql` warns on
   stderr, naming the rules that did not run and the layout they read. The
   layout has no setting: `add` appends to it, the skeleton's integration
   tests replay it and CODEOWNERS covers it, so a second location would be
@@ -445,7 +504,7 @@ modules never reach a service's binary, and a dependency that needs a newer
 Go only raises the service's `go` directive, which the Go toolchain resolves
 on its own.
 SQL is checked lexically; physical schema properties are checked against a
-real MySQL through `information_schema` in the skeleton's integration tests.
+real MySQL or PostgreSQL through its catalog in the skeleton's integration tests.
 
 ## Quality gates
 
@@ -453,11 +512,11 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 |---|---|
 | Rule tests | `analysistest` cases for and against every rule, on a fixture module the rule is active on |
 | Rule mutations | every rule reports its mutations of the baseline service, alone ([Rule mutations](#rule-mutations)) |
-| Golden | `new` output for every capability combination, stored as txtar |
-| End to end | `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
-| add | `new` with every capability → `add context` (local proto) and `add context --contract` against a test IDL module → the same checks; `add context` exit codes on a service that does not build and on an unsupported contract; `new` without capabilities → `add capability` for each capability → the same checks; a golden file per capability pins what `add capability` writes and its guide |
-| Follow | `make follow`: the skeleton with every capability against the template commit `TEMPLATE_REF` pins, on every pull request; daily against the template's `master` |
-| Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
+| Golden | `new` output for every capability combination on each database, stored as txtar |
+| End to end | on each database, `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
+| add | on each database, `new` with every capability → `add context` (local proto) and `add context --contract` against a test IDL module → the same checks; `add context` exit codes on a service that does not build and on an unsupported contract; `new` without capabilities → `add capability` for each capability → the same checks; a golden file per context and per capability on each database pins what `add` writes and the guide |
+| Follow | `make follow`: the skeleton with every capability on each database against the template commits `TEMPLATE_REF` (MySQL) and `TEMPLATE_REF_POSTGRESQL` pin, on every pull request; daily against the template's `master` and `postgresql` branches |
+| Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL or PostgreSQL (testcontainers) on each branch, and `make vulncheck` |
 
 The `new` and `add` gates of `make e2e` have a budget of one minute with a
 warm module and build cache: they run no tests of the generated services, no
@@ -475,7 +534,7 @@ shows that the analyzer recognises each shape of the violation, and nothing
 about the service: whether code that obeys every other rule can contain the
 violation, whether the rule is active there, and whether a second rule
 reports the same line. `TestMutationsBreakOnlyTheirRule` answers those on
-the baseline service: `new` with every capability, then `add context order`
+the baseline service: `new` on MySQL with every capability, then `add context order`
 and `add context billing --contract`, which builds and has no findings.
 
 A mutation is a git patch to the baseline,
@@ -514,24 +573,32 @@ save `git diff` under the header lines.
 
 ### Following the template
 
-`TestSkeletonFollowsTemplate` renders the skeleton with every capability
-as `github.com/go-jimu/template` and compares it with a template checkout:
+The template has two variants: `master` on MySQL and the `postgresql` branch
+on PostgreSQL, two trees with the same paths that its `scripts/variants.sh`
+holds identical outside the files bound to the database.
+`TestSkeletonFollowsTemplate` renders the skeleton with every capability as
+`github.com/go-jimu/template`, on the database a checkout runs on, and
+compares it with that checkout; the shared files being one copy here keep
+the two renderings in step, as `scripts/variants.sh` keeps the two branches:
 
 | Generated file | Must hold |
 |---|---|
 | `go.mod` | the same `go` directive, and every module the skeleton requires, jimu aside, at the template's version |
-| `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/mysql/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
+| `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/<database>/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
 | every other file | byte for byte the template's |
 
 Every file under the template's `internal/pkg` must also come from the
-skeleton. `make follow` fetches the commit `TEMPLATE_REF` names in the
-Makefile, so a merge to the template never breaks a jimu pull request; the
-change that carries a template fix into the skeleton bumps `TEMPLATE_REF`
-to the commit it carries. `make follow TEMPLATE_DIR=../template` checks a
-local checkout. The `Follow` workflow runs the same check daily against
-the template's `master`: its failure is the notice that the template moved
-and the skeleton has not followed. The check needs the network, so `make
-verify` leaves it out.
+skeleton. `make follow` fetches the commits the Makefile pins,
+`TEMPLATE_REF` on `master` and `TEMPLATE_REF_POSTGRESQL` on `postgresql`,
+and compares once per database, so a merge to the template never breaks a
+jimu pull request; the change that carries a template fix into the skeleton
+bumps both pins to the commits it carries. `make follow
+TEMPLATE_DIR="../template ..."` checks local checkouts instead, each on the
+database its `go.mod` and `migrations/` name, as `add` reads a service's, so
+a checkout of one branch checks that database alone. The `Follow` workflow
+runs the same check daily against the tips of `master` and `postgresql`: its
+failure is the notice that the template moved and the skeleton has not
+followed. The check needs the network, so `make verify` leaves it out.
 
 ## Out of scope
 

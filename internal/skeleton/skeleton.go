@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/go-jimu/jimu/internal/project"
 )
@@ -23,11 +25,33 @@ const (
 // CodeOwners is the layer new adds with --owner: .github/CODEOWNERS naming .Owner for the files that set the service's gates.
 const CodeOwners = "codeowners"
 
-// Table is the CREATE TABLE statement add appends to schema.sql, a template outside every layer's files.
-const Table = "context/table.sql.tmpl"
+// ErrUnknownDatabase marks a database the skeleton has no part for.
+var ErrUnknownDatabase = errors.New("unknown database")
 
-// Patch is the Intent, Compatibility and Reversal header of the patch that creates Table, a template outside every layer's files.
-const Patch = "context/patch.sql.tmpl"
+// Table returns the CREATE TABLE statement add appends to schema.sql on database, a template outside every layer's files.
+func Table(database project.Database) string {
+	return path.Join(Context, string(database), "table.sql.tmpl")
+}
+
+// Patch returns the Intent, Compatibility and Reversal header of the patch that creates Table on database, a template outside every layer's files.
+func Patch(database project.Database) string {
+	return path.Join(Context, string(database), "patch.sql.tmpl")
+}
+
+// Database returns the database name names, MySQL when name is empty.
+func Database(name string) (project.Database, error) {
+	if name == "" {
+		return project.Databases[0], nil
+	}
+	if d := project.Database(name); slices.Contains(project.Databases, d) {
+		return d, nil
+	}
+	names := make([]string, len(project.Databases))
+	for i, d := range project.Databases {
+		names[i] = string(d)
+	}
+	return "", fmt.Errorf("%w %q; choose from %s", ErrUnknownDatabase, name, strings.Join(names, ", "))
+}
 
 // FS holds every layer, one top-level directory each.
 //

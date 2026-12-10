@@ -1,0 +1,11 @@
+
+-- Owner: messagebus
+-- Inbox records, one per consumer and consumed message ID. Mirrors
+-- contrib/message/inbox/pgx Store.Schema; change both together.
+CREATE TABLE inbox_records (
+  consumer     TEXT COLLATE "C" NOT NULL CHECK (char_length(consumer) <= 191),
+  message_id   TEXT COLLATE "C" NOT NULL CHECK (char_length(message_id) <= 191),
+  processed_at TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (consumer, message_id)
+);
+CREATE INDEX inbox_records_processed_idx ON inbox_records (processed_at);

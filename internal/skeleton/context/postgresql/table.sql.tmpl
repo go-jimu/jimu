@@ -1,0 +1,16 @@
+
+-- Owner: [[.Name]]
+-- The [[.Aggregate]] Aggregate.
+CREATE TABLE "[[.Name]]" (
+  id         TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  name       TEXT         NOT NULL DEFAULT '' CHECK (char_length(name) <= 64),
+  version    INTEGER      NOT NULL DEFAULT 1 CHECK (version >= 1),
+  created_at TIMESTAMPTZ  NOT NULL,
+  updated_at TIMESTAMPTZ  NOT NULL
+);
+COMMENT ON TABLE "[[.Name]]" IS '[[.Aggregate]] Aggregate persistence';
+COMMENT ON COLUMN "[[.Name]]".id IS '[[.Aggregate]] UUIDv7; sorts in creation order';
+COMMENT ON COLUMN "[[.Name]]".name IS '[[.Aggregate]] name';
+COMMENT ON COLUMN "[[.Name]]".version IS 'Optimistic lock version';
+COMMENT ON COLUMN "[[.Name]]".created_at IS 'Creation time';
+COMMENT ON COLUMN "[[.Name]]".updated_at IS 'Update time';

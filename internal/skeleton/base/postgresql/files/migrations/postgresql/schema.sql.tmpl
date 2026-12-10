@@ -1,0 +1,10 @@
+-- The complete current schema of the PostgreSQL database. Each table names
+-- its owner: the bounded context or internal/pkg capability that alone maps
+-- it. A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+--
+-- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
+-- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
+-- collation takes the database's, which compares case-sensitively.
+[[slot "schema"]]

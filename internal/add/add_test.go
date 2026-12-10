@@ -12,6 +12,7 @@ import (
 	"github.com/go-jimu/jimu/internal/add"
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/toolchain"
 	"github.com/go-jimu/jimu/internal/usage"
 )
@@ -103,11 +104,17 @@ var billing = contract.Contract{
 	},
 }
 
-// newService writes the base skeleton of new into a temporary directory.
+// newService writes the base skeleton of new on MySQL into a temporary directory.
 func newService(t *testing.T) string {
 	t.Helper()
+	return newServiceOn(t, project.MySQL)
+}
+
+// newServiceOn writes the base skeleton of new on database into a temporary directory.
+func newServiceOn(t *testing.T, database project.Database) string {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "shop")
-	service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: dir, Jimu: create.Jimu{Version: "v0.1.0"}})
+	service, err := create.Plan(create.Request{Module: "example.com/acme/shop", Dir: dir, Database: string(database), Jimu: create.Jimu{Version: "v0.1.0"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +230,20 @@ func TestPlanRefuses(t *testing.T) {
 				write(t, dir, "migrations/mysql/schema.sql", "CREATE TABLE `order` (id int);\n")
 			},
 		},
+		"no schema.sql of the service's database": {
+			req: add.Request{Name: "order"}, want: "migrations/mysql/schema.sql does not exist; the service runs on MySQL",
+			prepare: func(t *testing.T, dir string) {
+				if err := os.Remove(filepath.Join(dir, "migrations", "mysql", "schema.sql")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		"no one database": {
+			req: add.Request{Name: "order"}, want: "go.mod requires the contrib transaction adapters of MySQL and PostgreSQL, and migrations/ holds mysql",
+			prepare: func(t *testing.T, dir string) {
+				appendTo(t, dir, "go.mod", "\nrequire github.com/go-jimu/contrib/transaction/pgx v1.0.0\n")
+			},
+		},
 		"uncommitted changes": {
 			req: add.Request{Name: "order"}, want: "commit or stash",
 			tools: func(t add.Tools) add.Tools { t.Git = fakeGit{changed: []string{" M go.mod"}}; return t },
@@ -254,10 +275,6 @@ func TestPlanRefuses(t *testing.T) {
 			prepare: func(t *testing.T, dir string) { write(t, dir, "cmd/worker/main.go", "package main\n") },
 		},
 		"unknown --cmd": {req: add.Request{Name: "order", Cmd: "worker"}, want: "cmd/worker holds no Go files"},
-		"several databases without --db": {
-			req: add.Request{Name: "order"}, want: "--db",
-			prepare: func(t *testing.T, dir string) { write(t, dir, "migrations/reports/schema.sql", "\n") },
-		},
 		"contract the caller must fix": {
 			req: add.Request{Name: "order", Contract: "example.com/idl/gen/billing/v1"}, want: "--service",
 			tools: func(t add.Tools) add.Tools {
@@ -289,38 +306,54 @@ func TestPlanRefuses(t *testing.T) {
 	}
 }
 
-// --cmd and --db pick among several entries and databases.
-func TestPlanUsesTheEntryAndDatabaseNamed(t *testing.T) {
-	dir := newService(t)
+// --cmd picks among several entries, and the schema is the one of the service's database.
+func TestPlanUsesTheEntryNamedAndTheServiceDatabase(t *testing.T) {
+	dir := newServiceOn(t, project.PostgreSQL)
 	write(t, dir, "cmd/worker/main.go", "package main\n")
 	write(t, dir, "migrations/reports/schema.sql", "-- reports\n")
 
-	c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order", Cmd: "server", DB: "reports"}, tools(&fakeGo{}))
+	c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order", Cmd: "server"}, tools(&fakeGo{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(c.Modified(), " "); got != "cmd/server/main.go migrations/reports/schema.sql go.mod go.sum" {
+	if got := strings.Join(c.Modified(), " "); got != "cmd/server/main.go migrations/postgresql/schema.sql go.mod go.sum" {
 		t.Fatalf("Modified() = %s", got)
 	}
 }
 
-// The table add appends to schema.sql also arrives in a new patch headed by Intent, Compatibility and Reversal.
+// The table add appends to schema.sql also arrives in a new patch headed by Intent, Compatibility and Reversal, in the SQL of the service's database.
 func TestPlanCreatesTheTableInANewPatch(t *testing.T) {
-	dir := newService(t)
+	for database, table := range map[project.Database]string{project.MySQL: "`order`", project.PostgreSQL: `"order"`} {
+		t.Run(string(database), func(t *testing.T) {
+			dir := newServiceOn(t, database)
 
-	c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order"}, tools(&fakeGo{}))
-	if err != nil {
-		t.Fatal(err)
+			c, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order"}, tools(&fakeGo{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			patch := created(t, c, "migrations/"+string(database)+"/patches/0001_create_order.sql")
+			lines := strings.SplitN(patch, "\n", 4)
+			for i, header := range []string{"-- Intent: ", "-- Compatibility: ", "-- Reversal: DROP TABLE " + table + ";"} {
+				if !strings.HasPrefix(lines[i], header) {
+					t.Errorf("patch line %d = %q, want it to start with %q", i+1, lines[i], header)
+				}
+			}
+			if !strings.Contains(lines[3], "CREATE TABLE "+table+" (") {
+				t.Errorf("patch does not create the order table:\n%s", patch)
+			}
+		})
 	}
-	patch := created(t, c, "migrations/mysql/patches/0001_create_order.sql")
-	lines := strings.SplitN(patch, "\n", 4)
-	for i, header := range []string{"-- Intent: ", "-- Compatibility: ", "-- Reversal: DROP TABLE `order`;"} {
-		if !strings.HasPrefix(lines[i], header) {
-			t.Errorf("patch line %d = %q, want it to start with %q", i+1, lines[i], header)
+}
+
+// A table that schema.sql of a PostgreSQL service already creates, quoted or not, stops add.
+func TestPlanRefusesATableThePostgreSQLSchemaHas(t *testing.T) {
+	for _, statement := range []string{`CREATE TABLE "order" (id TEXT);`, `CREATE TABLE order (id TEXT);`} {
+		dir := newServiceOn(t, project.PostgreSQL)
+		appendTo(t, dir, "migrations/postgresql/schema.sql", "\n"+statement+"\n")
+		_, err := add.Plan(context.Background(), add.Request{Dir: dir, Name: "order"}, tools(&fakeGo{}))
+		if !errors.Is(err, usage.ErrUsage) || !strings.Contains(err.Error(), "already creates the table order") {
+			t.Errorf("%s: Plan() error = %v, want a usage error naming the table", statement, err)
 		}
-	}
-	if !strings.Contains(lines[3], "CREATE TABLE `order` (") {
-		t.Errorf("patch does not create the order table:\n%s", patch)
 	}
 }
 

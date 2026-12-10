@@ -1,8 +1,11 @@
 GOLANGCI_LINT_VERSION ?= v2.15.0
 BUF_VERSION ?= v1.67.0
-# The go-jimu/template commit the skeleton follows; bump it with the change
-# that carries the template's infrastructure into the skeleton.
+# The go-jimu/template commits the skeleton follows: TEMPLATE_REF on master,
+# the MySQL variant, and TEMPLATE_REF_POSTGRESQL on the postgresql branch, the
+# PostgreSQL variant. Bump them with the change that carries the template's
+# infrastructure into the skeleton.
 TEMPLATE_REF ?= bd842e148175fe99e767491fec1d7d3a31911300
+TEMPLATE_REF_POSTGRESQL ?= 0330314ce878ff989c98c26b0ffb3654cea01d58
 
 .PHONY: test
 test:
@@ -16,11 +19,11 @@ vet:
 lint:
 	golangci-lint run ./...
 
-# e2e generates a service with jimu new without capabilities and one with
-# every capability and builds, vets and lints them with go tool jimu lint, and
-# adds a local-contract and a --contract context to a service with every
-# capability before the same checks, and adds each capability to a service
-# without any; CI runs these within a minute. It then
+# e2e generates, on each database, a service with jimu new without
+# capabilities and one with every capability and builds, vets and lints them
+# with go tool jimu lint, and adds a local-contract and a --contract context to
+# a service with every capability before the same checks, and adds each
+# capability to a service without any; CI runs these within a minute. It then
 # applies every rule mutation to that service and requires that the mutated
 # rule alone reports it. It needs the network and buf, so verify leaves it
 # out.
@@ -29,18 +32,23 @@ e2e:
 	JIMU_E2E=1 go test -count=1 -timeout 10m -parallel 4 -run 'TestNewServicePassesItsOwnGates|TestAddedContextsPassTheServiceGates|TestAddedCapabilitiesPassTheServiceGates|TestMutationsBreakOnlyTheirRule' ./internal/cli/
 
 # follow checks that the skeleton with every capability is the template's
-# infrastructure at TEMPLATE_REF; it needs the network, so verify leaves it
-# out. TEMPLATE_DIR=<checkout> checks a local template instead.
+# infrastructure, once per database: on MySQL against TEMPLATE_REF and on
+# PostgreSQL against TEMPLATE_REF_POSTGRESQL. It needs the network, so verify
+# leaves it out. TEMPLATE_DIR="<checkout> ..." checks local checkouts instead,
+# each on the database its go.mod and migrations/ name, so a checkout of one
+# branch checks that branch's database alone.
 .PHONY: follow
 follow:
 ifdef TEMPLATE_DIR
-	JIMU_TEMPLATE="$(abspath $(TEMPLATE_DIR))" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
+	JIMU_TEMPLATE="$(subst $(eval) ,:,$(strip $(abspath $(TEMPLATE_DIR))))" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
 else
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && \
-		git -C "$$dir" init -q && \
-		git -C "$$dir" fetch -q --depth 1 https://github.com/go-jimu/template $(TEMPLATE_REF) && \
-		git -C "$$dir" checkout -q FETCH_HEAD && \
-		JIMU_TEMPLATE="$$dir" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
+		for variant in mysql:$(TEMPLATE_REF) postgresql:$(TEMPLATE_REF_POSTGRESQL); do \
+			git init -q "$$dir/$${variant%%:*}" && \
+			git -C "$$dir/$${variant%%:*}" fetch -q --depth 1 https://github.com/go-jimu/template "$${variant#*:}" && \
+			git -C "$$dir/$${variant%%:*}" checkout -q FETCH_HEAD || exit 1; \
+		done && \
+		JIMU_TEMPLATE="$$dir/mysql:$$dir/postgresql" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
 endif
 
 # verify is the definition of done for a change.

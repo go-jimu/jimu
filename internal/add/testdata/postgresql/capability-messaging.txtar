@@ -1,0 +1,320 @@
+added: outbox messaging
+get: github.com/go-jimu/contrib/event/outbox/pgx@v1.0.2 github.com/go-jimu/contrib/message/inbox/pgx@v1.0.1 github.com/go-jimu/contrib/message/kafka@v1.0.3 github.com/twmb/franz-go@v1.22.4 github.com/twmb/franz-go/plugin/kotel@v1.7.1
+build: ./cmd/server ./internal/pkg/...
+fill: configs/server/defaults.yml: kafka.topics, one topic per Integration Message kind a Message Handler binds with message.Bind, in place of the placeholder
+-- migrations/postgresql/patches/0001_add_outbox.sql --
+-- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/pkg/outbox.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE outbox_records;
+CREATE TABLE outbox_records (
+  id              TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 64),
+  handler         TEXT COLLATE "C" NOT NULL CHECK (char_length(handler) <= 191),
+  events          JSON         NOT NULL,
+  event_count     INTEGER      NOT NULL,
+  progress        INTEGER      NOT NULL,
+  status          SMALLINT     NOT NULL,
+  attempts        INTEGER      NOT NULL,
+  lease_owner     TEXT COLLATE "C" NOT NULL CHECK (char_length(lease_owner) <= 191),
+  lease_until     TIMESTAMPTZ  NOT NULL,
+  next_attempt_at TIMESTAMPTZ  NOT NULL,
+  last_error      TEXT         NOT NULL,
+  trace           JSONB,
+  created_at      TIMESTAMPTZ  NOT NULL,
+  updated_at      TIMESTAMPTZ  NOT NULL
+);
+CREATE INDEX outbox_records_pending_idx ON outbox_records (handler, next_attempt_at) WHERE status = 1;
+CREATE INDEX outbox_records_failed_idx ON outbox_records (created_at) WHERE status = 3;
+CREATE INDEX outbox_records_done_idx ON outbox_records (updated_at) WHERE status = 2;
+COMMENT ON TABLE outbox_records IS 'Outbox records of must-run Domain Event handlers';
+-- migrations/postgresql/patches/0002_add_messaging.sql --
+-- Intent: create the inbox_records table, which holds the message IDs the Inbox of internal/pkg/messagebus has consumed.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE inbox_records;
+CREATE TABLE inbox_records (
+  consumer     TEXT COLLATE "C" NOT NULL CHECK (char_length(consumer) <= 191),
+  message_id   TEXT COLLATE "C" NOT NULL CHECK (char_length(message_id) <= 191),
+  processed_at TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (consumer, message_id)
+);
+CREATE INDEX inbox_records_processed_idx ON inbox_records (processed_at);
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/pkg/messagebus"
+	"example.com/acme/shop/internal/pkg/outbox"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger     logging.Options        `json:"logger" toml:"logger" yaml:"logger"`
+	PostgreSQL database.Option        `json:"postgresql" toml:"postgresql" yaml:"postgresql"`
+	EventBus   eventbus.Config        `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect    connectrpc.Option      `json:"connect" toml:"connect" yaml:"connect"`
+	Outbox     outbox.Config          `json:"outbox" toml:"outbox" yaml:"outbox"`
+	Kafka      messagebus.Option      `json:"kafka" toml:"kafka" yaml:"kafka"`
+	Inbox      messagebus.InboxConfig `json:"inbox" toml:"inbox" yaml:"inbox"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		outbox.Module,
+		messagebus.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- configs/server/defaults.yml --
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+postgresql:
+  host: ${POSTGRESQL_HOST:localhost}
+  port: ${POSTGRESQL_PORT:5432}
+  user: ${POSTGRESQL_USER:postgres}
+  password: ${POSTGRESQL_PASSWORD:jimu}
+  database: ${POSTGRESQL_DATABASE:jimu}
+  # libpq's sslmode; verify-full checks the server's certificate and name.
+  ssl-mode: ${POSTGRESQL_SSL_MODE:prefer}
+  max-conns: 12
+  min-conns: 2
+  max-idle-time: ${POSTGRESQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${POSTGRESQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
+# The Relay of the must-run Event Handlers. A record's Event Handler must
+# finish within lease: its ctx ends there, and the record is retried.
+outbox:
+  # Names this instance in record leases; empty means the hostname, which is
+  # the pod name in Kubernetes.
+  owner: ${OUTBOX_OWNER:}
+  # Above the slowest record's run time; it also bounds a hung publish.
+  lease: 1m
+  poll-interval: 5s
+  workers: 4
+  batch-size: 32
+  min-backoff: 1s
+  max-backoff: 5m
+  # How long completed records stay before the Relay purges them.
+  retention: 168h
+kafka:
+  brokers:
+    - ${KAFKA_BROKER:localhost:9092}
+  client-id: ${KAFKA_CLIENT_ID:shop}
+  consumer-group: ${KAFKA_CONSUMER_GROUP:shop}
+  # One topic per Integration Message kind a Message Handler binds with
+  # message.Bind, named after the kind. Replace the placeholder with the first
+  # kind this service consumes.
+  topics:
+    - shop.integration.v1.Placeholder
+  # retry handles a failed message again in place, after a backoff, for up to
+  # retry-max-elapsed, then drops it; drop commits it and moves on at once.
+  failure-policy: ${KAFKA_FAILURE_POLICY:retry}
+  # How long retry holds a failing message, and its partition, for a
+  # dependency to recover.
+  retry-max-elapsed: ${KAFKA_RETRY_MAX_ELAPSED:10m}
+  # A batch must end within the rebalance timeout:
+  # max-poll-records × handler-timeout stays below it.
+  handler-timeout: ${KAFKA_HANDLER_TIMEOUT:5s}
+  max-poll-records: 10
+  rebalance-timeout: ${KAFKA_REBALANCE_TIMEOUT:60s}
+inbox:
+  # How long a consumed message is remembered; a redelivery after it is
+  # applied again, so it exceeds the topics' retention.
+  retention: 168h
+  purge-interval: 1h
+-- migrations/postgresql/schema.sql --
+-- The complete current schema of the PostgreSQL database. Each table names
+-- its owner: the bounded context or internal/pkg capability that alone maps
+-- it. A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+--
+-- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
+-- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
+-- collation takes the database's, which compares case-sensitively.
+
+-- Owner: outbox
+-- Outbox records, one per transaction and must-run handler. Mirrors
+-- contrib/event/outbox/pgx Store.Schema; change both together.
+CREATE TABLE outbox_records (
+  id              TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 64),
+  handler         TEXT COLLATE "C" NOT NULL CHECK (char_length(handler) <= 191),
+  events          JSON         NOT NULL,
+  event_count     INTEGER      NOT NULL,
+  progress        INTEGER      NOT NULL,
+  status          SMALLINT     NOT NULL,
+  attempts        INTEGER      NOT NULL,
+  lease_owner     TEXT COLLATE "C" NOT NULL CHECK (char_length(lease_owner) <= 191),
+  lease_until     TIMESTAMPTZ  NOT NULL,
+  next_attempt_at TIMESTAMPTZ  NOT NULL,
+  last_error      TEXT         NOT NULL,
+  trace           JSONB,
+  created_at      TIMESTAMPTZ  NOT NULL,
+  updated_at      TIMESTAMPTZ  NOT NULL
+);
+CREATE INDEX outbox_records_pending_idx ON outbox_records (handler, next_attempt_at) WHERE status = 1;
+CREATE INDEX outbox_records_failed_idx ON outbox_records (created_at) WHERE status = 3;
+CREATE INDEX outbox_records_done_idx ON outbox_records (updated_at) WHERE status = 2;
+COMMENT ON TABLE outbox_records IS 'Outbox records of must-run Domain Event handlers';
+
+-- Owner: messagebus
+-- Inbox records, one per consumer and consumed message ID. Mirrors
+-- contrib/message/inbox/pgx Store.Schema; change both together.
+CREATE TABLE inbox_records (
+  consumer     TEXT COLLATE "C" NOT NULL CHECK (char_length(consumer) <= 191),
+  message_id   TEXT COLLATE "C" NOT NULL CHECK (char_length(message_id) <= 191),
+  processed_at TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (consumer, message_id)
+);
+CREATE INDEX inbox_records_processed_idx ON inbox_records (processed_at);
+-- guide.md --
+# Integration Messages in the order context
+
+An Integration Message is a fact one context publishes for others, carried
+by Kafka at least once. `internal/pkg/messagebus` is the runtime and
+provides `message.Publisher`, `message.Subscriber`,
+`*message.PayloadRegistry` and `*inbox.Inbox`. A context publishes,
+consumes, or both. Write the angle-bracket names for the message at hand.
+
+## Publish a message
+
+1. `proto/order/integration/v1/order_integration.proto`: the
+   message `<Fact>V1` in package `order.integration.v1` with
+   `go_package`
+   `example.com/acme/shop/gen/order/integration/v1;orderintegrationv1`. It is
+   a published contract: fields are added and never renumbered. Then run
+   `make generate`.
+2. `internal/business/order/infrastructure/publication/publication.go`, package
+   `publication`: one translation per message and the binding of them all:
+
+   ```go
+   const <Fact>Handler = "order.publish-<fact>"
+
+   func Bind(relay *outbox.Outbox, publisher message.Publisher) error {
+   	return publish.Bind(relay, <Fact>Handler, publisher, <Fact>)
+   }
+
+   func <Fact>(e domain.<Event>) publish.Outgoing
+   ```
+
+   The translation reads the event alone, with no clock, Repository or
+   Port, since it runs again on every retry. It sets `FactID` when the event
+   identifies a fact that happens once. Add a test beside it.
+3. Add `fx.Invoke(publication.Bind)` to `Module` in
+   `internal/business/order/order.go`.
+
+## Consume a message
+
+1. The payload type is the publisher's generated integration contract: a
+   package under this module's `gen/<publisher>/integration/v1`, or one of a
+   required IDL module.
+2. `internal/business/order/application/<use_case>.go`: the use case the message runs.
+   `Application` takes `*inbox.Inbox`, and the use case runs its writes in
+
+   ```go
+   a.transactor.Within(ctx, func(ctx context.Context) error {
+   	_, err := a.inbox.JoinTx(ctx, <consumer>, messageID, func(ctx context.Context) error { ... })
+   	return err
+   })
+   ```
+
+   so a redelivered message changes nothing. `<consumer>` is a constant such
+   as `"order.<use-case>"`.
+3. `internal/business/order/transport/messagehandler/<message>.go`, package
+   `messagehandler`: a handler holding `*application.Application` with
+
+   ```go
+   func (h *<Message>Handler) Handle(ctx context.Context, m message.Message, payload *<publisher>integrationv1.<Message>V1) error
+   ```
+
+   It checks the payload, calls that one use case with `m.ID()` as the
+   message ID, and wraps `message.ErrPermanent` around a message no retry
+   can make valid. Add a test beside it.
+4. Add to `Module` in `internal/business/order/order.go`:
+
+   ```go
+   fx.Provide(messagehandler.New<Message>Handler),
+   fx.Invoke(func(payloads *message.PayloadRegistry, subscriber message.Subscriber, handler *messagehandler.<Message>Handler) error {
+   	return message.Bind(payloads, subscriber, handler.Handle)
+   }),
+   ```
+
+5. List the message's kind, the full name of its proto message, under
+   `kafka.topics` in the entry's `defaults.yml`.
+
+## Rules and reading
+
+- `outbox/publish-pure-translation`, `message/publisher-placement`,
+  `outbox/handler-name-unique`, `inbox/consumer-unique`,
+  `config/capability-and-topics-sync`, `arch/contract-visibility`,
+  `wiring/handlers-bound-in-module`, `ddd/handler-single-delegation`,
+  `proto/layout-and-no-internal` and `contract/breaking` apply; `go tool
+  jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/event/outbox/publish` states the
+  publishing contract and `go doc
+  github.com/go-jimu/components/message/inbox` the consuming one.
+- `go tool jimu explain ports` covers how contexts reach each other.
+
+Done when `make verify` passes, and `make integration` when a use case
+changed.

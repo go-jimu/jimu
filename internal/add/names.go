@@ -20,7 +20,8 @@ var (
 var shadowed = map[string]bool{
 	"application": true, "connect": true, "connecthttp": true, "context": true, "database": true,
 	"domain": true, "errors": true, "event": true, "http": true, "httptest": true, "infrastructure": true,
-	"jimuxorm": true, "mysqltest": true, "oops": true, "query": true, "sql": true, "strings": true,
+	"jimupgx": true, "jimuxorm": true, "mysqltest": true, "oops": true, "pgx": true, "postgrestest": true,
+	"query": true, "sql": true, "strings": true,
 	"testing": true, "time": true, "transaction": true, "transactiontest": true, "uuid": true,
 	"validate": true, "validator": true,
 }

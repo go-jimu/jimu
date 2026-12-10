@@ -1,6 +1,7 @@
 package render_test
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -19,7 +20,7 @@ func TestRenderFillsLayerFilesWithData(t *testing.T) {
 		"base/files/configs/defaults.yml.tmpl": {Data: []byte("name: ${{ value }}\n")},
 	}
 
-	files, err := render.Render(fsys, []string{"base"}, data{Module: "example.com/acme/order"})
+	files, err := render.Render(fsys, []string{"base"}, "", data{Module: "example.com/acme/order"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestRenderFillsBaseSlotsFromLaterLayersInOrder(t *testing.T) {
 		"tasks/slots/defaults.tmpl":    {Data: []byte("task: {}\n")},
 	}
 
-	files, err := render.Render(fsys, []string{"base", "outbox", "tasks"}, data{Module: "m"})
+	files, err := render.Render(fsys, []string{"base", "outbox", "tasks"}, "", data{Module: "m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,31 @@ func TestRenderFillsBaseSlotsFromLaterLayersInOrder(t *testing.T) {
 	assertFiles(t, files, map[string]string{
 		"defaults.yml": "logger: {}\noutbox: {}\ntask: {}\nconnect: {}\n",
 		"outbox.txt":   "m\n",
+	})
+}
+
+func TestRenderTakesEachLayersSharedPartAndTheChosenVariant(t *testing.T) {
+	fsys := fstest.MapFS{
+		"base/files/defaults.yml.tmpl":              {Data: []byte("logger: {}\n[[slot \"defaults\"]]")},
+		"base/files/shared.txt.tmpl":                {Data: []byte("shared\n")},
+		"base/mysql/files/schema.sql.tmpl":          {Data: []byte("-- mysql\n")},
+		"base/postgresql/files/schema.sql.tmpl":     {Data: []byte("-- postgresql\n")},
+		"outbox/slots/defaults.tmpl":                {Data: []byte("outbox: {}\n")},
+		"outbox/postgresql/slots/defaults.tmpl":     {Data: []byte("outbox-store: {}\n")},
+		"outbox/postgresql/files/store.txt.tmpl":    {Data: []byte("[[.Module]]\n")},
+		"outbox/mysql/files/internal/mysql.go.tmpl": {Data: []byte("package internal\n")},
+	}
+
+	files, err := render.Render(fsys, []string{"base", "outbox"}, "postgresql", data{Module: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertFiles(t, files, map[string]string{
+		"defaults.yml": "logger: {}\noutbox: {}\noutbox-store: {}\n",
+		"schema.sql":   "-- postgresql\n",
+		"shared.txt":   "shared\n",
+		"store.txt":    "m\n",
 	})
 }
 
@@ -75,7 +101,15 @@ func TestRenderRejectsAMalformedSkeleton(t *testing.T) {
 				"base/files/a.txt.tmpl":   {Data: []byte("a\n")},
 				"outbox/files/a.txt.tmpl": {Data: []byte("b\n")},
 			},
-			want: "share through a slot",
+			want: "share it between layers through a slot",
+		},
+		{
+			name: "a layer and its variant render one path",
+			fsys: fstest.MapFS{
+				"base/files/a.txt.tmpl":       {Data: []byte("a\n")},
+				"base/mysql/files/a.txt.tmpl": {Data: []byte("b\n")},
+			},
+			want: "base and base/mysql both render a.txt",
 		},
 		{
 			name: "Go file that does not parse",
@@ -85,7 +119,11 @@ func TestRenderRejectsAMalformedSkeleton(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := render.Render(tt.fsys, []string{"base", "outbox"}, data{Module: "m"})
+			layers := []string{"base"}
+			if _, err := fs.Stat(tt.fsys, "outbox"); err == nil {
+				layers = append(layers, "outbox")
+			}
+			_, err := render.Render(tt.fsys, layers, "mysql", data{Module: "m"})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Render() error = %v, want it to mention %q", err, tt.want)
 			}

@@ -68,9 +68,9 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-  # Generates services with jimu new (none and every capability), adds
-  # contexts with jimu add, and builds, vets and lints them with jimu lint,
-  # within a minute; the template's CI runs the full service gates. Then
+  # Generates services with jimu new (none and every capability) on both
+  # databases, adds contexts and capabilities with jimu add, and builds, vets
+  # and lints them with jimu lint, within a minute; the template's CI runs the full service gates. Then
   # applies every rule mutation to the service with both contexts.
   e2e:
     runs-on: ubuntu-latest
@@ -97,7 +97,8 @@ jobs:
             ~/.cache/go-build
           key: ${{ steps.go.outputs.cache-key }}
   # The skeleton with every capability is the template's infrastructure at
-  # the commit the Makefile pins (TEMPLATE_REF).
+  # the commits the Makefile pins, on each database (TEMPLATE_REF and
+  # TEMPLATE_REF_POSTGRESQL).
   follow:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest

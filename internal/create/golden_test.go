@@ -10,14 +10,33 @@ import (
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"golang.org/x/tools/txtar"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from the current skeleton")
 
-// Every capability combination renders exactly testdata/<combination>.txtar; run go test ./internal/create -update after an intended change.
+// Every capability combination on every database renders exactly testdata/<database>/<combination>.txtar; run go test ./internal/create -update after an intended change.
 func TestSkeletonMatchesGolden(t *testing.T) {
+	for _, database := range project.Databases {
+		t.Run(string(database), func(t *testing.T) {
+			testGoldens(t, database)
+		})
+	}
+	entries, err := os.ReadDir("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !slices.Contains(project.Databases, project.Database(e.Name())) {
+			t.Errorf("testdata/%s names no database; delete it", e.Name())
+		}
+	}
+}
+
+func testGoldens(t *testing.T, database project.Database) {
+	dir := filepath.Join("testdata", string(database))
 	var want []string
 	for _, capabilities := range skeleton.Combinations() {
 		name := goldenName(capabilities)
@@ -27,6 +46,7 @@ func TestSkeletonMatchesGolden(t *testing.T) {
 				Module:       "example.com/acme/order",
 				Dir:          filepath.Join(t.TempDir(), "order"),
 				Capabilities: capabilities,
+				Database:     string(database),
 				Jimu:         create.Jimu{Version: "v0.1.0"},
 			})
 			if err != nil {
@@ -38,8 +58,11 @@ func TestSkeletonMatchesGolden(t *testing.T) {
 			}
 			got := txtar.Format(archive)
 
-			golden := filepath.Join("testdata", name)
+			golden := filepath.Join(dir, name)
 			if *update {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
 				if err := os.WriteFile(golden, got, 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -55,13 +78,13 @@ func TestSkeletonMatchesGolden(t *testing.T) {
 		})
 	}
 
-	entries, err := os.ReadDir("testdata")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".txtar") && !slices.Contains(want, e.Name()) {
-			t.Errorf("testdata/%s matches no capability combination; delete it", e.Name())
+		if !slices.Contains(want, e.Name()) {
+			t.Errorf("%s/%s matches no capability combination; delete it", dir, e.Name())
 		}
 	}
 }

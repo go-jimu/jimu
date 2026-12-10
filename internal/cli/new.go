@@ -13,15 +13,17 @@ import (
 	"syscall"
 
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/usage"
 )
 
-const newUsage = "Usage: jimu new [--with <capability>,...] [--owner @org/team] [--dir <path>] [--dry-run] [--json] <module>"
+const newUsage = "Usage: jimu new [--database <mysql|postgresql>] [--with <capability>,...] [--owner @org/team] [--dir <path>] [--dry-run] [--json] <module>"
 
 type newResult struct {
 	Module       string   `json:"module"`
 	Dir          string   `json:"dir"`
+	Database     string   `json:"database"`
 	Capabilities []string `json:"capabilities"`
 	DryRun       bool     `json:"dry_run"`
 	Files        []string `json:"files"`
@@ -32,6 +34,7 @@ func runNew(env Env, args []string) int {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dir := flags.String("dir", "", "directory to create; defaults to the module path's last element")
+	database := flags.String("database", string(project.Databases[0]), "the database the service runs on: "+strings.Join(databaseNames(), ", "))
 	with := flags.String("with", "", "comma-separated capabilities: "+strings.Join(skeleton.Names(), ", "))
 	owner := flags.String("owner", "", "GitHub team (@org/team) or user (@user) that .github/CODEOWNERS names for the gates")
 	dryRun := flags.Bool("dry-run", false, "list the files without writing them")
@@ -44,13 +47,14 @@ func runNew(env Env, args []string) int {
 		return report(env, "new", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, newUsage))
 	}
 
-	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Capabilities: splitList(*with), Jimu: env.Jimu, Owner: *owner})
+	service, err := create.Plan(create.Request{Module: positional[0], Dir: *dir, Capabilities: splitList(*with), Database: *database, Jimu: env.Jimu, Owner: *owner})
 	if err != nil {
 		return report(env, "new", *asJSON, exitCode(err), err)
 	}
 	result := newResult{
 		Module:       service.Module,
 		Dir:          service.Dir,
+		Database:     string(service.Database),
 		Capabilities: service.Capabilities,
 		DryRun:       *dryRun,
 		Files:        service.Plan.Paths(),
@@ -80,7 +84,7 @@ func writeNewResult(w io.Writer, asJSON bool, r newResult) {
 	if len(r.Capabilities) > 0 {
 		with = strings.Join(r.Capabilities, ", ")
 	}
-	fmt.Fprintf(w, "%s %s in %s with %s:\n", verb, r.Module, r.Dir, with)
+	fmt.Fprintf(w, "%s %s in %s on %s with %s:\n", verb, r.Module, r.Dir, project.Database(r.Database).Title(), with)
 	for _, f := range r.Files {
 		fmt.Fprintf(w, "  %s\n", f)
 	}
@@ -90,6 +94,14 @@ func writeNewResult(w io.Writer, asJSON bool, r newResult) {
 			fmt.Fprintf(w, "  %s\n", n)
 		}
 	}
+}
+
+func databaseNames() []string {
+	names := make([]string, len(project.Databases))
+	for i, d := range project.Databases {
+		names[i] = string(d)
+	}
+	return names
 }
 
 func splitList(list string) []string {

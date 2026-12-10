@@ -25,50 +25,41 @@ const (
 )
 
 type renderer struct {
-	fsys   fs.FS
-	layers []string
-	data   any
-	slots  map[string][]string
-	used   map[string]bool
+	fsys  fs.FS
+	parts []string
+	data  any
+	slots map[string][]string
+	used  map[string]bool
 }
 
-// Render renders the files of layers, in order, from fsys with data; see the package doc for the layout.
-func Render(fsys fs.FS, layers []string, data any) ([]File, error) {
-	r := &renderer{fsys: fsys, layers: layers, data: data, slots: map[string][]string{}, used: map[string]bool{}}
+// Render renders the files of layers, in order, on variant from fsys with data; see the package doc for the layout.
+func Render(fsys fs.FS, layers []string, variant string, data any) ([]File, error) {
+	parts, err := partsOf(fsys, layers, variant)
+	if err != nil {
+		return nil, err
+	}
+	r := &renderer{fsys: fsys, parts: parts, data: data, slots: map[string][]string{}, used: map[string]bool{}}
 	if err := r.loadSlots(); err != nil {
 		return nil, err
 	}
-	var files []File
-	owner := map[string]string{}
-	for _, layer := range layers {
-		layerFiles, err := r.renderLayer(layer)
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range layerFiles {
-			if prev, ok := owner[f.Path]; ok {
-				return nil, fmt.Errorf("layers %s and %s both render %s; give the file to one layer and share through a slot", prev, layer, f.Path)
-			}
-			owner[f.Path] = layer
-			files = append(files, f)
-		}
+	files, err := r.renderParts()
+	if err != nil {
+		return nil, err
 	}
 	if err := r.checkSlotsUsed(); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return files, nil
 }
 
-// Files renders the files of one layer from fsys with data and leaves its slots out, for a layer a command adds to a service that exists.
-func Files(fsys fs.FS, layer string, data any) ([]File, error) {
-	r := &renderer{fsys: fsys, data: data, slots: map[string][]string{}, used: map[string]bool{}}
-	files, err := r.renderLayer(layer)
+// Files renders the files of one layer on variant from fsys with data and leaves its slots out, for a layer a command adds to a service that exists.
+func Files(fsys fs.FS, layer, variant string, data any) ([]File, error) {
+	parts, err := partsOf(fsys, []string{layer}, variant)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	return files, nil
+	r := &renderer{fsys: fsys, parts: parts, data: data, slots: map[string][]string{}, used: map[string]bool{}}
+	return r.renderParts()
 }
 
 // Text renders the single template name from fsys with data, for text a command adds to an existing file.
@@ -81,9 +72,50 @@ func Text(fsys fs.FS, name string, data any) ([]byte, error) {
 	return []byte(text), nil
 }
 
+// partsOf returns the directories that render layers on variant: each layer, then its variant directory when it has one.
+func partsOf(fsys fs.FS, layers []string, variant string) ([]string, error) {
+	var parts []string
+	for _, layer := range layers {
+		if _, err := fs.Stat(fsys, layer); err != nil {
+			return nil, fmt.Errorf("layer %s: %w", layer, err)
+		}
+		parts = append(parts, layer)
+		if variant == "" {
+			continue
+		}
+		own := path.Join(layer, variant)
+		if _, err := fs.Stat(fsys, own); err == nil {
+			parts = append(parts, own)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return parts, nil
+}
+
+func (r *renderer) renderParts() ([]File, error) {
+	var files []File
+	owner := map[string]string{}
+	for _, part := range r.parts {
+		partFiles, err := r.renderPart(part)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range partFiles {
+			if prev, ok := owner[f.Path]; ok {
+				return nil, fmt.Errorf("%s and %s both render %s; give the file to one of them, and share it between layers through a slot", prev, part, f.Path)
+			}
+			owner[f.Path] = part
+			files = append(files, f)
+		}
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
+}
+
 func (r *renderer) loadSlots() error {
-	for _, layer := range r.layers {
-		dir := path.Join(layer, "slots")
+	for _, part := range r.parts {
+		dir := path.Join(part, "slots")
 		entries, err := fs.ReadDir(r.fsys, dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -120,11 +152,8 @@ func (r *renderer) checkSlotsUsed() error {
 	return fmt.Errorf("slots %s are filled by a layer and need a template that calls [[slot %q]]", strings.Join(unused, ", "), unused[0])
 }
 
-func (r *renderer) renderLayer(layer string) ([]File, error) {
-	if _, err := fs.Stat(r.fsys, layer); err != nil {
-		return nil, fmt.Errorf("layer %s: %w", layer, err)
-	}
-	root := path.Join(layer, "files")
+func (r *renderer) renderPart(part string) ([]File, error) {
+	root := path.Join(part, "files")
 	if _, err := fs.Stat(r.fsys, root); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

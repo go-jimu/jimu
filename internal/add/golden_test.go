@@ -10,19 +10,28 @@ import (
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/add"
+	"github.com/go-jimu/jimu/internal/project"
 	"golang.org/x/tools/txtar"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from the current skeleton")
 
-// add order renders exactly testdata/<golden>.txtar, created files and edited files alike; run go test ./internal/add -update after an intended change.
+// add order renders exactly testdata/<database>/<golden>.txtar on each database, created files and edited files alike; run go test ./internal/add -update after an intended change.
 func TestContextMatchesGolden(t *testing.T) {
+	for _, database := range project.Databases {
+		t.Run(string(database), func(t *testing.T) {
+			contextGoldens(t, database)
+		})
+	}
+}
+
+func contextGoldens(t *testing.T, database project.Database) {
 	for golden, req := range map[string]add.Request{
 		"order":   {Name: "order"},
 		"billing": {Name: "billing", Aggregate: "InvoiceLine", Contract: "example.com/idl/gen/billing/v1", Service: "InvoiceService"},
 	} {
 		t.Run(golden, func(t *testing.T) {
-			req.Dir = newService(t)
+			req.Dir = newServiceOn(t, database)
 			c, err := add.Plan(context.Background(), req, tools(&fakeGo{}))
 			if err != nil {
 				t.Fatal(err)
@@ -39,9 +48,9 @@ func TestContextMatchesGolden(t *testing.T) {
 			}
 			got := txtar.Format(archive)
 
-			name := filepath.Join("testdata", golden+".txtar")
+			name := filepath.Join("testdata", string(database), golden+".txtar")
 			if *update {
-				if err := os.WriteFile(name, got, 0o600); err != nil {
+				if err := writeGolden(name, got); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -55,4 +64,11 @@ func TestContextMatchesGolden(t *testing.T) {
 			}
 		})
 	}
+}
+
+func writeGolden(name string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(name, data, 0o600)
 }
