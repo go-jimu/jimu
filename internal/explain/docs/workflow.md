@@ -71,6 +71,20 @@ once, then list a line's findings with `--rules <rule> <directory>`. `--json`
 prints the full result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
 
+## Upgrading jimu
+
+The pin in `go.mod` moves when someone moves it. A full run of `go tool
+jimu lint ./...` asks the module proxy and warns (`health/stale-deps`) when
+jimu has a newer release, naming the version.
+
+- Upgrade in a change of its own: `go get github.com/go-jimu/jimu@<version>`,
+  then `go tool jimu lint ./...`.
+- The newer rules may report what the older ones missed, and an exemption
+  for a finding the release corrected is reported as stale. Resolve both in
+  that change, then run the service's own checks.
+- A version its authors retracted is upgraded the same way; lint fails on
+  it once a change touches `go.mod`.
+
 ## Feedback
 
 When jimu is wrong, falls short or helps, say so: `go tool jimu feedback

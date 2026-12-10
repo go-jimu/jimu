@@ -20,6 +20,8 @@ import (
 
 const (
 	goJimuModules = "github.com/go-jimu/..."
+	jimuModule    = "github.com/go-jimu/jimu"
+	upgradingJimu = "go tool jimu explain upgrading-jimu"
 	proxyTimeout  = time.Minute
 )
 
@@ -62,7 +64,7 @@ var staleDeps = Rule{
 	ID:        "health/stale-deps",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule},
-	Checks:    "go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules",
+	Checks:    "go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules; jimu itself moves to its newest release, since that release holds the current rules",
 	Severity:  SeverityWarning,
 	Mechanism: MechNetwork,
 	Cost:      CostNetwork,
@@ -212,6 +214,9 @@ func findStaleDeps(env Env, modules []toolchain.Module) ([]Finding, error) {
 		if len(m.Retracted) > 0 && !failsRetraction(env, m) {
 			found = append(found, retraction(pos, m))
 		}
+		if m.Path == jimuModule && len(m.Retracted) == 0 && m.Update != nil {
+			found = append(found, newerJimu(pos, m))
+		}
 		if m.Deprecated != "" {
 			found = append(found, Finding{Position: pos, Message: Message(
 				fmt.Sprintf("%s is deprecated: %s", m.Path, strings.TrimRight(m.Deprecated, ". ")),
@@ -220,6 +225,16 @@ func findStaleDeps(env Env, modules []toolchain.Module) ([]Finding, error) {
 		}
 	}
 	return found, nil
+}
+
+func newerJimu(pos token.Position, m toolchain.Module) Finding {
+	return Finding{Position: pos, See: upgradingJimu, Message: Message(
+		fmt.Sprintf("go.mod requires %s %s, and %s is released", m.Path, m.Version, m.Update.Version),
+		Guidance{
+			Design: "The newest jimu holds the current rules, so a finding of an older one may already be corrected there",
+			Change: fmt.Sprintf("Run go get %s@%s and go tool jimu lint ./... in a change of its own", m.Path, m.Update.Version),
+		},
+	)}
 }
 
 func isCritical(m toolchain.Module) bool {
@@ -236,7 +251,11 @@ func retraction(pos token.Position, m toolchain.Module) Finding {
 	if m.Update != nil {
 		target = m.Update.Version
 	}
-	return Finding{Position: pos, Message: Message(
+	see := ""
+	if m.Path == jimuModule {
+		see = upgradingJimu
+	}
+	return Finding{Position: pos, See: see, Message: Message(
 		fmt.Sprintf("go.mod requires %s %s, which its authors %s: %s", m.Path, m.Version, kind, rationale),
 		Guidance{
 			Design: "A retracted version carries the defect its authors withdrew it for, so the service runs with it",

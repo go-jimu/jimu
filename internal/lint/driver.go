@@ -316,6 +316,7 @@ func (pl *plan) globalDiagnostic(r rules.Rule, f rules.Finding) Diagnostic {
 		Column:   f.Position.Column,
 		Message:  f.Message,
 		Table:    f.Table,
+		See:      f.See,
 	}
 }
 

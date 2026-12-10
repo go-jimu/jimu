@@ -138,6 +138,7 @@ type Finding struct {
 	Position token.Position
 	Message  string
 	Table    string
+	See      string
 }
 
 // Group returns the rule's group, the part of its ID before the slash.

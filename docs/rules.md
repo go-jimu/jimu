@@ -148,7 +148,7 @@ the same change as the rule.
 |---|---|---|---|---|---|---|---|
 | `health/components-v1` | contract | `go.mod` requires `github.com/go-jimu/components` v1, the package layout the rules read; on an older major, every rule and rule clause keyed on component package paths (capabilities, dependency categories, known symbols) stays inactive | error | artifact | artifacts | always | implemented |
 | `health/retracted-deps` | contract | go-jimu modules and jimu stay at versions their authors stand behind: every full run fails on a retraction whose rationale starts with `[critical]`, and a change to `go.mod` fails on any retraction; under `CI=true`, a retraction with the changed files unknown is an environment error | error | network | network | always | implemented |
-| `health/stale-deps` | contract | go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules | warning | network | network | always | implemented |
+| `health/stale-deps` | contract | go-jimu modules and jimu that `go.mod` already requires move to a supported version: the retractions `health/retracted-deps` leaves to this rule, and `Deprecated` modules; jimu itself moves to its newest release, since that release holds the current rules | warning | network | network | always | implemented |
 | `hygiene/readme-pointers` | style | comments citing `"<Heading>" in README.md` point at a real heading | error | artifact | artifacts | always | implemented |
 
 ## Planned
