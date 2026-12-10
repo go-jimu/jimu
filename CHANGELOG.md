@@ -1,5 +1,28 @@
 # Change log
 
+## v0.3.2
+
+- Added: `jimu lint --summary` prints one line per rule and directory with
+  its count and first finding, errors and design rules first, for a first
+  run on existing code (go-jimu/jimu#35).
+- Fixed: `ddd/handler-single-delegation` reported every method of an
+  Application type that has one method a typed `Bind` takes. Outside
+  transport it now checks the handler methods alone: the ones a
+  registration interface declares or a typed `Bind` takes
+  (go-jimu/jimu#33).
+- Fixed: `arch/layer-direction` and `arch/domain-denylist` advised a Port
+  for every import of `internal/pkg`. For a value without a runtime role
+  they now name the place it moves to, and `explain layers` says the same
+  (go-jimu/jimu#31).
+- Fixed: `arch/entrypoint-and-pkg-isolation` reported a test support
+  package (`*test`) outside the contexts for importing a context's layers,
+  which a `_test.go` file may do and six other rules leave to test
+  support (go-jimu/jimu#32).
+- Fixed: `arch/layer-direction` and `arch/domain-denylist` reported a test
+  support package in application or domain for importing the test support
+  package of a runtime module, such as `internal/pkg/database/mysqltest`
+  (go-jimu/jimu#32).
+
 ## v0.3.1
 
 jimu is the one source for how a go-jimu service is written in Go, and

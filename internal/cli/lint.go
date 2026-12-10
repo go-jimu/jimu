@@ -21,7 +21,7 @@ import (
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-const lintUsage = "Usage: jimu lint [--rules <id|group/*>,...] [--base <rev>] [--json] [packages]; ./... (the default) from the module root is a full run"
+const lintUsage = "Usage: jimu lint [--rules <id|group/*>,...] [--base <rev>] [--summary | --json] [packages]; ./... (the default) from the module root is a full run"
 
 func runLint(env Env, args []string) int {
 	flags := flag.NewFlagSet("lint", flag.ContinueOnError)
@@ -29,9 +29,13 @@ func runLint(env Env, args []string) int {
 	asJSON := flags.Bool("json", false, "print the result as one JSON object")
 	selector := flags.String("rules", "", "comma-separated rule IDs or group/* patterns to run; every rule by default")
 	base := flags.String("base", "", "git revision a change is compared against for exemption expiry and contract/breaking; origin/$GITHUB_BASE_REF in a pull request, origin/$GITHUB_REF_NAME on a push, else origin/HEAD, by default")
+	summary := flags.Bool("summary", false, "print one line per rule and directory with its count and first finding, instead of every finding")
 	patterns, err := parseInterspersed(flags, args)
 	if err != nil {
 		return report(env, "lint", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, lintUsage))
+	}
+	if *summary && *asJSON {
+		return report(env, "lint", true, ExitUsage, fmt.Errorf("--summary groups the text output and --json lists every finding; pass one of them\n%s", lintUsage))
 	}
 	selected, unknown := rules.Select(*selector)
 	if len(unknown) > 0 {
@@ -64,11 +68,14 @@ func runLint(env Env, args []string) int {
 		return report(env, "lint", *asJSON, ExitUsage, err)
 	}
 	writeNotes(env.Stderr, res, *asJSON)
-	if *asJSON {
+	switch {
+	case *asJSON:
 		if err := lint.WriteJSON(env.Stdout, res); err != nil {
 			return report(env, "lint", true, ExitUsage, err)
 		}
-	} else {
+	case *summary:
+		lint.WriteSummary(env.Stdout, res)
+	default:
 		lint.WriteText(env.Stdout, res)
 	}
 	if len(res.Environment) > 0 {

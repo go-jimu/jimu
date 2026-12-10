@@ -287,6 +287,13 @@ that every go doc target exists in the known-symbol index. jimu has no
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
 - Packages load with the `integration` build tag too; unknown build tags warn.
+- `--summary` prints one line per rule and directory (severity, rule,
+  directory, count, first location) in place of the findings, errors before
+  warnings, then design, contract and style rules, then by count; the
+  exemption problems, the summary line and the exit code stay as they are.
+  A first run on existing code reports one cause once per import or field,
+  and the directory is the grouping every finding has. `--json` stays one
+  entry per finding, so the two flags exclude each other (go-jimu/jimu#35).
 
 | Run | Cross-package rules | Stale exemptions | Dependency health | Used by |
 |---|:-:|:-:|:-:|---|

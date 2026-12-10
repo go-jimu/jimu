@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -68,6 +69,35 @@ func TestLintFullRunPrintsDiagnosticsAndSummary(t *testing.T) {
 	}
 	if !strings.Contains(stderr, `build tag "tooling"`) {
 		t.Errorf("stderr lacks the unknown build tag warning:\n%s", stderr)
+	}
+}
+
+func TestLintSummaryGroupsFindingsByRuleAndDirectory(t *testing.T) {
+	code, stdout, stderr := runIn(t, fixture(t), "lint", "--summary", "./...")
+	if code != cli.ExitFailure {
+		t.Fatalf("exit %d, want %d (a summary fails as the full output does); stderr:\n%s", code, cli.ExitFailure, stderr)
+	}
+	line := regexp.MustCompile(`(?m)^error +arch/domain-denylist +\./internal/business/order/domain +2 +internal/business/order/domain/audit\.go:5$`)
+	if !line.MatchString(stdout) {
+		t.Errorf("stdout lacks the arch/domain-denylist group:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "See go tool jimu explain arch/domain-denylist") {
+		t.Errorf("stdout lists single findings:\n%s", stdout)
+	}
+	if errors, warnings := strings.Index(stdout, "\nerror "), strings.Index(stdout, "\nwarning "); warnings >= 0 && errors > warnings {
+		t.Errorf("a warning group comes before an error group:\n%s", stdout)
+	}
+	for _, want := range []string{"go tool jimu lint --rules <rule> <directory> lists them.", "full run: "} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout)
+		}
+	}
+}
+
+func TestLintSummaryAndJSONAreOneOrTheOther(t *testing.T) {
+	code, _, stderr := runIn(t, fixture(t), "lint", "--summary", "--json", "./...")
+	if code != cli.ExitUsage || !strings.Contains(stderr, "pass one of them") {
+		t.Fatalf("exit %d, want %d and the reason; stderr:\n%s", code, cli.ExitUsage, stderr)
 	}
 }
 

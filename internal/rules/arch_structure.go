@@ -13,7 +13,7 @@ var genericNames = map[string]bool{
 var entrypointAndPkgIsolation = Rule{
 	ID:        "arch/entrypoint-and-pkg-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` and every package outside the contexts import context root packages, leaving a context's layers to the context; `cmd/*` imports `internal/pkg` too; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
+	Checks:    "`cmd/*` and every package outside the contexts import context root packages, leaving a context's layers to the context; a test support package (`*test`) outside the contexts composes those layers as a `_test.go` file does; `cmd/*` imports `internal/pkg` too; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -31,7 +31,7 @@ var entrypointAndPkgIsolation = Rule{
 			},
 		},
 		{
-			from: func(s Source) bool { return unplaced(s.Role) },
+			from: func(s Source) bool { return unplaced(s.Role) && notTestSupport(s) },
 			to: func(_ Source, t Target) bool {
 				return t.Role.Area == project.AreaBusiness && t.Role.Context != "" && t.Role.Layer != project.LayerRoot
 			},

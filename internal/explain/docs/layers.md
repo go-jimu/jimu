@@ -17,6 +17,9 @@ becomes a domain type, a capability a port that infrastructure implements.
 A context importing a package outside the contexts and `internal/pkg`
 shares code that has no owner: a business concept moves into the context
 that owns it, runtime into `internal/pkg`, a small tool next to its caller.
+Application importing `internal/pkg` for a value, such as the caller a
+runtime module put in the context, reads what transport should pass:
+transport reads it and the command carries the context's own type.
 
 ## arch/domain-denylist
 
@@ -24,6 +27,9 @@ Domain importing a driver, client, logger, contract or `internal/pkg`
 describes how something happens instead of what the business needs. Which
 capability is the import standing in for? Name it as a domain port, translate
 contracts at the edge, and turn log lines into domain errors or events.
+A value type shared from `internal/pkg` has no capability behind it and
+needs no port: it moves into the domain that owns it, each domain holds its
+own, or it becomes a library of its own.
 
 ## arch/core-no-contrib-or-sdk
 
@@ -71,7 +77,9 @@ an exported Application or Query method taking `ctx` first; a command's
 `Validate`, an error's `Code` and a result's accessors are reads. The
 handler's own methods and the package's functions count as part of it, and
 a func literal handed to other code, such as a route registered on a mux,
-is a handler of its own. What single operation does
+is a handler of its own; outside transport a handler is one method, the one
+a registration interface declares or a typed `Bind` takes, and the other
+methods of its type are use cases. What single operation does
 the request stand for? Name it as one Application method that also returns
 what the response needs; calls on what that method returned, such as a
 cursor's `Next(ctx)`, belong to it.
