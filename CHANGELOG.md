@@ -1,5 +1,13 @@
 # Change log
 
+## v0.4.1
+
+- Changed: the go doc of `internal/pkg/database` in a new service states the
+  contract `schema/database-matches-adapter` points at: the package opens the
+  service's one transactional database, since a use case commits its
+  Aggregates and the contrib stores in one local transaction
+  (go-jimu/template#63, go-jimu/template#64).
+
 ## v0.4.0
 
 A service runs on MySQL or on PostgreSQL (go-jimu/jimu#51).
