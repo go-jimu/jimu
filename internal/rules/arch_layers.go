@@ -34,6 +34,13 @@ func unplaced(r project.Role) bool {
 	return r.Area == project.AreaOther || r.Area == project.AreaBusiness && r.Context == ""
 }
 
+// outsideTestSupport returns to without the imports a test support package (`*test`) makes of another test support package.
+func outsideTestSupport(to func(Source, Target) bool) func(Source, Target) bool {
+	return func(s Source, t Target) bool {
+		return to(s, t) && (notTestSupport(s) || !t.Is(project.CatTestSupport))
+	}
+}
+
 func inContext(s Source) bool {
 	return s.Role.Area == project.AreaBusiness && s.Role.Context != ""
 }
@@ -116,7 +123,7 @@ var contextIsolation = Rule{
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
 	Kind:      KindDesign,
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); a test support package (`*test`) in application imports the test support packages of `internal/pkg` too; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -142,7 +149,7 @@ var layerDirection = Rule{
 		},
 		{
 			from: inLayer(project.LayerApplication),
-			to:   toArea(project.AreaPkg),
+			to:   outsideTestSupport(toArea(project.AreaPkg)),
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
@@ -196,13 +203,13 @@ var domainUseCase = Guidance{
 var domainDenylist = Rule{
 	ID:        "arch/domain-denylist",
 	Kind:      KindDesign,
-	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; `arch/context-isolation` reports another context's task contract",
+	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; a test support package (`*test`) in domain imports the test support packages of `internal/pkg`; `arch/context-isolation` reports another context's task contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/domain-denylist", "Domain holds business rules and value types only.", []importRow{
-		{from: inLayer(project.LayerDomain), to: toArea(project.AreaPkg), Guidance: Guidance{
+		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaPkg)), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
 			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; a value without a runtime role moves into the domain that owns it or into its own library",

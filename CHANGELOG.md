@@ -18,6 +18,10 @@
   package (`*test`) outside the contexts for importing a context's layers,
   which a `_test.go` file may do and six other rules leave to test
   support (go-jimu/jimu#32).
+- Fixed: `arch/layer-direction` and `arch/domain-denylist` reported a test
+  support package in application or domain for importing the test support
+  package of a runtime module, such as `internal/pkg/database/mysqltest`
+  (go-jimu/jimu#32).
 
 ## v0.3.1
 
