@@ -2,6 +2,9 @@
 
 ## v0.3.2
 
+- Added: `jimu lint --summary` prints one line per rule and directory with
+  its count and first finding, errors and design rules first, for a first
+  run on existing code (go-jimu/jimu#35).
 - Fixed: `ddd/handler-single-delegation` reported every method of an
   Application type that has one method a typed `Bind` takes. Outside
   transport it now checks the handler methods alone: the ones a

@@ -16,6 +16,10 @@ func WriteText(w io.Writer, res *Result) {
 	for _, d := range res.Diagnostics {
 		fmt.Fprintf(w, "%s [%s]: %s:%d:%d: %s See %s.\n", d.Rule, d.Severity, d.File, d.Line, d.Column, d.Message, d.See)
 	}
+	writeTail(w, res)
+}
+
+func writeTail(w io.Writer, res *Result) {
 	for _, p := range res.Problems {
 		fmt.Fprintf(w, "%s: exemptions[%d] [%s]: %s See %s workflow.\n", ExemptionFileName, p.Index, p.Severity, p.Message, ExplainCommand)
 	}

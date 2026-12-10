@@ -64,8 +64,11 @@ reason>. <change>.`, explained in `go tool jimu explain style`. Make the
 change, then run lint again. `go tool jimu explain <rule>` teaches the
 design behind a design rule and the question that leads to it.
 An `error` fails lint and a `warning` informs; fix both in the change that
-introduced them. `--json`
-prints the same result as one JSON object, and the exit code is 0 when no
+introduced them. On a service with many findings, such as the first run on
+existing code, `--summary` prints one line per rule and directory with its
+count and first finding, errors and design rules first: judge each line
+once, then list a line's findings with `--rules <rule> <directory>`. `--json`
+prints the full result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
 
 ## Feedback
