@@ -57,7 +57,9 @@ contract step it takes and how to undo it (see `expand-contract`).
 
 MySQL columns use exact types: `decimal` or `bigint` minor units for money,
 `tinyint` or `varchar` for states, `bigint` epoch milliseconds or `date`
-for time. Tables refer to each other by ID columns whose integrity the
+for time. PostgreSQL columns use `NUMERIC` or integers, `SMALLINT` or
+`TEXT` for states, `TIMESTAMPTZ` or `DATE` for time, `TEXT` with a `CHECK`
+on `char_length` for text and identity columns for generated keys. Tables refer to each other by ID columns whose integrity the
 owning context keeps in code, so a context can take its tables with it, and
 behaviour such as triggers or views becomes use cases or projection tables.
 

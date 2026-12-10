@@ -1,6 +1,12 @@
 package database
 
-import "xorm.io/xorm"
+import (
+	"context"
+
+	outboxpgx "github.com/go-jimu/contrib/event/outbox/pgx"
+	idempotencyxorm "github.com/go-jimu/contrib/idempotency/xorm"
+	"xorm.io/xorm"
+)
 
 // Prepare readies the engine.
 func Prepare(engine *xorm.Engine, beans ...any) error {
@@ -15,4 +21,12 @@ func Prepare(engine *xorm.Engine, beans ...any) error {
 	}
 	session := engine.NewSession()       // allowed
 	return session.CreateTable(beans[0]) // want `calls xorm\.Session\.CreateTable`
+}
+
+// PrepareStores readies the stores' tables.
+func PrepareStores(ctx context.Context, outbox *outboxpgx.Store, idempotency *idempotencyxorm.Store) error {
+	if err := outbox.CreateTable(ctx); err != nil { // want `calls outboxpgx\.Store\.CreateTable\. The store creates its table outside schema\.sql`
+		return err
+	}
+	return idempotency.CreateTable(ctx) // want `calls idempotencyxorm\.Store\.CreateTable`
 }

@@ -144,6 +144,29 @@ What lint expects of a service, independent of the directories `new` and
   wears away from there. And a value small enough to share is small enough
   to repeat: two contexts each holding a two-field type repeat code, and
   not a business meaning they must change together (go-jimu/jimu#31).
+- **The database.** A service keeps its data in one database, MySQL or
+  PostgreSQL, chosen when `new` creates it and named by no setting: it is
+  the database the service's contrib transaction adapter runs on
+  (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx`
+  on PostgreSQL), else the one `migrations/<db>/` is named after. `new`
+  renders that database's files, `add` writes to them, and rules activate
+  on it. A second store with no transaction adapter, such as an analytics
+  database under `migrations/clickhouse/`, sits beside it unchecked. Two
+  adapters, or a schema directory named after the other database, are a
+  finding, since no transaction spans the two and every tool reads one.
+  A rule that reads what a library declares applies where that library
+  is; a rule about the model holds on every database and reads the
+  evidence that database leaves. xorm declares a mapping, in tags and
+  `TableName()`, so rules read it: a Data Object's columns against its
+  table, and the tables a context maps. pgx declares none: the table and
+  its columns are in SQL text, which a repository may write in more than
+  one way, and a rule that recognised one of them would pass the others
+  unseen. So on PostgreSQL jimu does not look for a Data Object's table;
+  a Data Object or a statement that drifted from its table fails the
+  context's integration test, which `add` generates, and table ownership
+  is read from the SQL itself (`schema/sql-cross-owner`) on both
+  databases. `docs/rules.md` names in `When` the rules that apply on one
+  database alone (go-jimu/jimu#51).
 - **Test code.** Test code is a `_test.go` file or a test support package:
   a package whose directory name ends in `test`, such as
   `internal/pkg/database/mysqltest`, `ordertest` or `net/http/httptest`,

@@ -1,0 +1,15 @@
+want: migrations/postgresql/schema\.sql sits in migrations/postgresql, and the service runs on MySQL
+
+diff --git a/migrations/postgresql/schema.sql b/migrations/postgresql/schema.sql
+new file mode 100644
+index 0000000..5b0c1c8
+--- /dev/null
++++ b/migrations/postgresql/schema.sql
+@@ -0,0 +1,7 @@
++-- Owner: billing
++-- Role: projection
++-- Billings per day, counted for the reports.
++CREATE TABLE billing_daily (
++  day      DATE   NOT NULL PRIMARY KEY,
++  billings BIGINT NOT NULL
++);

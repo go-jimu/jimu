@@ -43,7 +43,7 @@ var persistenceAnalyzer = &analysis.Analyzer{
 
 var (
 	sqlStatementStart = regexp.MustCompile(`(?i)^\s*(select|insert|update|delete|replace|with)\b`)
-	sqlTableRef       = regexp.MustCompile("(?i)\\b(?:from|join|into|update)\\s+`?([A-Za-z_][A-Za-z0-9_]*)`?")
+	sqlTableRef       = regexp.MustCompile("(?i)\\b(?:from|join|into|update)\\s+[`\"]?([A-Za-z_][A-Za-z0-9_]*)[`\"]?")
 	xormKeywords      = map[string]bool{
 		"pk": true, "autoincr": true, "notnull": true, "null": true, "unique": true, "index": true, "created": true,
 		"updated": true, "deleted": true, "version": true, "extends": true, "<-": true, "->": true, "default": true,

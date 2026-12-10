@@ -1,6 +1,7 @@
 package project
 
 import (
+	pathpkg "path"
 	"regexp"
 	"strings"
 )
@@ -74,13 +75,13 @@ func (t Table) Column(name string) (Column, bool) {
 var (
 	ownerAnnotation = regexp.MustCompile(`^--\s*Owner:\s*(\S*)`)
 	roleAnnotation  = regexp.MustCompile(`^--\s*Role:\s*(\S*)`)
-	createdObjects  = map[string]bool{"TABLE": true, "VIEW": true, "TRIGGER": true, "PROCEDURE": true, "FUNCTION": true, "EVENT": true, "INDEX": true}
+	createdObjects  = map[string]bool{"TABLE": true, "VIEW": true, "TRIGGER": true, "PROCEDURE": true, "FUNCTION": true, "EVENT": true, "INDEX": true, "TYPE": true}
 )
 
-// ParseSchema reads the tables and CREATE statements of a schema file, skipping clauses it does not model.
+// ParseSchema reads the tables and CREATE statements of the schema file at path, skipping clauses it does not model and quoting as the database its directory names does.
 func ParseSchema(path string, src []byte) Schema {
 	s := Schema{Path: path}
-	tokens, err := lexSQL(string(src))
+	tokens, err := lexSQL(string(src), DialectOf(pathpkg.Base(pathpkg.Dir(path))))
 	s.Err = err
 	for _, st := range splitStatements(tokens) {
 		kind, at := createKind(st.tokens)
@@ -178,7 +179,7 @@ func isConstraintKeyword(tok sqlToken) bool {
 }
 
 func (t *Table) addColumn(def []sqlToken) {
-	c := Column{Name: def[0].text, Type: strings.ToLower(def[1].text), Line: def[0].line}
+	c := Column{Name: def[0].text, Type: columnType(def[1:]), Line: def[0].line}
 	depth := 0
 	for i, tok := range def {
 		switch {
@@ -186,6 +187,8 @@ func (t *Table) addColumn(def []sqlToken) {
 			depth++
 		case tok.punct(")"):
 			depth--
+		case depth == 0 && tok.is("PRIMARY") && i+1 < len(def) && def[i+1].is("KEY"):
+			t.Indexes = append(t.Indexes, Index{Kind: IndexPrimary, Columns: []string{c.Name}, Line: tok.line})
 		case depth == 0 && tok.is("COMMENT") && i+1 < len(def) && def[i+1].kind == sqlString:
 			c.Comment = true
 		case depth == 0 && tok.is("REFERENCES"):
@@ -193,6 +196,39 @@ func (t *Table) addColumn(def []sqlToken) {
 		}
 	}
 	t.Columns = append(t.Columns, c)
+}
+
+var typeSynonyms = map[string]string{
+	"double precision":            "double",
+	"character varying":           "varchar",
+	"character":                   "char",
+	"bpchar":                      "char",
+	"float4":                      "real",
+	"float8":                      "double",
+	"timestamp with time zone":    "timestamptz",
+	"timestamp without time zone": "timestamp",
+	"time with time zone":         "timetz",
+	"time without time zone":      "time",
+}
+
+// columnType returns the type a column definition starts with, lower-cased, a type of several words such as TIMESTAMP WITH TIME ZONE under its one-word name.
+func columnType(def []sqlToken) string {
+	words := []string{strings.ToLower(def[0].text)}
+	rest := def[1:]
+	if len(rest) > 0 && rest[0].punct("(") {
+		rest = rest[min(matchingParen(rest, 0)+1, len(rest)):]
+	}
+	switch {
+	case len(rest) > 0 && (rest[0].is("PRECISION") || rest[0].is("VARYING")):
+		words = append(words, strings.ToLower(rest[0].text))
+	case len(rest) > 2 && (rest[0].is("WITH") || rest[0].is("WITHOUT")) && rest[1].is("TIME") && rest[2].is("ZONE"):
+		words = append(words, strings.ToLower(rest[0].text), "time", "zone")
+	}
+	name := strings.Join(words, " ")
+	if synonym, ok := typeSynonyms[name]; ok {
+		return synonym
+	}
+	return words[0]
 }
 
 func parseIndex(kind IndexKind, def []sqlToken, line int) Index {
@@ -267,10 +303,10 @@ type Patch struct {
 
 var patchHeader = regexp.MustCompile(`^--\s*(Intent|Compatibility|Reversal):`)
 
-// ParsePatch splits a patch file into segments, each starting at an Intent header.
+// ParsePatch splits the patch file at path into segments, each starting at an Intent header, quoting as the database its migrations directory names does.
 func ParsePatch(path string, src []byte) Patch {
 	p := Patch{Path: path}
-	tokens, err := lexSQL(string(src))
+	tokens, err := lexSQL(string(src), DialectOf(pathpkg.Base(pathpkg.Dir(pathpkg.Dir(path)))))
 	p.Err = err
 	for _, st := range splitStatements(tokens) {
 		if kind, _ := createKind(st.tokens); kind != "" {

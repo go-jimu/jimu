@@ -21,13 +21,38 @@ Columns:
 - **Severity**: fixed per rule. `error` fails lint, `warning` informs.
   A rule ships once its false positives are fixed; a service adopting it
   records existing findings in `jimu.lint.json` (reason and `until`).
-- **When**: `always`, or the capability or known symbols that activate it.
+- **When**: `always`, or what activates the rule: one of the capabilities
+  joined by "or", and every one after "and". `MySQL` and `PostgreSQL` are
+  the service's database (see [The database](#the-database)), `schema` a
+  `migrations/<db>/schema.sql`.
 - **Status**: `implemented` or `planned`.
 
 Rules whose mechanism is `integration test` are tests in the skeleton
-(`internal/pkg/database/mysqltest`, run by `make integration`) rather than
-`jimu lint` checks. A service owns them from `new` on and a jimu upgrade
-does not change them.
+(`internal/pkg/database/mysqltest` on MySQL, `postgrestest` on PostgreSQL,
+run by `make integration`) rather than `jimu lint` checks. A service owns
+them from `new` on and a jimu upgrade does not change them.
+
+## The database
+
+A service has one database, MySQL or PostgreSQL: the one its contrib
+transaction adapter runs on, else the one `migrations/<db>/` is named
+after (see [principles.md](principles.md#service-layout), The database).
+Rules about the model hold on both. Rules that read what xorm or MySQL
+declare apply there alone:
+
+| Rule | On PostgreSQL |
+|---|---|
+| `xorm/do-has-table-name` | does not apply: pgx reads no table name from a Data Object |
+| `schema/table-owner-exclusive` | does not apply: it reads `TableName()`; `schema/sql-cross-owner` holds table ownership |
+| `schema/mysql-storage-and-collation` | does not apply; `schema/postgresql-storage` holds what PostgreSQL has in its place |
+| `schema/do-ddl-and-capability-sync` | the Data Object columns do not apply; the contrib stores' tables do |
+| `sql/no-orm-autosync` | the xorm calls do not apply; the contrib stores' `CreateTable` does |
+| `schema/prohibited-types-and-ddl` | applies with PostgreSQL's type names |
+| every other rule | applies as on MySQL |
+
+A full run on a service that has a database and no
+`migrations/<db>/schema.sql` warns on stderr, naming the rules that did not
+run.
 
 The registry in `internal/rules` is the source for the `jimu lint` rules: a
 test fails when a registered rule's row here differs from its metadata
@@ -54,7 +79,7 @@ the same change as the rule.
 
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
-| `tx/no-raw-db-in-business` | contract | business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database` | error | symbol | types | transaction | implemented |
+| `tx/no-raw-db-in-business` | contract | business code reaches the database through the `DB` of the contrib transaction adapter (`*jimuxorm.DB`, `*jimumysql.DB` or `*jimupgx.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/pkg/database` | error | symbol | types | transaction | implemented |
 | `tx/app-transactor-only` | design | application opens transactions through the `transaction.Transactor` port the module provides with `*transaction.Manager`, which its test support packages (`*test`) may hold; transport uses only the `transaction` package's error values, such as `ErrConflict` and `ErrOutcomeUnknown`, and leaves a `Transactor` it holds to `ddd/transport-thin-adapter`; domain leaves `transaction` to application (`arch/domain-denylist`) | error | symbol | types | transaction | implemented |
 | `tx/no-nested-within` | design | a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)` | error | tx | ssa | transaction | implemented |
 | `tx/single-aggregate-per-within` | design | each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one `Save` called on a Repository, and a `Save` in a loop, or in a helper called in a loop, counts as many | error | tx | ssa | transaction | implemented |
@@ -122,16 +147,18 @@ the same change as the rule.
 | ID | Kind | Checks | Severity | Mechanism | Cost | When | Status |
 |---|---|---|---|---|---|---|---|
 | `schema/table-owner` | design | every `CREATE TABLE` in `migrations/<db>/schema.sql` names one owning context or runtime package with `-- Owner:` | error | artifact | artifacts | schema | implemented |
-| `schema/table-owner-exclusive` | design | `TableName()` maps only tables the context owns | error | artifact | artifacts | schema | implemented |
-| `schema/sql-cross-owner` | design | constant SQL in a context names only tables the context owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal) | warning | artifact | artifacts | schema | implemented |
+| `schema/table-owner-exclusive` | design | `TableName()`, by which xorm finds a Data Object's table, maps only tables the context owns | error | artifact | artifacts | schema and xorm | implemented |
+| `schema/sql-cross-owner` | design | constant SQL in a context or an `internal/pkg` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free | error | artifact | artifacts | schema | implemented |
 | `schema/columns-by-table-role` | design | each table carries the columns of its role, named by `-- Role:`: `aggregate` (the default when the line is absent) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns | error | artifact | artifacts | schema | implemented |
 | `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | implemented |
-| `schema/prohibited-types-and-ddl` | style | MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`, the last five in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test | error | artifact | artifacts | MySQL | implemented |
-| `schema/do-ddl-and-capability-sync` | contract | DO columns match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; each enabled store capability has its tables | error | artifact | artifacts | schema | implemented |
+| `schema/database-matches-adapter` | contract | a service keeps its data in one database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one database, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one | error | artifact | artifacts | always | implemented |
+| `schema/prohibited-types-and-ddl` | style | schemas use exact types and plain tables. The keyword precheck flags, on MySQL, `FLOAT`, `DOUBLE`, `REAL`, `ENUM`, `SET`, `TIMESTAMP` and `DATETIME`; on PostgreSQL, `REAL`, `DOUBLE PRECISION`, `FLOAT`, `MONEY`, `TIMESTAMP` without time zone, `TIME WITH TIME ZONE`, `CHAR`, `VARCHAR`, `SERIAL` and `CREATE TYPE`; on both, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW` and `EVENT`, the last five and `CREATE TYPE` in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test | error | artifact | artifacts | MySQL or PostgreSQL and schema | implemented |
+| `schema/do-ddl-and-capability-sync` | contract | the columns of a Data Object that xorm maps with `TableName()` match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; on every database, each contrib store the service uses has its table | error | artifact | artifacts | schema | implemented |
 | `schema/mysql-storage-and-collation` | contract | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | implemented |
-| `schema/index-caps` | contract | at most 16 indexes per table, 5 columns per index, 3072-byte keys (InnoDB itself refuses longer keys) | error | integration test | real MySQL | MySQL | implemented |
+| `schema/index-caps` | contract | at most 16 indexes per table and 5 key columns per index; on MySQL, 3072-byte keys (InnoDB itself refuses longer keys) | error | integration test | real database | MySQL or PostgreSQL | implemented |
+| `schema/postgresql-storage` | contract | tables are logged, so they survive a crash, and a generated key is an identity column (`GENERATED ALWAYS AS IDENTITY`) | error | integration test | real PostgreSQL | PostgreSQL | implemented |
 | `xorm/do-has-table-name` | design | structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg` and implement `TableName() string`; query result shapes are free of it | error | tag | types | xorm | implemented |
-| `sql/no-orm-autosync` | contract | the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages | error | symbol | types | xorm | implemented |
+| `sql/no-orm-autosync` | contract | the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable`, and the `CreateTable` of a contrib store, serve tests and test support packages | error | symbol | types | xorm or outbox or idempotency or inbox | implemented |
 | `config/capability-and-topics-sync` | contract | `Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`, declared, promoted or reached through a type alias, whose finding names the type the alias stands for; `message.Bind` kinds match `kafka.topics` in each `defaults.yml` that lists topics; a service whose message bus derives its topics from the bound handlers leaves `kafka.topics` out | error | artifact | types | always | implemented |
 | `config/timeout-budgets` | contract | `max-poll-records × handler-timeout < rebalance-timeout` (60s when the key is absent), `idempotency.retention >= lease`, `outbox.max-backoff >= min-backoff`; deployment manifests are out of scope | error | artifact | artifacts | outbox or idempotency or messaging | implemented |
 

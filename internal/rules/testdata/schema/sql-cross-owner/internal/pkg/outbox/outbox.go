@@ -13,4 +13,4 @@ type stolenDO struct {
 
 func (stolenDO) TableName() string { return "order" } // allowed
 
-const purgeOrders = "DELETE FROM `order` WHERE id = ?" // allowed
+const purgeOrders = "DELETE FROM `order` WHERE id = ?" // want "constant SQL in outbox names table order, whose -- Owner: is order. This runtime package"

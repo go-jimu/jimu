@@ -90,9 +90,9 @@ func (s Schema) Dialect() Database {
 	return ""
 }
 
-// Database returns the service's database; see DatabaseOf.
+// Database returns the service's database: the one its contrib transaction adapter runs on, by go.mod or by import, else the one its schemas are written for, and none when either source names two.
 func (m *Model) Database() Database {
-	found := m.Artifacts.GoMod.AdapterDatabases()
+	found := m.AdapterDatabases()
 	if len(found) == 0 {
 		for _, s := range m.Artifacts.Schemas {
 			if d := s.Dialect(); d != "" && !slices.Contains(found, d) {
@@ -104,4 +104,31 @@ func (m *Model) Database() Database {
 		return found[0]
 	}
 	return ""
+}
+
+// AdapterDatabases returns the databases of the contrib transaction adapters the service requires or imports, each once.
+func (m *Model) AdapterDatabases() []Database {
+	found := m.Artifacts.GoMod.AdapterDatabases()
+	for _, a := range adapters {
+		if m.imported[a.module] && !slices.Contains(found, a.database) {
+			found = append(found, a.database)
+		}
+	}
+	return found
+}
+
+// databaseCapabilities returns the capability of the service's database and of every database a schema is written for.
+func (m *Model) databaseCapabilities() []Capability {
+	named := []Database{m.Database()}
+	for _, s := range m.Artifacts.Schemas {
+		named = append(named, s.Dialect())
+	}
+	var caps []Capability
+	if slices.Contains(named, MySQL) {
+		caps = append(caps, CapMySQL)
+	}
+	if slices.Contains(named, PostgreSQL) {
+		caps = append(caps, CapPostgreSQL)
+	}
+	return caps
 }

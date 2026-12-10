@@ -17,8 +17,8 @@ deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
   User, may run before the gate, keeping costly work like password hashing
   out of the transaction.
 
-Repositories reach the database through `*jimuxorm.DB` and
-`db.Session(ctx)`, which joins the transaction the callback's `ctx`
+Repositories reach the database through the transaction adapter's `DB`
+(`*jimuxorm.DB`, `*jimupgx.DB`) and `db.Session(ctx)`, which joins the transaction the callback's `ctx`
 carries. A repository whose aggregate spans several tables saves and loads
 it in `db.Manager().WithinOrJoin`, so the rows commit and are read
 together with or without a use-case transaction.

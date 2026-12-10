@@ -159,7 +159,7 @@ func callsFactory(info *types.Info, decl *ast.FuncDecl, t types.Type) bool {
 
 func isStatefulDependency(m *project.Model, t types.Type) bool {
 	adopted := m.Recognises(project.ComponentsModule) && (isNamedSymbol(t, "transaction.Transactor") || isNamedSymbol(t, "transaction.Manager"))
-	return isRepositoryType(t) || adopted || isNamedSymbol(t, "jimuxorm.DB")
+	return isRepositoryType(t) || adopted || isNamedSymbol(t, "jimuxorm.DB") || isNamedSymbol(t, "jimumysql.DB") || isNamedSymbol(t, "jimupgx.DB")
 }
 
 // doesIO reports whether fn takes a context, or is a function or method of an I/O package that returns an error or takes one of the package's pointer or interface types, such as a connection or a ResponseWriter.
