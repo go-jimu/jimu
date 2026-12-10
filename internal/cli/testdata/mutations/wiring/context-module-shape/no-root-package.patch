@@ -1,5 +1,6 @@
 want: context billing has no root package
 also: arch/provider-placement the module moved out of the context declares fx outside the composition root, and every other home for it is reported by an arch rule too
+also: arch/entrypoint-and-pkg-isolation the module moved out of the context imports the context's layers from outside it, and a module left without those imports composes nothing
 
 diff --git a/cmd/server/main.go b/cmd/server/main.go
 index 7b3daa1..38fd3a7 100644

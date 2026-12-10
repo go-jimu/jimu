@@ -46,6 +46,7 @@ func ssaOf(pass *analysis.Pass) *buildssa.SSA {
 
 var handlerInterfaces = []string{"event.Handler", "outbox.Handler", "message.Handler", "task.Handler"}
 
+// isHandlerType reports whether t is a handler: it implements a registration interface, or has a method a typed Bind takes.
 func isHandlerType(t types.Type, from *types.Package) bool {
 	if t == nil || isGeneratedClient(t) {
 		return false
@@ -55,7 +56,49 @@ func isHandlerType(t types.Type, from *types.Package) bool {
 			return true
 		}
 	}
+	return hasBoundMethod(t)
+}
+
+// hasBoundMethod reports whether t has an exported method of a shape that event.Bind, outbox.Bind, message.Bind or task.Bind takes.
+func hasBoundMethod(t types.Type) bool {
+	if _, ptr := types.Unalias(t).(*types.Pointer); !ptr && !types.IsInterface(t) {
+		t = types.NewPointer(t)
+	}
+	for sel := range types.NewMethodSet(t).Methods() {
+		if f, ok := sel.Obj().(*types.Func); ok && f.Exported() && isBoundShape(f.Signature()) {
+			return true
+		}
+	}
 	return false
+}
+
+// isBoundShape reports whether sig takes a context and then one event.Event, or a message.Message or task.Task with its payload, and returns at most an error.
+func isBoundShape(sig *types.Signature) bool {
+	params, results := sig.Params(), sig.Results()
+	if params.Len() < 2 || !isContext(params.At(0).Type()) || results.Len() > 1 || results.Len() == 1 && !isErrorType(results.At(0).Type()) {
+		return false
+	}
+	second := params.At(1).Type()
+	switch params.Len() {
+	case 2:
+		return isEventType(second)
+	case 3:
+		return results.Len() == 1 && (isNamedSymbol(second, "message.Message") || isNamedSymbol(second, "task.Task"))
+	}
+	return false
+}
+
+// isEventType reports whether t is event.Event or a named type implementing it.
+func isEventType(t types.Type) bool {
+	n := namedTypeOf(t)
+	if n == nil || n.Obj().Pkg() == nil {
+		return false
+	}
+	if isSymbol(n.Obj(), "event.Event") {
+		return true
+	}
+	iface := importedInterface(n.Obj().Pkg(), "event.Event")
+	return iface != nil && (types.Implements(t, iface) || types.Implements(types.NewPointer(t), iface))
 }
 
 // isGeneratedClient reports whether t is the client interface connect generates beside a handler, which has the handler's methods and calls the service.

@@ -240,7 +240,7 @@ func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
 		}
 	}
 	if kind == 0 {
-		kind = restatedInbox(callee)
+		kind = restated(callee)
 	}
 	if kind == 0 {
 		return 0, nil, nil
@@ -254,31 +254,26 @@ func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
 	return kind, nil, nil
 }
 
-// restatedInbox returns how f relates to the transaction when it is an interface method with the name and signature of inbox.Inbox.Within or JoinTx, and 0 otherwise.
-func restatedInbox(f *types.Func) txKind {
+// restated returns how f relates to the transaction when it is an interface method with the name and signature of transaction.Transactor.Within, inbox.Inbox.Within or inbox.Inbox.JoinTx, and 0 otherwise.
+func restated(f *types.Func) txKind {
 	sig := f.Signature()
 	if sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) {
 		return 0
 	}
-	want := "func(context.Context, string, string, func(context.Context) error) (bool, error)"
-	if types.TypeString(types.NewSignatureType(nil, nil, nil, unnamed(sig.Params()), unnamed(sig.Results()), false), nil) != want {
-		return 0
-	}
-	switch f.Name() {
-	case "Within":
-		return txOpens
-	case "JoinTx":
-		return txJoins
+	switch signatureKey(sig) {
+	case transactorSignature:
+		if f.Name() == "Within" {
+			return txOpens
+		}
+	case "(context.Context, string, string, func(context.Context) error) (bool, error)":
+		switch f.Name() {
+		case "Within":
+			return txOpens
+		case "JoinTx":
+			return txJoins
+		}
 	}
 	return 0
-}
-
-func unnamed(t *types.Tuple) *types.Tuple {
-	vars := make([]*types.Var, t.Len())
-	for i := range t.Len() {
-		vars[i] = types.NewVar(token.NoPos, nil, "", t.At(i).Type())
-	}
-	return types.NewTuple(vars...)
 }
 
 func funcValue(v ssa.Value) (*ssa.Function, []ssa.Value) {
@@ -422,4 +417,20 @@ func calleeFunc(common *ssa.CallCommon) *types.Func {
 func isContext(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
+}
+
+// handedTo returns the call that fn, a func literal taking a context first, is passed to where it is made, or nil.
+func handedTo(fn *ssa.Function) ssa.CallInstruction {
+	if fn == nil || fn.Parent() == nil || len(fn.Params) == 0 || !isContext(fn.Params[0].Type()) {
+		return nil
+	}
+	var out ssa.CallInstruction
+	eachCall(fn.Parent(), func(call ssa.CallInstruction) {
+		for _, arg := range call.Common().Args {
+			if lit, _ := funcValue(arg); lit == fn && out == nil {
+				out = call
+			}
+		}
+	})
+	return out
 }

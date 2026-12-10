@@ -13,7 +13,7 @@ var genericNames = map[string]bool{
 var entrypointAndPkgIsolation = Rule{
 	ID:        "arch/entrypoint-and-pkg-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` imports context root packages and `internal/pkg`; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
+	Checks:    "`cmd/*` and every package outside the contexts import context root packages, leaving a context's layers to the context; `cmd/*` imports `internal/pkg` too; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -28,6 +28,17 @@ var entrypointAndPkgIsolation = Rule{
 				Design:    "The entry point reaches inside a context, so the context module is bypassed",
 				Principle: "a context exposes itself to the entry point through its module",
 				Change:    "Export what the entry needs from the context's fx.Module and add the module to the entry's module list",
+			},
+		},
+		{
+			from: func(s Source) bool { return unplaced(s.Role) },
+			to: func(_ Source, t Target) bool {
+				return t.Role.Area == project.AreaBusiness && t.Role.Context != "" && t.Role.Layer != project.LayerRoot
+			},
+			Guidance: Guidance{
+				Design:    "A package outside the context reaches inside it, so the context's model has a second owner",
+				Principle: "a context exposes itself to the rest of the service through its module and its published contracts",
+				Change:    "Move the code into the layer of the context that owns the responsibility, or provide what the package needs from the context's fx.Module",
 			},
 		},
 		{

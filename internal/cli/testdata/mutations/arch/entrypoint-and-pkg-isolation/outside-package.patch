@@ -1,0 +1,15 @@
+want: internal/reporting imports example\.com/acme/shop/internal/business/order/domain\. A package outside the context reaches inside it
+
+diff --git a/internal/reporting/reporting.go b/internal/reporting/reporting.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/reporting/reporting.go
+@@ -0,0 +1,7 @@
++// Package reporting summarises orders for operators.
++package reporting
++
++import "example.com/acme/shop/internal/business/order/domain"
++
++// Summary describes one order.
++func Summary(order *domain.Order) string { return order.ID }

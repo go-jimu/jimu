@@ -1,0 +1,61 @@
+want: application\.Atomic\.Atomically runs the callback that saves the aggregate or dispatches its events
+also: ddd/no-wrapper-for-adopted-contracts only an interface the rules cannot follow hides the transaction from them, and one whose single method has the signature of Within restates the Transactor
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..48cff3e 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -8,6 +8,8 @@
+ package application
+ 
+ import (
++	"context"
++
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/go-jimu/components/event"
+ 	"github.com/go-jimu/components/transaction"
+@@ -15,7 +17,7 @@ import (
+ 
+ // Application is the order context's write side, called by Transport adapters.
+ type Application struct {
+-	transactor transaction.Transactor
++	transactor Atomic
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
+ }
+@@ -27,8 +29,21 @@ func NewApplication(
+ 	dispatcher event.Dispatcher,
+ ) *Application {
+ 	return &Application{
+-		transactor: transactor,
++		transactor: atomic{transactor: transactor},
+ 		repository: repository,
+ 		dispatcher: dispatcher,
+ 	}
+ }
++
++// Atomic runs fn in one transaction.
++type Atomic interface {
++	Atomically(ctx context.Context, fn func(ctx context.Context) error) error
++}
++
++type atomic struct {
++	transactor transaction.Transactor
++}
++
++func (a atomic) Atomically(ctx context.Context, fn func(ctx context.Context) error) error {
++	return a.transactor.Within(ctx, fn)
++}
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..68b0911 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -17,7 +17,7 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	err = a.transactor.Within(ctx, func(ctx context.Context) error {
++	err = a.transactor.Atomically(ctx, func(ctx context.Context) error {
+ 		if err := a.repository.Save(ctx, order); err != nil {
+ 			return err
+ 		}

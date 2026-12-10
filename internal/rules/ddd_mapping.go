@@ -15,7 +15,7 @@ const mappingPrinciple = "a mapping translates values between models, and its ca
 var pureMapping = Rule{
 	ID:        "ddd/pure-mapping",
 	Kind:      KindDesign,
-	Checks:    "a mapping (a function whose inputs, receiver included, are only values of one representation, a domain type or a DTO or data object, and whose result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; application maps aggregates to DTOs, and a mapping that returns an aggregate from an application type obtains it from a factory; test support packages (`*test`) are exempt",
+	Checks:    "a mapping (a function between a domain type and a DTO or data object: its inputs, receiver included, are only values of one side and its result is the other, plus an optional error) maps values only: Repositories, Transactors and I/O live in its callers; a function from a data object to a query read model has a domain type on neither side and lies outside the rule; application maps aggregates to DTOs, and a mapping that returns an aggregate from an application type obtains it from a factory; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,

@@ -1,0 +1,70 @@
+want: the Port call domain\.Notifier\.NotifyCreated runs inside a transaction callback
+also: ddd/no-wrapper-for-adopted-contracts the use case opens its transaction through an interface restating Transactor.Within, the rewrite this patch makes before the violation to show that the transaction stays visible
+
+diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
+index b968a01..7802c8f 100644
+--- a/internal/business/order/application/application.go
++++ b/internal/business/order/application/application.go
+@@ -8,21 +8,23 @@
+ package application
+ 
+ import (
++	"context"
++
+ 	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/go-jimu/components/event"
+-	"github.com/go-jimu/components/transaction"
+ )
+ 
+ // Application is the order context's write side, called by Transport adapters.
+ type Application struct {
+-	transactor transaction.Transactor
++	transactor UnitOfWork
+ 	repository domain.Repository
+ 	dispatcher event.Dispatcher
++	notifier   domain.Notifier
+ }
+ 
+ // NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+ func NewApplication(
+-	transactor transaction.Transactor,
++	transactor UnitOfWork,
+ 	repository domain.Repository,
+ 	dispatcher event.Dispatcher,
+ ) *Application {
+@@ -32,3 +34,8 @@ func NewApplication(
+ 		dispatcher: dispatcher,
+ 	}
+ }
++
++// UnitOfWork runs fn in one transaction.
++type UnitOfWork interface {
++	Within(ctx context.Context, fn func(ctx context.Context) error) error
++}
+diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
+index a94741d..56119bc 100644
+--- a/internal/business/order/application/create.go
++++ b/internal/business/order/application/create.go
+@@ -21,6 +21,9 @@ func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order,
+ 		if err := a.repository.Save(ctx, order); err != nil {
+ 			return err
+ 		}
++		if err := a.notifier.NotifyCreated(ctx, order.ID); err != nil {
++			return err
++		}
+ 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+ 	})
+ 	if err != nil {
+diff --git a/internal/business/order/domain/repository.go b/internal/business/order/domain/repository.go
+index 642e948..a42ab49 100644
+--- a/internal/business/order/domain/repository.go
++++ b/internal/business/order/domain/repository.go
+@@ -9,3 +9,8 @@ type Repository interface {
+ 	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+ 	Save(context.Context, *Order) error
+ }
++
++// Notifier is the Port to the notification service.
++type Notifier interface {
++	NotifyCreated(ctx context.Context, id string) error
++}

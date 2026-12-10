@@ -107,7 +107,7 @@ func typeSpecs(files []*ast.File) []*ast.TypeSpec {
 var noWrapperForAdoptedContracts = Rule{
 	ID:        "ddd/no-wrapper-for-adopted-contracts",
 	Kind:      KindDesign,
-	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them",
+	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them; an interface whose one method has the signature of `Within` under another name restates the Transactor (heuristic: a port that runs a callback for another purpose, such as under a lock, is reported too)",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -120,6 +120,8 @@ var adoptedContracts = map[string]string{
 	"Publish(context.Context, github.com/go-jimu/components/message.Message) error":                                                "message.Publisher",
 	"Enqueue(context.Context, github.com/go-jimu/components/task.Task, ...github.com/go-jimu/components/task.EnqueueOption) error": "task.Enqueuer",
 }
+
+const transactorSignature = "(context.Context, func(context.Context) error) error"
 
 func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role) {
 	if pass.TypesInfo == nil || !m.Recognises(project.ComponentsModule) {
@@ -134,8 +136,15 @@ func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role)
 		if !ok || iface.NumMethods() != 1 {
 			continue
 		}
-		if adopted, ok := adoptedContracts[methodKey(iface.Method(0))]; ok {
-			reportAt(pass, ts.Name.Pos(), ts.Name.Name+" restates "+adopted, Guidance{
+		method := iface.Method(0)
+		adopted, ok := adoptedContracts[methodKey(method)]
+		found := ts.Name.Name + " restates " + adopted
+		if !ok && signatureKey(method.Signature()) == transactorSignature {
+			adopted, ok = "transaction.Transactor", true
+			found = ts.Name.Name + " restates transaction.Transactor, naming Within " + method.Name()
+		}
+		if ok {
+			reportAt(pass, ts.Name.Pos(), found, Guidance{
 				Design:    "The interface " + ts.Name.Name + " duplicates a contract the service adopted from components",
 				Principle: "an adopted component contract already is the port, shared by every context",
 				Change:    "Depend on " + adopted + " directly and delete " + ts.Name.Name,

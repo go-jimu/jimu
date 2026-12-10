@@ -1,5 +1,4 @@
 want: Transactor restates transaction\.Transactor
-also: outbox/dispatch-inside-tx a use case running Within through the restated interface leaves its transaction invisible to the rule, which tracks transaction.Transactor.Within, and every use case of the baseline saves and dispatches inside Within
 
 diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go
 index b968a01..d8b525a 100644

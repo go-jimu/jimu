@@ -25,3 +25,15 @@ document it shapes.
 - **Releases**: the branch prefix picks the version bump (`major/` or
   `breaking/` major, `release/` minor, anything else patch). The
   `CHANGELOG.md` heading is the version the merge will be tagged.
+
+## Principles
+
+1. Check finished work against the completion criteria. Don't double-check work you already verified.
+2. Review the finished work once. Don't review every tool call.
+3. Don't write out your reasoning.
+4. Work from the goal, the reasons behind it, and the completion criteria. Don't follow a fixed sequence of steps unless the order matters.
+5. Use general tools like shell or SQL. Keep a narrow tool only if it enforces a boundary.
+6. Delegate to a sub-agent only when it's worthwhile. Don't treat delegation as required.
+7. Plan around the real token limit. Don't stop early while the work is unfinished.
+8. Use elapsed time against the limit to pace the work.
+9. Don't add extra checks for IMPORTANT, MUST, or "be extra careful".

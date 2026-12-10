@@ -80,3 +80,33 @@ func (a *Application) Refund(ctx context.Context, id string) error {
 		})
 	})
 }
+
+// UnitOfWork restates the Transactor under its own method name.
+type UnitOfWork interface {
+	Within(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Atomic hides the transaction behind another name.
+type Atomic interface {
+	Atomically(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Ship saves and dispatches in a transaction opened through a restated Transactor.
+func (a *Application) Ship(ctx context.Context, work UnitOfWork, order *domain.Order) error {
+	return work.Within(ctx, func(ctx context.Context) error {
+		if err := a.orders.Save(ctx, order); err != nil { // allowed: the interface restates Transactor.Within
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+}
+
+// Return saves and dispatches in a callback whose caller the rules cannot recognise.
+func (a *Application) Return(ctx context.Context, atomic Atomic, order *domain.Order) error {
+	return atomic.Atomically(ctx, func(ctx context.Context) error { // want `application.Atomic.Atomically runs the callback that saves the aggregate or dispatches its events, and is no transaction jimu lint recognises`
+		if err := a.orders.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+}

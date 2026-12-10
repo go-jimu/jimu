@@ -37,7 +37,7 @@ func checkFSMFreeze(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 			if call, ok := n.(*ast.CallExpr); ok && isSymbol(calleeOf(pass.TypesInfo, call), "fsm.MustFreeze") && (!inRanges(packageLevel, call.Pos()) || inRanges(deferred, call.Pos())) {
 				reportAt(pass, call.Pos(), "fsm.MustFreeze runs inside a function", Guidance{
 					Design: "The machine is checked on each call, so a broken definition panics at its first use in a request instead of when the package loads",
-					Change: "Declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level in domain",
+					Change: "Declare var <agg>Machine = fsm.MustFreeze(new<Agg>Machine()) at package level, in the package that defines its transitions",
 				})
 			}
 			return true

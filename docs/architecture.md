@@ -215,7 +215,7 @@ mechanism and a new rule is usually a table row plus test data.
 | Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `tx/app-transactor-only` |
 | Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `ddd/no-infra-tags-in-domain` |
 | Registered value | argument N of a call: a constant or a zero-argument call returning one, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
-| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
+| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, also those of an interface method restating `Transactor.Within` or `inbox.Inbox`'s, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
@@ -388,6 +388,13 @@ fixture. The test applies the patch, runs every rule and requires that:
 - the rule reports a message matching the patch's `want: <regexp>` line;
 - no other rule reports, except those the patch names in
   `also: <rule> <reason>` lines, each of which must report.
+
+A patch may make a legal rewrite before its violation, such as opening the
+transaction through an interface that restates `Transactor.Within`, or
+binding a handler through a typed `Bind`. It shows that the rule still
+reports where its recogniser has the least to read; a rule that goes quiet
+there has a defect that the other patches cannot show, since each of them
+starts from the shape the generators write.
 
 An `also:` line records an overlap that no rewrite of the patch removes; it
 is a statement about the rule set, and the reason says why two rules read

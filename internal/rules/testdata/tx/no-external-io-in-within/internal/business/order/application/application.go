@@ -171,3 +171,18 @@ func (a *Application) Keep(ctx context.Context, store Store, order *domain.Order
 		return store.Save(ctx, order) // allowed: Save is the Repository's method, promoted through the embedding
 	})
 }
+
+// UnitOfWork restates the Transactor.
+type UnitOfWork interface {
+	Within(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Settle notifies inside a transaction opened through a restated Transactor.
+func (a *Application) Settle(ctx context.Context, work UnitOfWork, order *domain.Order) error {
+	return work.Within(ctx, func(ctx context.Context) error {
+		if err := a.notifier.NotifyCancelled(ctx, order.ID); err != nil { // want `the Port call application.NotificationPort.NotifyCancelled runs inside a transaction callback`
+			return err
+		}
+		return a.orders.Save(ctx, order)
+	})
+}

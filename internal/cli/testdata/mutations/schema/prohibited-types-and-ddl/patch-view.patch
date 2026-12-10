@@ -1,0 +1,12 @@
+want: migrations/mysql/patches/0003_order_names\.sql has CREATE VIEW
+
+diff --git a/migrations/mysql/patches/0003_order_names.sql b/migrations/mysql/patches/0003_order_names.sql
+new file mode 100644
+index 0000000..a34a8e5
+--- /dev/null
++++ b/migrations/mysql/patches/0003_order_names.sql
+@@ -0,0 +1,4 @@
++-- Intent: list order names for reports.
++-- Compatibility: additive.
++-- Reversal: DROP VIEW `order_names`.
++CREATE VIEW `order_names` AS SELECT `id`, `name` FROM `order`;

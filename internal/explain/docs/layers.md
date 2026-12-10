@@ -14,6 +14,9 @@ packages below a layer are named after what they own.
 An import against the inward direction shows a concept or port in the wrong
 layer. Which layer owns what the import reaches for? A business concept
 becomes a domain type, a capability a port that infrastructure implements.
+A context importing a package outside the contexts and `internal/pkg`
+shares code that has no owner: a business concept moves into the context
+that owns it, runtime into `internal/pkg`, a small tool next to its caller.
 
 ## arch/domain-denylist
 
@@ -37,8 +40,9 @@ adapter forming. Which existing adapter should this code go through?
 
 ## arch/entrypoint-and-pkg-isolation
 
-`cmd` reaching into a layer package, or `internal/pkg` importing a context,
-puts context-specific code into shared wiring. Which context owns it? Export
+`cmd` or any package outside a context reaching into a layer package, or
+`internal/pkg` importing a context, puts context-specific code into shared
+wiring. Which context owns it? Export
 it from that context's module, which registers it with the runtime. A
 message contract from another module, such as the identity contract its
 issuer publishes, is the runtime's to use; an RPC contract from another
@@ -84,7 +88,8 @@ a port method returns, such as a subscription, may have `Close`.
 A local interface restating `Within`, `Publish` or `Enqueue` duplicates an
 adopted port. Does the use case need more than that method? Use the
 components interface directly when it needs exactly that; fakes and `tx/*`
-rules recognise its symbol.
+rules recognise its symbol. The `tx/*` rules follow an interface restating
+`Within` by that name, and lose the transaction behind any other name.
 
 ## wiring/context-module-shape
 
@@ -99,6 +104,8 @@ there, and list it in the entry's fx options, as `jimu add` generates both.
 
 A handler type the module provides and leaves out of every `fx.Invoke`
 registration (`Register*Handler`, `Bind`, `Subscribe`) receives nothing at
-runtime. Which entry point should reach it? Register it with that
+runtime. A type is a handler by the registration interface it implements
+or by a method a typed `Bind` takes, such as
+`Handle(ctx, message.Message, *Payload) error`. Which entry point should reach it? Register it with that
 function in an `fx.Invoke` of the context root package, as the generated
 handlers are bound.

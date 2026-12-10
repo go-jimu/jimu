@@ -10,7 +10,7 @@ import (
 var dispatchInsideTx = Rule{
 	ID:        "outbox/dispatch-inside-tx",
 	Kind:      KindDesign,
-	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`",
+	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, also opened through an interface restating `Transactor.Within`; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -35,18 +35,44 @@ var dispatchInsideTx = Rule{
 			for _, s := range saves {
 				saveRegions[r.RegionOf(s)] = true
 			}
+			unknown := map[ssa.CallInstruction]bool{}
 			for _, d := range dispatches {
 				if region := r.RegionOf(d); region == nil || !saveRegions[region] {
-					rep.report(d.Pos(), "DispatchAll runs outside the transaction that saves the aggregate", g)
+					if !reportUnknownOpener(rep, unknown, d) {
+						rep.report(d.Pos(), "DispatchAll runs outside the transaction that saves the aggregate", g)
+					}
 				}
 			}
 			for _, s := range saves {
-				if r.RegionOf(s) == nil {
+				if r.RegionOf(s) == nil && !reportUnknownOpener(rep, unknown, s) {
 					rep.report(s.Pos(), "Save runs outside the transaction that dispatches the aggregate's events", g)
 				}
 			}
 		}
 	}),
+}
+
+// reportUnknownOpener reports, once for each call in seen, the call that runs site's func literal when that call is no transaction the rules know, and reports whether site lies in such a func literal.
+func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site ssa.CallInstruction) bool {
+	for fn := site.Parent(); fn != nil; fn = fn.Parent() {
+		open := handedTo(fn)
+		if open == nil {
+			continue
+		}
+		if kind, _, _ := txCallback(open); kind != 0 {
+			return false
+		}
+		if !seen[open] {
+			seen[open] = true
+			rep.report(open.Pos(), siteName(open.Common())+" runs the callback that saves the aggregate or dispatches its events, and is no transaction jimu lint recognises", Guidance{
+				Design:    "The use case opens its transaction through its own abstraction, so nothing shows that the events and the aggregate commit together",
+				Principle: "a Domain Event commits with the aggregate that raised it, in a transaction the adopted Transactor opens",
+				Change:    "Open the transaction with transaction.Transactor.Within, or idempotency.DoWithin, and call Save and then DispatchAll inside its callback",
+			})
+		}
+		return true
+	}
+	return false
 }
 
 func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruction) {

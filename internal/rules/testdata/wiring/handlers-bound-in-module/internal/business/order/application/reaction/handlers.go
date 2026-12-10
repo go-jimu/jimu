@@ -27,3 +27,6 @@ func NewShipping() *Shipping { return &Shipping{} }
 
 // Name keys the handler's records.
 func (*Shipping) Name() string { return "order.shipping" }
+
+// Handle handles the event.
+func (h *Shipping) Handle(ctx context.Context, placed domain.OrderPlaced) error { return nil }
