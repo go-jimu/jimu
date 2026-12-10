@@ -53,8 +53,19 @@ func TestGetServesTheReadModel(t *testing.T) {
 // A missing [[.Aggregate]] reaches the client as NotFound.
 func TestGetMapsNotFoundToConnectCode(t *testing.T) {
 	_, err := newClient(t, &queryRepositoryStub{err: domain.Err[[.Aggregate]]NotFound}).
-		Get(context.Background(), &[[.Message.Alias]].GetRequest{Id: "missing"})
+		Get(context.Background(), &[[.Message.Alias]].GetRequest{Id: "0197e113-98c8-7c96-a6cd-1d1fc868825a"})
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("Connect code = %s, want %s (error: %v)", connect.CodeOf(err), connect.CodeNotFound, err)
+	}
+}
+
+// An id that is not a UUID is rejected as InvalidArgument.
+func TestGetRejectsAnIDThatIsNoUUID(t *testing.T) {
+	for _, id := range []string{"", "missing"} {
+		_, err := newClient(t, &queryRepositoryStub{}).
+			Get(context.Background(), &[[.Message.Alias]].GetRequest{Id: id})
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("Get(%q) code = %s, want %s", id, connect.CodeOf(err), connect.CodeInvalidArgument)
+		}
 	}
 }

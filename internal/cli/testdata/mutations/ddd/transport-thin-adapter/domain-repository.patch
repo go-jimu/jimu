@@ -1,7 +1,7 @@
 want: internal/business/order/transport/connectrpc uses domain\.Repository
 
 diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
-index c35326f..457d965 100644
+index 31d4320..42892f0 100644
 --- a/internal/business/order/transport/connectrpc/handler.go
 +++ b/internal/business/order/transport/connectrpc/handler.go
 @@ -11,6 +11,7 @@ import (
@@ -9,10 +9,10 @@ index c35326f..457d965 100644
  	"example.com/acme/shop/internal/business/order/application"
  	"example.com/acme/shop/internal/business/order/application/query"
 +	"example.com/acme/shop/internal/business/order/domain"
+ 	"github.com/google/uuid"
  	"github.com/samber/oops"
  )
- 
-@@ -18,13 +19,14 @@ import (
+@@ -19,13 +20,14 @@ import (
  type Handler struct {
  	application *application.Application
  	queries     *query.Orders
@@ -29,12 +29,12 @@ index c35326f..457d965 100644
  }
  
  // Create maps the request to CreateOrder.
-@@ -41,9 +43,9 @@ func (h *Handler) Get(ctx context.Context, request *orderv1.GetRequest) (*orderv
- 	if request.GetId() == "" {
- 		return nil, invalidArgument(oops.With("field", "id").New("id is required"))
+@@ -43,9 +45,9 @@ func (h *Handler) Get(ctx context.Context, request *orderv1.GetRequest) (*orderv
+ 	if err != nil {
+ 		return nil, invalidArgument(oops.With("field", "id").Public("id must be a UUID").Wrap(err))
  	}
--	result, err := h.queries.Get(ctx, request.GetId())
-+	order, err := h.orders.Get(ctx, request.GetId())
+-	result, err := h.queries.Get(ctx, id.String())
++	order, err := h.orders.Get(ctx, id.String())
  	if err != nil {
  		return nil, mapError(err)
  	}
@@ -42,7 +42,7 @@ index c35326f..457d965 100644
 +	return &orderv1.GetResponse{Order: &orderv1.Order{Id: order.ID, Name: order.Name}}, nil
  }
 diff --git a/internal/business/order/transport/connectrpc/handler_test.go b/internal/business/order/transport/connectrpc/handler_test.go
-index 41b83d9..4ff8db8 100644
+index eaa3d4b..315dcf1 100644
 --- a/internal/business/order/transport/connectrpc/handler_test.go
 +++ b/internal/business/order/transport/connectrpc/handler_test.go
 @@ -28,7 +28,7 @@ func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error)

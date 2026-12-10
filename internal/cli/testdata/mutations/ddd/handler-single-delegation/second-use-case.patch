@@ -1,10 +1,10 @@
 want: Create calls a second use case on one path, query\.Orders\.Get
 
 diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
-index c35326f..6d3eb7e 100644
+index 31d4320..52f4ee4 100644
 --- a/internal/business/order/transport/connectrpc/handler.go
 +++ b/internal/business/order/transport/connectrpc/handler.go
-@@ -29,11 +29,15 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
+@@ -30,11 +30,15 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
  
  // Create maps the request to CreateOrder.
  func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
@@ -21,4 +21,4 @@ index c35326f..6d3eb7e 100644
 +	return &orderv1.CreateResponse{Order: readModelToProto(result)}, nil
  }
  
- // Get maps the request to the Orders.Get query.
+ // Get maps the request to the Orders.Get query, rejecting an id that is not a UUID and passing its canonical form, which a repository takes as the key.

@@ -11,6 +11,7 @@ import (
 	[[.ConnectImport]]
 	"[[.Module]]/internal/business/[[.Name]]/application"
 	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"github.com/google/uuid"
 	"github.com/samber/oops"
 )
 
@@ -36,12 +37,13 @@ func (h *Handler) Create(ctx context.Context, request *[[.Message.Alias]].Create
 	return &[[.Message.Alias]].CreateResponse{[[.Aggregate]]: [[.Var]]ToProto(result)}, nil
 }
 
-// Get maps the request to the [[.Plural]].Get query.
+// Get maps the request to the [[.Plural]].Get query, rejecting an id that is not a UUID and passing its canonical form, which a repository takes as the key.
 func (h *Handler) Get(ctx context.Context, request *[[.Message.Alias]].GetRequest) (*[[.Message.Alias]].GetResponse, error) {
-	if request.GetId() == "" {
-		return nil, invalidArgument(oops.With("field", "id").New("id is required"))
+	id, err := uuid.Parse(request.GetId())
+	if err != nil {
+		return nil, invalidArgument(oops.With("field", "id").Public("id must be a UUID").Wrap(err))
 	}
-	result, err := h.queries.Get(ctx, request.GetId())
+	result, err := h.queries.Get(ctx, id.String())
 	if err != nil {
 		return nil, mapError(err)
 	}

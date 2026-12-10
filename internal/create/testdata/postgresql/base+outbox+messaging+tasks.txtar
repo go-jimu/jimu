@@ -356,6 +356,12 @@ postgresql:
   min-conns: 2
   max-idle-time: ${POSTGRESQL_MAX_IDLE_TIME:5m}
   max-lifetime: ${POSTGRESQL_MAX_LIFETIME:30m}
+  # PostgreSQL ends a session whose transaction waits this long for its next
+  # statement, and a statement that runs this long; 0 turns one off.
+  # statement-timeout is the backstop behind the caller's deadline, so it
+  # stays above every handler-timeout.
+  idle-in-transaction-timeout: ${POSTGRESQL_IDLE_IN_TRANSACTION_TIMEOUT:30s}
+  statement-timeout: ${POSTGRESQL_STATEMENT_TIMEOUT:30s}
 connect:
   # Serves every contract; the gateway's routes decide which leave the
   # deployment.
@@ -1424,6 +1430,19 @@ func TestOptionValidate(t *testing.T) {
 // Times are TIMESTAMPTZ columns and time.Time fields; PostgreSQL keeps
 // microseconds, and a scanned time is in the local time zone.
 //
+// Every connection sets its session. The time zone is UTC, so SQL that casts
+// a TIMESTAMPTZ, such as created_at::date, computes UTC days on any server.
+// idle-in-transaction-timeout ends a session whose transaction waits that
+// long for its next statement, which frees its row locks and lets vacuum go
+// on. statement-timeout ends a statement that runs that long: ctx ends a
+// statement at the caller's deadline, and this is the backstop for a path
+// without one, so it stays above handler-timeout. lock_timeout stays unset:
+// a schema patch sets it for its own DDL. The three travel as startup
+// parameters, which override the defaults of the server, the database and the
+// role. A pooler in transaction mode, such as PgBouncer, refuses a startup
+// parameter it does not track: have it track the two timeouts, or have it
+// ignore them and set them with ALTER ROLE ... SET.
+//
 // The pool stays open on stop: PostgreSQL rolls back any transaction still
 // open when the process exits, so closing the pool would only wait on, or
 // close under, work still draining.
@@ -1441,6 +1460,7 @@ package database
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net"
 	"net/url"
 	"slices"
@@ -1469,6 +1489,10 @@ type Option struct {
 	MinConns    int    `json:"min-conns" yaml:"min-conns" toml:"min-conns"`
 	MaxIdleTime string `json:"max-idle-time" yaml:"max-idle-time" toml:"max-idle-time"`
 	MaxLifetime string `json:"max-lifetime" yaml:"max-lifetime" toml:"max-lifetime"`
+	// IdleInTransactionTimeout and StatementTimeout are whole milliseconds; 0
+	// turns one off.
+	IdleInTransactionTimeout string `json:"idle-in-transaction-timeout" yaml:"idle-in-transaction-timeout" toml:"idle-in-transaction-timeout"`
+	StatementTimeout         string `json:"statement-timeout" yaml:"statement-timeout" toml:"statement-timeout"`
 }
 
 var sslModes = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
@@ -1506,7 +1530,27 @@ func (o Option) Validate() error {
 			With("value", o.MaxLifetime).
 			Wrap(err)
 	}
+	if _, err := sessionTimeout("idle-in-transaction-timeout", o.IdleInTransactionTimeout); err != nil {
+		return err
+	}
+	if _, err := sessionTimeout("statement-timeout", o.StatementTimeout); err != nil {
+		return err
+	}
 	return nil
+}
+
+// sessionTimeout returns value, a Go duration, as the milliseconds PostgreSQL
+// reads, refusing one that is negative or not whole milliseconds.
+func sessionTimeout(option, value string) (string, error) {
+	errs := oops.With("option", option).With("value", value)
+	timeout, err := time.ParseDuration(value)
+	if err != nil {
+		return "", errs.Wrap(err)
+	}
+	if timeout < 0 || timeout%time.Millisecond != 0 {
+		return "", errs.Errorf("postgresql %s must be whole milliseconds, 0 or more", option)
+	}
+	return strconv.FormatInt(timeout.Milliseconds(), 10), nil
 }
 
 // ConnString returns the option's connection URL, which escapes the user,
@@ -1520,6 +1564,23 @@ func (o Option) ConnString() string {
 		RawQuery: url.Values{"sslmode": {o.SSLMode}}.Encode(),
 	}
 	return u.String()
+}
+
+// sessionParams returns the runtime parameters every connection starts with.
+func (o Option) sessionParams() (map[string]string, error) {
+	idleInTransaction, err := sessionTimeout("idle-in-transaction-timeout", o.IdleInTransactionTimeout)
+	if err != nil {
+		return nil, err
+	}
+	statement, err := sessionTimeout("statement-timeout", o.StatementTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		"timezone":                            "UTC",
+		"idle_in_transaction_session_timeout": idleInTransaction,
+		"statement_timeout":                   statement,
+	}, nil
 }
 
 // NewPool creates the shared connection pool, traced with tracerProvider, and
@@ -1550,6 +1611,11 @@ func NewPool(
 			With("value", option.MaxLifetime).
 			Wrap(err)
 	}
+	params, err := option.sessionParams()
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(config.ConnConfig.RuntimeParams, params)
 	config.MaxConns = int32(option.MaxConns)
 	config.MinConns = int32(option.MinConns)
 	config.MaxConnIdleTime = maxIdleTime
@@ -1619,6 +1685,7 @@ func TestOptionValidate(t *testing.T) {
 		Host: "localhost", Port: 5432, User: "postgres", Database: "jimu", SSLMode: "prefer",
 		MaxConns: 12, MinConns: 2,
 		MaxIdleTime: "5m", MaxLifetime: "30m",
+		IdleInTransactionTimeout: "30s", StatementTimeout: "0",
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
@@ -1634,6 +1701,19 @@ func TestOptionValidate(t *testing.T) {
 	invalid.SSLMode = "on"
 	if err := invalid.Validate(); err == nil {
 		t.Fatal("Validate() error = nil for an ssl-mode libpq does not know")
+	}
+
+	for _, timeout := range []string{"", "30", "-1s", "1500us"} {
+		invalid = valid
+		invalid.StatementTimeout = timeout
+		if err := invalid.Validate(); err == nil {
+			t.Fatalf("Validate() error = nil for statement-timeout %q", timeout)
+		}
+		invalid = valid
+		invalid.IdleInTransactionTimeout = timeout
+		if err := invalid.Validate(); err == nil {
+			t.Fatalf("Validate() error = nil for idle-in-transaction-timeout %q", timeout)
+		}
 	}
 }
 
@@ -1893,7 +1973,7 @@ var physicalChecks = []physicalCheck{
 		 AND a.attnum > 0 AND NOT a.attisdropped
 		 AND (t.typname IN ('float4', 'float8', 'money', 'timestamp', 'timetz', 'bpchar', 'varchar') OR t.typtype = 'e')
 		 ORDER BY c.relname, a.attnum`,
-		"column %s.%s is %s; columns hold NUMERIC or integers for numbers, a SMALLINT code or TEXT for a choice, TIMESTAMPTZ or DATE for time, and TEXT with a CHECK on char_length for text: change its type",
+		"column %s.%s is %s; columns hold NUMERIC or integers for numbers, a SMALLINT code or TEXT for a choice, TIMESTAMPTZ or DATE for time, UUID for a UUID, and TEXT with a CHECK on char_length for text: change its type",
 	},
 	{
 		`SELECT c.relname, a.attname
@@ -2325,14 +2405,14 @@ COMMENT ON COLUMN account.email IS 'Email address';
 -- internal/pkg/database/postgrestest/testdata/replay/base.sql --
 -- schema.sql at the merge-base: account without email.
 CREATE TABLE account (
-  id TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36)
+  id UUID NOT NULL PRIMARY KEY
 );
 COMMENT ON TABLE account IS 'Account';
 COMMENT ON COLUMN account.id IS 'Account UUIDv7';
 -- internal/pkg/database/postgrestest/testdata/replay/consistent.sql --
 -- schema.sql that the patch builds.
 CREATE TABLE account (
-  id    TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  id    UUID NOT NULL PRIMARY KEY,
   email TEXT NOT NULL DEFAULT '' CHECK (char_length(email) <= 48)
 );
 COMMENT ON TABLE account IS 'Account';
@@ -2341,7 +2421,7 @@ COMMENT ON COLUMN account.email IS 'Email address';
 -- internal/pkg/database/postgrestest/testdata/replay/inconsistent.sql --
 -- schema.sql that widened email without a patch saying so.
 CREATE TABLE account (
-  id    TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  id    UUID NOT NULL PRIMARY KEY,
   email TEXT NOT NULL DEFAULT '' CHECK (char_length(email) <= 64)
 );
 COMMENT ON TABLE account IS 'Account';
@@ -2386,6 +2466,103 @@ CREATE TRIGGER payment_touch BEFORE INSERT ON payment FOR EACH ROW EXECUTE FUNCT
 CREATE VIEW payment_total AS SELECT account_id, SUM(amount) AS total FROM payment GROUP BY account_id;
 
 CREATE PROCEDURE payment_purge() LANGUAGE sql AS $$ DELETE FROM payment WHERE state = 'paid' $$;
+-- internal/pkg/database/session_integration_test.go --
+//go:build integration
+
+package database
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/fx/fxtest"
+)
+
+// Every connection runs in UTC with the option's timeouts, over a role whose
+// defaults say otherwise, and PostgreSQL enforces both timeouts.
+func TestPostgreSQLSessionSettings(t *testing.T) {
+	ctx := context.Background()
+	container, err := postgres.Run(ctx, "postgres:18-alpine",
+		postgres.WithDatabase("jimu"),
+		postgres.WithUsername("jimu"),
+		postgres.WithPassword("jimu"),
+		postgres.BasicWaitStrategies(),
+	)
+	testcontainers.CleanupContainer(t, container)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := container.Host(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := container.MappedPort(ctx, "5432/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lifecycle := fxtest.NewLifecycle(t)
+	pool, err := NewPool(lifecycle, Option{
+		Host: host, Port: int(port.Num()), User: "jimu", Password: "jimu", Database: "jimu", SSLMode: "disable",
+		MaxConns: 2, MinConns: 0, MaxIdleTime: "1m", MaxLifetime: "1m",
+		IdleInTransactionTimeout: "500ms", StatementTimeout: "200ms",
+	}, slog.New(slog.DiscardHandler), noop.NewTracerProvider())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifecycle.RequireStart()
+	t.Cleanup(pool.Close)
+
+	for _, statement := range []string{
+		`ALTER ROLE jimu SET timezone = 'Asia/Shanghai'`,
+		`ALTER ROLE jimu SET idle_in_transaction_session_timeout = '1h'`,
+		`ALTER ROLE jimu SET statement_timeout = '1h'`,
+	} {
+		if _, err = pool.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool.Reset()
+
+	for parameter, want := range map[string]string{
+		"timezone":                            "UTC",
+		"idle_in_transaction_session_timeout": "500ms",
+		"statement_timeout":                   "200ms",
+	} {
+		var got string
+		if err = pool.QueryRow(ctx, "SELECT current_setting($1)", parameter).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s = %q, want %q", parameter, got, want)
+		}
+	}
+
+	var timeout *pgconn.PgError
+	if _, err = pool.Exec(ctx, "SELECT pg_sleep(5)"); !errors.As(err, &timeout) || timeout.Code != "57014" {
+		t.Errorf("a statement past statement-timeout: err = %v, want SQLSTATE 57014", err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, err = tx.Exec(ctx, "SELECT 1"); err == nil {
+		t.Error("a transaction idle past idle-in-transaction-timeout still runs statements")
+	}
+}
 -- internal/pkg/database/tracing.go --
 package database
 
@@ -2451,6 +2628,7 @@ func TestPostgreSQLTracesStatementsUnderCallerSpan(t *testing.T) {
 	pool, err := NewPool(lifecycle, Option{
 		Host: host, Port: int(port.Num()), User: user, Password: "jimu", Database: "jimu", SSLMode: "disable",
 		MaxConns: 2, MinConns: 0, MaxIdleTime: "1m", MaxLifetime: "1m",
+		IdleInTransactionTimeout: "30s", StatementTimeout: "30s",
 	}, slog.New(slog.DiscardHandler), provider)
 	if err != nil {
 		t.Fatal(err)
@@ -4323,7 +4501,11 @@ func exporting() bool {
 --
 -- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
 -- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
--- collation takes the database's, which compares case-sensitively.
+-- collation takes the database's, which compares case-sensitively. A UUID,
+-- such as an Aggregate's ID, is uuid: 16 bytes that compare byte for byte, so
+-- a UUIDv7 key sorts in creation order. A patch that alters a table sets
+-- lock_timeout before its DDL, so a statement that waits for its lock gives up
+-- instead of blocking every later query on the table.
 
 -- Owner: outbox
 -- Outbox records, one per transaction and must-run handler. Mirrors

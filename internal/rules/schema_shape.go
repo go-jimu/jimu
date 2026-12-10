@@ -59,7 +59,7 @@ var vocabularies = map[project.Database]vocabulary{
 		},
 	},
 	project.PostgreSQL: {
-		guide: "Columns hold NUMERIC or integers for numbers, a SMALLINT code or TEXT for a choice, TIMESTAMPTZ or DATE for time, and TEXT with a CHECK on char_length for text",
+		guide: "Columns hold NUMERIC or integers for numbers, a SMALLINT code or TEXT for a choice, TIMESTAMPTZ or DATE for time, UUID for a UUID, and TEXT with a CHECK on char_length for text",
 		replacements: map[string]string{
 			"float":       postgresqlNumber,
 			"double":      postgresqlNumber,

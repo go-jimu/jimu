@@ -1,5 +1,22 @@
 # Change log
 
+## v0.4.2
+
+- Changed: a new PostgreSQL service starts every connection's session in
+  UTC, with `idle-in-transaction-timeout` and `statement-timeout` in the
+  `postgresql` section of `defaults.yml` (30s each; `0` turns one off). An
+  existing service takes `internal/pkg/database/database.go` and the two
+  keys from a new one; behind a pooler in transaction mode, such as
+  PgBouncer, the pooler tracks or ignores the two startup parameters
+  (go-jimu/jimu#54).
+- Changed: on PostgreSQL, `jimu add context` keys the Aggregate's table by
+  `uuid` in place of `TEXT`, and `jimu explain
+  schema/prohibited-types-and-ddl` names `UUID` among the column types
+  (go-jimu/jimu#55).
+- Changed: the handler `jimu add context` writes for a local contract
+  answers `INVALID_ARGUMENT` to an `id` that is not a UUID, and passes the
+  UUID's canonical form to the query.
+
 ## v0.4.1
 
 - Changed: the go doc of `internal/pkg/database` in a new service states the
