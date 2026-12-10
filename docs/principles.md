@@ -24,11 +24,14 @@ go to the skeleton's `.golangci.yml`.
 A design rule's scope follows from what each layer is for. The vocabulary
 follows ddd-expert: a Domain-owned Port lives in `domain`, an Application
 Port (named with the `Port` suffix) in `application`, and each is
-implemented by a Port adapter in `infrastructure`. A Port's collaborator is
+implemented by a Port adapter in `infrastructure`. A Port's authority is
 the other context or system it reaches, known by the contract package or
-client module its adapter depends on. A context reaches each collaborator
-through one Port per layer, named after the collaborator, whose methods are
-that collaborator's capabilities.
+client module its adapter depends on. A context reaches each authority
+through one Port per layer, named after the authority, whose methods are
+that authority's capabilities. A decision that reads several aggregates
+and changes none is a Domain Service, a function of `domain`; a Policy,
+the reaction of a design to an event, is an Event Handler, a Message
+Handler or a task in code, so the word names nothing else here.
 
 Contracts and clients are judged by layer, never by file name or
 sub-package:
@@ -191,7 +194,7 @@ behaviour and makes it more available.
   imports net/http (net/http). The domain model describes how a capability
   is reached instead of what the business needs, so a port is missing:
   domain expresses business capabilities and rules in its own language.
-  Declare a Domain-owned Port named after the collaborator, with a method
+  Declare a Domain-owned Port named after the authority, with a method
   for each capability the domain needs (such as a Billing Port with
   Authorize), implement it with a Port adapter or repository in
   infrastructure, and inject it. See go tool jimu explain arch/domain-denylist.`

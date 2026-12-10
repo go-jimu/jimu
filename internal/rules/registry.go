@@ -58,7 +58,7 @@ var registry = []Rule{
 	transportThinAdapter,
 	portNoLifecycleMethods,
 	noWrapperForAdoptedContracts,
-	onePortPerCollaborator,
+	onePortPerAuthority,
 	oopsAtOrigin,
 	noPIIInLogsOrOops,
 	useCtxAndLoggingError,

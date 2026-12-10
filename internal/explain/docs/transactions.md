@@ -76,7 +76,7 @@ called before `Within`; an effect of the committed change runs after commit
 in a must-run Event Handler the outbox drives (see `best-effort-vs-must-run`).
 A Port whose writes belong to this database's transaction is a Repository
 and carries the `Repository` suffix on the interface the call is made on,
-such as one composed from a `Saver`; a policy the `domain` package implements, through a generic type too, is
+such as one composed from a `Saver`; a strategy the `domain` package implements, through a generic type too, is
 domain code and runs anywhere.
 
 ## outbox/dispatch-inside-tx

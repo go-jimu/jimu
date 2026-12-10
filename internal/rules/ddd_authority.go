@@ -16,17 +16,17 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
-var onePortPerCollaborator = Rule{
-	ID:        "ddd/one-port-per-collaborator",
+var onePortPerAuthority = Rule{
+	ID:        "ddd/one-port-per-authority",
 	Kind:      KindDesign,
-	Checks:    "a context reaches each collaborator, the other context, whose contracts count as one, or the system known by the client module, that its Port adapters read in the methods implementing the Port, through one Port per layer (domain, application) named after the collaborator; a Port that embeds another extends it; adapters reaching only `net/http` stay out of scope",
+	Checks:    "a context reaches each authority, the other context, whose contracts count as one, or the system known by the client module, that its Port adapters read in the methods implementing the Port, through one Port per layer (domain, application) named after the authority; a Port that embeds another extends it; adapters reaching only `net/http` stay out of scope",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
 	Scope:     ScopeGlobal,
 	Global: &Global{
 		Facts: portFactsAnalyzer,
-		Run:   runOnePortPerCollaborator,
+		Run:   runOnePortPerAuthority,
 	},
 }
 
@@ -44,14 +44,14 @@ type portDecl struct {
 }
 
 type portAdapter struct {
-	Ports         []string
-	Collaborators []string
+	Ports       []string
+	Authorities []string
 }
 
 func portFactsAnalyzer(m *project.Model) *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name:       "jimu_port_facts",
-		Doc:        "Records the Ports a context declares and the Ports and collaborators of its infrastructure adapters.",
+		Doc:        "Records the Ports a context declares and the Ports and authorities of its infrastructure adapters.",
 		ResultType: reflect.TypeFor[*portFacts](),
 		Run: func(pass *analysis.Pass) (any, error) {
 			f := &portFacts{}
@@ -112,7 +112,7 @@ func portAdapters(pass *analysis.Pass, m *project.Model, role project.Role) []po
 		if !ok || isPort(obj) {
 			continue
 		}
-		whole := collaboratorsOf(m, obj.Type())
+		whole := authoritiesOf(m, obj.Type())
 		if len(whole) == 0 {
 			continue
 		}
@@ -131,7 +131,7 @@ func portAdapters(pass *analysis.Pass, m *project.Model, role project.Role) []po
 			if len(reached) == 0 {
 				reached = whole
 			}
-			out = append(out, portAdapter{Ports: []string{port.Pkg().Path() + "." + port.Name()}, Collaborators: reached})
+			out = append(out, portAdapter{Ports: []string{port.Pkg().Path() + "." + port.Name()}, Authorities: reached})
 		}
 	}
 	return out
@@ -177,7 +177,7 @@ func methodDecls(pass *analysis.Pass) map[*types.TypeName]map[string]*ast.FuncDe
 	return out
 }
 
-// reachedBy returns the collaborators behind the fields of adapter that its methods implementing port read.
+// reachedBy returns the authorities behind the fields of adapter that its methods implementing port read.
 func reachedBy(pass *analysis.Pass, m *project.Model, adapter, port *types.TypeName, methods map[*types.TypeName]map[string]*ast.FuncDecl) []string {
 	iface := port.Type().Underlying().(*types.Interface)
 	found := map[string]bool{}
@@ -193,7 +193,7 @@ func reachedBy(pass *analysis.Pass, m *project.Model, adapter, port *types.TypeN
 			}
 			if s := pass.TypesInfo.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
 				if n := namedTypeOf(s.Recv()); n != nil && n.Obj() == adapter {
-					collectCollaborators(m, s.Obj().Type(), false, found)
+					collectAuthorities(m, s.Obj().Type(), false, found)
 				}
 			}
 			return true
@@ -202,14 +202,14 @@ func reachedBy(pass *analysis.Pass, m *project.Model, adapter, port *types.TypeN
 	return slices.Sorted(maps.Keys(found))
 }
 
-func collaboratorsOf(m *project.Model, t types.Type) []string {
+func authoritiesOf(m *project.Model, t types.Type) []string {
 	st, ok := t.Underlying().(*types.Struct)
 	if !ok {
 		return nil
 	}
 	found := map[string]bool{}
 	for i := range st.NumFields() {
-		collectCollaborators(m, st.Field(i).Type(), false, found)
+		collectAuthorities(m, st.Field(i).Type(), false, found)
 	}
 	out := make([]string, 0, len(found))
 	for a := range found {
@@ -219,25 +219,25 @@ func collaboratorsOf(m *project.Model, t types.Type) []string {
 	return out
 }
 
-func collectCollaborators(m *project.Model, t types.Type, pointer bool, found map[string]bool) {
+func collectAuthorities(m *project.Model, t types.Type, pointer bool, found map[string]bool) {
 	switch t := types.Unalias(t).(type) {
 	case *types.Pointer:
-		collectCollaborators(m, t.Elem(), true, found)
+		collectAuthorities(m, t.Elem(), true, found)
 	case *types.Slice:
-		collectCollaborators(m, t.Elem(), false, found)
+		collectAuthorities(m, t.Elem(), false, found)
 	case *types.Array:
-		collectCollaborators(m, t.Elem(), false, found)
+		collectAuthorities(m, t.Elem(), false, found)
 	case *types.Map:
-		collectCollaborators(m, t.Key(), false, found)
-		collectCollaborators(m, t.Elem(), false, found)
+		collectAuthorities(m, t.Key(), false, found)
+		collectAuthorities(m, t.Elem(), false, found)
 	case *types.Named:
-		if a := collaboratorOf(m, t, pointer); a != "" {
+		if a := authorityOf(m, t, pointer); a != "" {
 			found[a] = true
 		}
 	}
 }
 
-func collaboratorOf(m *project.Model, n *types.Named, pointer bool) string {
+func authorityOf(m *project.Model, n *types.Named, pointer bool) string {
 	pkg := n.Obj().Pkg()
 	if pkg == nil {
 		return ""
@@ -258,13 +258,13 @@ func collaboratorOf(m *project.Model, n *types.Named, pointer bool) string {
 	return "client module " + module
 }
 
-type collaboratorGroup struct {
-	context      string
-	layer        project.Layer
-	collaborator string
+type authorityGroup struct {
+	context   string
+	layer     project.Layer
+	authority string
 }
 
-func runOnePortPerCollaborator(_ *project.Model, facts []any) []Finding {
+func runOnePortPerAuthority(_ *project.Model, facts []any) []Finding {
 	ports := map[string]portDecl{}
 	var adapters []portAdapter
 	for _, f := range facts {
@@ -275,12 +275,12 @@ func runOnePortPerCollaborator(_ *project.Model, facts []any) []Finding {
 			adapters = append(adapters, pf.Adapters...)
 		}
 	}
-	groups := map[collaboratorGroup][]portDecl{}
+	groups := map[authorityGroup][]portDecl{}
 	for _, a := range adapters {
-		for _, collaborator := range a.Collaborators {
+		for _, authority := range a.Authorities {
 			for _, name := range a.Ports {
 				p, ok := ports[name]
-				g := collaboratorGroup{p.Context, p.Layer, collaborator}
+				g := authorityGroup{p.Context, p.Layer, authority}
 				if ok && !slices.ContainsFunc(groups[g], func(q portDecl) bool { return q.Name == name }) {
 					groups[g] = append(groups[g], p)
 				}
@@ -294,14 +294,14 @@ func runOnePortPerCollaborator(_ *project.Model, facts []any) []Finding {
 		}
 		sort.Slice(members, func(i, j int) bool { return members[i].Short < members[j].Short })
 		for _, p := range members {
-			findings = append(findings, Finding{Position: p.Position, Message: splitCollaboratorMessage(g, p, members)})
+			findings = append(findings, Finding{Position: p.Position, Message: splitAuthorityMessage(g, p, members)})
 		}
 	}
 	sort.Slice(findings, func(i, j int) bool { return findings[i].Message < findings[j].Message })
 	return findings
 }
 
-func splitCollaboratorMessage(g collaboratorGroup, p portDecl, members []portDecl) string {
+func splitAuthorityMessage(g authorityGroup, p portDecl, members []portDecl) string {
 	var others, all []string
 	for _, q := range members {
 		all = append(all, q.Short)
@@ -313,10 +313,10 @@ func splitCollaboratorMessage(g collaboratorGroup, p portDecl, members []portDec
 	if g.layer == project.LayerApplication {
 		kind, example = "Application Port", "BillingPort"
 	}
-	return Message(fmt.Sprintf("Port %s shares %s with %s", p.Short, g.collaborator, joinAnd(others)), Guidance{
-		Design:    "The Ports follow use cases instead of the collaborator, so one collaborator is split across several Ports",
-		Principle: "a Port is named after the collaborator it reaches and exposes that collaborator's capabilities as its methods",
-		Change:    fmt.Sprintf("Merge %s into one %s named after the collaborator (such as %s), with a method per capability, implemented by one adapter", joinAnd(all), kind, example),
+	return Message(fmt.Sprintf("Port %s shares %s with %s", p.Short, g.authority, joinAnd(others)), Guidance{
+		Design:    "The Ports follow use cases instead of the authority, so one authority is split across several Ports",
+		Principle: "a Port is named after the authority it reaches and exposes that authority's capabilities as its methods",
+		Change:    fmt.Sprintf("Merge %s into one %s named after the authority (such as %s), with a method per capability, implemented by one adapter", joinAnd(all), kind, example),
 	})
 }
 

@@ -3,7 +3,7 @@ package domain
 import "context"
 
 // Payments authorizes order payments.
-type Payments interface { // global `^Port domain\.Payments shares the billing context with domain\.Refunds\. .*Merge domain\.Payments and domain\.Refunds into one Domain-owned Port named after the collaborator`
+type Payments interface { // global `^Port domain\.Payments shares the billing context with domain\.Refunds\. .*Merge domain\.Payments and domain\.Refunds into one Domain-owned Port named after the authority`
 	Authorize(ctx context.Context, orderID string) error
 }
 
@@ -33,11 +33,11 @@ type Mailer interface { // allowed: adapters reaching only net/http are not judg
 }
 
 // OrderRepository stores orders.
-type OrderRepository interface { // allowed: persistence is no collaborator
+type OrderRepository interface { // allowed: persistence is no authority
 	Save(ctx context.Context, orderID string) error
 }
 
 // ShipmentRepository stores shipments.
-type ShipmentRepository interface { // allowed: persistence is no collaborator
+type ShipmentRepository interface { // allowed: persistence is no authority
 	SaveShipment(ctx context.Context, orderID string) error
 }

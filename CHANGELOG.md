@@ -10,6 +10,13 @@ ddd-expert's House Style leads to it instead of restating it
   either kind lives and how a best-effort one is bound.
 - Added: `explain transactions` says how a repository saves and loads an
   aggregate that spans several tables.
+- Changed: `ddd/one-port-per-collaborator` is `ddd/one-port-per-authority`,
+  and every document says authority for the other context or system a Port
+  reaches, the word ddd-expert's designs use. Rename the rule in the
+  exemptions of `jimu.lint.json`.
+- Added: `explain aggregate-boundaries` names the Domain Service, a
+  decision that reads several aggregates and changes none; it had called
+  every use case that loads several aggregates a boundary to redraw.
 - Changed: `docs/architecture.md` (Output contract) records what an agent
   product holds beside jimu and what it reads of jimu.
 

@@ -18,10 +18,13 @@ what it reads and writes in the same instant is one aggregate; what it
 only refers to is held by ID. A rule spanning aggregates ("at most three
 open orders per customer") moves into one aggregate that owns the count, or
 is checked against a read model and repaired by a compensating step,
-chosen by the cost of a rare violation. A second aggregate changes in a
-must-run Event Handler reacting to the first one's event. Frequent
-`ErrConcurrentModification` on one row, or a use case loading several
-aggregates to decide, means the boundary needs redrawing.
+chosen by the cost of a rare violation. A decision that reads several
+aggregates and changes none is a Domain Service: a function of `domain`
+that the use case hands the aggregates it loaded. A second aggregate
+changes in a must-run Event Handler reacting to the first one's event.
+Frequent `ErrConcurrentModification` on one row means the boundary needs
+redrawing, and a use case that decides between several aggregates itself
+holds a decision of a Domain Service or of one aggregate.
 
 ## ddd/change-through-methods
 
