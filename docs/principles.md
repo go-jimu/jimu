@@ -135,7 +135,15 @@ What lint expects of a service, independent of the directories `new` and
   that owns it (other contexts reach it through that context's contract), a
   format shared across services to a contract in the IDL repository, a small
   tool next to its caller or into its own library. There is no shared kernel
-  between contexts.
+  between contexts, for three reasons. A check can tell that a package
+  holds values alone, and cannot tell that every context owns the concept
+  together: a context accessor such as `PersonFrom(ctx)` uses the standard
+  library alone and still hands a use case an input its signature does not
+  show. Agents write the code, and a place for what two contexts both use
+  becomes where every such thing goes, so the boundary between contexts
+  wears away from there. And a value small enough to share is small enough
+  to repeat: two contexts each holding a two-field type repeat code, and
+  not a business meaning they must change together (go-jimu/jimu#31).
 - **Identity across services.** The caller's identity travels as a contract
   (published language) owned by the service that issues it. Inside a
   service one runtime module (such as `internal/pkg/actor`) verifies it,
