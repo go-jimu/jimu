@@ -1,6 +1,6 @@
 # Change log
 
-## v0.4.0
+## v0.3.6
 
 - Added: `arch/test-code-isolation` reports code the service runs on that
   imports a test support package (`*test`), `testing` or a test library
