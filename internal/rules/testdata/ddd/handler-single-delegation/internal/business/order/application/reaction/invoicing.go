@@ -7,6 +7,7 @@ import (
 	"github.com/go-jimu/components/event"
 
 	"example.com/svc/internal/business/order/application"
+	"example.com/svc/internal/business/order/domain"
 )
 
 // Invoicing is an event handler, recognised by the event.Handler it implements.
@@ -51,3 +52,26 @@ func (h *Shipping) Handle(ctx context.Context, e event.Event) {
 
 // Prepare marks the handler ready.
 func (h *Shipping) Prepare(ctx context.Context) { h.prepared = ctx.Err() == nil }
+
+// Reconciler has one event handler method among its use cases, recognised by the shape a typed Bind takes.
+type Reconciler struct {
+	app *application.Application
+}
+
+// OrderPlaced pays and ships in the method a Bind takes.
+func (r *Reconciler) OrderPlaced(ctx context.Context, e domain.OrderPlaced) error {
+	_ = r.app.Pay(ctx, e.OrderID)     // allowed
+	return r.app.Ship(ctx, e.OrderID) // want `OrderPlaced calls a second use case on one path, application.Application.Ship`
+}
+
+// Resync is a use case that owns its flow.
+func (r *Reconciler) Resync(ctx context.Context, id string) error {
+	_ = r.app.Pay(ctx, id)     // allowed
+	return r.app.Ship(ctx, id) // allowed: Resync is no handler method
+}
+
+// Replay calls the handler method's flow from a use case.
+func (h *Invoicing) Replay(ctx context.Context) {
+	_ = h.app.Pay(ctx, "id")  // allowed
+	_ = h.app.Ship(ctx, "id") // allowed: event.Handler declares Handle and Listening alone
+}

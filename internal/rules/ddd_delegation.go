@@ -12,7 +12,7 @@ import (
 var handlerSingleDelegation = Rule{
 	ID:        "ddd/handler-single-delegation",
 	Kind:      KindDesign,
-	Checks:    "every execution path through a transport method or event handler, the package's functions and the handler's own methods included, calls at most one use case, an exported Application or Query method taking `ctx` first, and a call in a loop counts as many; a func literal handed to other code is a handler of its own, and calls on a value that use case returned, such as a cursor's `Next(ctx)`, belong to that one call",
+	Checks:    "every execution path through a transport method or a handler method (one a registration interface declares or a typed `Bind` takes), the package's functions and the type's other methods it calls included, calls at most one use case, an exported Application or Query method taking `ctx` first, and a call in a loop counts as many; a func literal handed to other code is a handler of its own, and calls on a value that use case returned, such as a cursor's `Next(ctx)`, belong to that one call",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -35,7 +35,7 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		if fn.Parent() != nil || fn.Signature.Recv() == nil {
 			continue
 		}
-		if role.Layer != project.LayerTransport && !isHandlerType(fn.Signature.Recv().Type(), pass.Pkg) {
+		if role.Layer != project.LayerTransport && !isHandlerMethod(fn.Signature.Recv().Type(), fn.Name(), fn.Signature, pass.Pkg) {
 			continue
 		}
 		d := newDelegation(m, role, s.Pkg, fn)

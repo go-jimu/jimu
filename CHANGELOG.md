@@ -1,5 +1,17 @@
 # Change log
 
+## v0.3.2
+
+- Fixed: `ddd/handler-single-delegation` reported every method of an
+  Application type that has one method a typed `Bind` takes. Outside
+  transport it now checks the handler methods alone: the ones a
+  registration interface declares or a typed `Bind` takes
+  (go-jimu/jimu#33).
+- Fixed: `arch/layer-direction` and `arch/domain-denylist` advised a Port
+  for every import of `internal/pkg`. For a value without a runtime role
+  they now name the place it moves to, and `explain layers` says the same
+  (go-jimu/jimu#31).
+
 ## v0.3.1
 
 jimu is the one source for how a go-jimu service is written in Go, and

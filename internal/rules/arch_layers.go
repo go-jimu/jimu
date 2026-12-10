@@ -146,7 +146,7 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; a value without a runtime role moves to the context or library that owns it, and the command carries what transport read from a runtime module",
 			},
 		},
 		{
@@ -205,7 +205,7 @@ var domainDenylist = Rule{
 		{from: inLayer(project.LayerDomain), to: toArea(project.AreaPkg), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure",
+			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; a value without a runtime role moves into the domain that owns it or into its own library",
 		}},
 		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool { return toContract(s, t) && !otherTask(s, t) }, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",

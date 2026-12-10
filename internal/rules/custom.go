@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -67,6 +68,27 @@ func hasBoundMethod(t types.Type) bool {
 	for sel := range types.NewMethodSet(t).Methods() {
 		if f, ok := sel.Obj().(*types.Func); ok && f.Exported() && isBoundShape(f.Signature()) {
 			return true
+		}
+	}
+	return false
+}
+
+// isHandlerMethod reports whether the method name of t with signature sig is a handler: a registration interface t implements declares it, or it is exported with a shape a typed Bind takes.
+func isHandlerMethod(t types.Type, name string, sig *types.Signature, from *types.Package) bool {
+	if t == nil || isGeneratedClient(t) {
+		return false
+	}
+	if token.IsExported(name) && isBoundShape(sig) {
+		return true
+	}
+	for _, iface := range registrationInterfaces(t, from) {
+		if !types.Implements(t, iface) && !types.Implements(types.NewPointer(t), iface) {
+			continue
+		}
+		for m := range iface.Methods() {
+			if m.Name() == name {
+				return true
+			}
 		}
 	}
 	return false
