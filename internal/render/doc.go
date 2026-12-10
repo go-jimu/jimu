@@ -11,6 +11,8 @@
 // [[slot "name"]], which expands to every chosen layer's text for that slot
 // in layer order. Rendering fails when a layer fills a slot no template
 // opens, when two layers create one path, or when a .go file is not valid
-// Go; .go files come out gofmt-formatted. Text renders one template outside
-// any layer's files, such as a statement a command appends to a file.
+// Go; .go files come out gofmt-formatted. Files renders one layer's files
+// without slots, for a layer a command adds to a service that exists. Text
+// renders one template outside any layer's files, such as a statement a
+// command appends to a file.
 package render

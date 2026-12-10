@@ -102,12 +102,12 @@ func baselineService(t *testing.T) string {
 			t.Fatalf("jimu %v exit = %d\nstdout:\n%s\nstderr:\n%s", args, code, stdout.String(), stderr.String())
 		}
 	}
-	jimu("add", "order")
+	jimu("add", "context", "order")
 	commitAll(t, dir, "add order")
 	run(t, dir, "go", "mod", "edit", "-require=example.com/idl@v0.0.0", "-replace=example.com/idl="+filepath.Join(repo, "internal", "contract", "testdata", "idl"))
 	run(t, dir, "go", "get", "example.com/idl/gen/billing/v1")
 	commitAll(t, dir, "require the IDL module")
-	jimu("add", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
+	jimu("add", "context", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
 	commitAll(t, dir, "add billing")
 	return dir
 }

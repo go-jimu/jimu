@@ -98,7 +98,7 @@ lost the single place that composes the context; a `Module` that no entry
 under `cmd` composes leaves the context out of the process. Which module
 should own these providers, and which entry runs them? Declare one module
 in the root package as `var Module`, compose every layer's constructors
-there, and list it in the entry's fx options, as `jimu add` generates both.
+there, and list it in the entry's fx options, as `jimu add context` generates both.
 
 ## wiring/handlers-bound-in-module
 

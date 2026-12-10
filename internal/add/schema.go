@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/go-jimu/jimu/internal/plan"
 	"github.com/go-jimu/jimu/internal/render"
@@ -50,11 +51,63 @@ func tableChange(dir, schemaPath string, data Data) ([]byte, plan.File, error) {
 		Path: fmt.Sprintf("%s/%04d_create_%s.sql", patchDir, number, data.Name),
 		Data: append(header, text[create:]...),
 	}
-	schema := bytes.Clone(src)
-	if len(schema) > 0 && schema[len(schema)-1] != '\n' {
-		schema = append(schema, '\n')
+	return append(newlineTerminated(src), text...), patch, nil
+}
+
+// tables are the CREATE TABLE statements one capability adds to schema.sql, opening with a blank line and its "-- Owner:" comment.
+type tables struct {
+	capability string
+	sql        string
+}
+
+var createTable = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([A-Za-z0-9_]+)`?")
+
+// capabilityTables returns schema.sql with every capability's tables appended and one new patch per capability that creates them.
+func capabilityTables(dir, schemaPath string, added []tables, data capabilityData) ([]byte, []plan.File, error) {
+	src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(schemaPath))) //nolint:gosec // schema.sql of the service add runs in.
+	if err != nil {
+		return nil, nil, err
 	}
-	return append(schema, text...), patch, nil
+	present := map[string]bool{}
+	for _, m := range createTable.FindAllSubmatch(src, -1) {
+		present[string(m[1])] = true
+	}
+	patchDir := path.Join(path.Dir(schemaPath), "patches")
+	number, err := nextPatchNumber(filepath.Join(dir, filepath.FromSlash(patchDir)))
+	if err != nil {
+		return nil, nil, err
+	}
+	schema := newlineTerminated(src)
+	var patches []plan.File
+	for i, t := range added {
+		for _, m := range createTable.FindAllStringSubmatch(t.sql, -1) {
+			if present[m[1]] {
+				return nil, nil, usage.Wrap(fmt.Errorf("%s already creates the table %s, which %s adds, while the service lacks the capability's package; drop the table with a patch, then add the capability again", schemaPath, m[1], t.capability))
+			}
+		}
+		create := strings.Index(t.sql, "CREATE TABLE")
+		if create < 0 {
+			return nil, nil, fmt.Errorf("%s holds no CREATE TABLE for the patch", skeleton.Slot(t.capability, skeleton.SlotSchema))
+		}
+		header, err := render.Text(skeleton.FS, skeleton.CapabilityPatch(t.capability), data)
+		if err != nil {
+			return nil, nil, err
+		}
+		patches = append(patches, plan.File{
+			Path: fmt.Sprintf("%s/%04d_add_%s.sql", patchDir, number+i, t.capability),
+			Data: append(header, t.sql[create:]...),
+		})
+		schema = append(schema, t.sql...)
+	}
+	return schema, patches, nil
+}
+
+func newlineTerminated(src []byte) []byte {
+	out := bytes.Clone(src)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return out
 }
 
 // nextPatchNumber returns one more than the highest number that prefixes a patch in dir, or 1 when dir holds none.

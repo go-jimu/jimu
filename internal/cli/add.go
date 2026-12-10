@@ -9,13 +9,18 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/go-jimu/jimu/internal/add"
 )
 
-const addUsage = "Usage: jimu add [--aggregate <Name>] [--contract <import path> [--service <Service>]] [--cmd <entry>] [--db <database>] [--dry-run] [--json] <name>"
+const (
+	addUsage           = "Usage: jimu add context <name> [flags]\n       jimu add capability <capability> [--context <name>] [flags]"
+	addContextUsage    = "Usage: jimu add context [--aggregate <Name>] [--contract <import path> [--service <Service>]] [--cmd <entry>] [--db <database>] [--dry-run] [--json] <name>"
+	addCapabilityUsage = "Usage: jimu add capability [--context <name>] [--cmd <entry>] [--db <database>] [--dry-run] [--json] <outbox|idempotency|messaging|tasks>"
+)
 
 type addResult struct {
 	Name     string   `json:"name"`
@@ -28,7 +33,22 @@ type addResult struct {
 }
 
 func runAdd(env Env, args []string) int {
-	flags := flag.NewFlagSet("add", flag.ContinueOnError)
+	kinds := map[string]func(Env, []string) int{"context": runAddContext, "capability": runAddCapability}
+	for i, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if run, ok := kinds[arg]; ok {
+			return run(env, slices.Concat(args[:i], args[i+1:]))
+		}
+		break
+	}
+	err := errors.New("say what to add first: context or capability")
+	return report(env, "add", slices.Contains(args, "--json"), ExitUsage, fmt.Errorf("%w\n%s", err, addUsage))
+}
+
+func runAddContext(env Env, args []string) int {
+	flags := flag.NewFlagSet("add context", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	req := add.Request{Dir: cmp.Or(env.Dir, ".")}
 	flags.StringVar(&req.Aggregate, "aggregate", "", "the Aggregate's name; defaults to the context name with an upper-case first letter")
@@ -46,7 +66,7 @@ func runAdd(env Env, args []string) int {
 		err = errors.New("--service picks a service of --contract; pass --contract too")
 	}
 	if err != nil {
-		return report(env, "add", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, addUsage))
+		return report(env, "add", *asJSON, ExitUsage, fmt.Errorf("%w\n%s", err, addContextUsage))
 	}
 	req.Name = positional[0]
 
@@ -93,21 +113,28 @@ func writeAddResult(w io.Writer, asJSON bool, r addResult) {
 		verb = "Would add"
 	}
 	fmt.Fprintf(w, "%s the %s context.\n", verb, r.Name)
-	for _, section := range []struct {
-		title string
-		lines []string
-	}{
+	writeSections(w, []section{
 		{"Create", r.Created},
 		{"Modify", r.Modified},
 		{"Run", r.Commands},
 		{"Fill in", r.Fill},
 		{"Next", r.Next},
-	} {
-		if len(section.lines) == 0 {
+	})
+}
+
+// section is a titled list of a result's text form, left out when empty.
+type section struct {
+	title string
+	lines []string
+}
+
+func writeSections(w io.Writer, sections []section) {
+	for _, s := range sections {
+		if len(s.lines) == 0 {
 			continue
 		}
-		fmt.Fprintf(w, "%s:\n", section.title)
-		for _, line := range section.lines {
+		fmt.Fprintf(w, "%s:\n", s.title)
+		for _, line := range s.lines {
 			fmt.Fprintf(w, "  %s\n", line)
 		}
 	}

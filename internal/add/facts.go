@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/usage"
+	"go.yaml.in/yaml/v3"
 )
 
 const connectModule = "connectrpc.com/connect"
@@ -63,7 +64,7 @@ func (c choice) pick(value string, found []string) (string, error) {
 	case 1:
 		return found[0], nil
 	}
-	return "", usage.Wrap(fmt.Errorf("the service has the %s %s under %s/; pick the one for this context with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
+	return "", usage.Wrap(fmt.Errorf("the service has the %s %s under %s/; pick one with %s", c.kinds, strings.Join(found, ", "), c.parent, c.flag))
 }
 
 // subdirs returns the directories under dir/parent that hold a file matching pattern.
@@ -94,4 +95,17 @@ func subdirs(dir, parent, pattern string) ([]string, error) {
 func exists(dir, rel string) bool {
 	_, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
 	return err == nil
+}
+
+// sectionNames returns the top-level keys of a YAML document.
+func sectionNames(doc []byte) (map[string]bool, error) {
+	var sections map[string]yaml.Node
+	if err := yaml.Unmarshal(doc, &sections); err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for name := range sections {
+		names[name] = true
+	}
+	return names, nil
 }

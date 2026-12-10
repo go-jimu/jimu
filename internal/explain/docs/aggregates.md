@@ -7,7 +7,7 @@ infrastructure restores it from stored rows. Any domain type with a factory
 all of other types, such as `NewOrder` or `ParseEmail`) or a `Validate()`
 method guards invariants the same way.
 Other models (data object, DTO, contract, read model) sit at boundaries and
-translate by value. The context `jimu add`
+translate by value. The context `jimu add context`
 generated is the reference shape.
 
 ## Aggregate boundaries

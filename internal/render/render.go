@@ -60,6 +60,17 @@ func Render(fsys fs.FS, layers []string, data any) ([]File, error) {
 	return files, nil
 }
 
+// Files renders the files of one layer from fsys with data and leaves its slots out, for a layer a command adds to a service that exists.
+func Files(fsys fs.FS, layer string, data any) ([]File, error) {
+	r := &renderer{fsys: fsys, data: data, slots: map[string][]string{}, used: map[string]bool{}}
+	files, err := r.renderLayer(layer)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
+}
+
 // Text renders the single template name from fsys with data, for text a command adds to an existing file.
 func Text(fsys fs.FS, name string, data any) ([]byte, error) {
 	r := &renderer{fsys: fsys, data: data, slots: map[string][]string{}, used: map[string]bool{}}

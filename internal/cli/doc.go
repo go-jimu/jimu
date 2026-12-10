@@ -11,6 +11,12 @@
 // the go toolchain, the jimu version to pin), so tests run commands in
 // process.
 //
+// add takes what it adds as its first argument, context or capability, then
+// that command's own flags and name. add capability prints the changes it
+// made and, with --context, the capability's guide for that context, as
+// Markdown after the result or as the guide field of the JSON object; on a
+// service that has the capability it changes nothing and exits 0.
+//
 // lint's findings are its result and go to stdout, one per line or, with
 // --json, as one JSON object; load errors and warnings about the run go to
 // stderr, as JSON lines with --json. lint reports findings and leaves
@@ -26,4 +32,9 @@
 // released jimu version or, for other builds, the executable's hash.
 //
 // explain exits 2 for a name that is no rule, group, document or topic.
+//
+// feedback prints and sends nothing: without a kind it lists the kinds, and
+// with one it prints the guide to sending that feedback, or with --json the
+// kind, repository, title, body and guide as one object. It exits 2 for an
+// unknown kind.
 package cli

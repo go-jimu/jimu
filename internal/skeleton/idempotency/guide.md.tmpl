@@ -1,0 +1,47 @@
+# Idempotent use cases in the [[.Name]] context
+
+The Guard runs a use case once per request ID and replays its stored result
+to every retry. `internal/pkg/idempotency` provides `*idempotency.Guard`.
+Making a use case idempotent changes code the context already has, so every
+step here is an edit. Write the angle-bracket names for the use case at
+hand.
+
+## Change
+
+1. The contract: the request carries a `request_id` the client repeats on
+   every retry.
+2. `[[.Dir]]/application/application.go`: `Application` takes
+   `*idempotency.Guard` in `NewApplication` and keeps it; Fx provides it.
+3. The use case's command gains `RequestID`, and the use case replaces its
+   `a.transactor.Within` with
+
+   ```go
+   request := idempotency.Request{Scope: <scope>, Key: cmd.RequestID, Fingerprint: fingerprint}
+   snapshot, replayed, err := idempotency.DoWithin(ctx, a.guard, request,
+   	func(ctx context.Context) (<snapshot>, error) { ... })
+   ```
+
+   - `<scope>` is a constant such as `"[[.Name]].<use-case>"`.
+   - `fingerprint` comes from `idempotency.Fingerprint` over a struct of the
+     fields a retry must repeat, leaving secrets out.
+   - The callback saves the Aggregate and dispatches its events, as the
+     `Within` callback did, and returns the snapshot: a small struct with
+     `json` tags, such as the Aggregate's ID, that the Guard stores.
+   - When `replayed` is true the callback did not run: build the result from
+     the snapshot, loading the Aggregate by its ID.
+4. `[[.Dir]]/transport/connectrpc`: the handler passes `request_id` into
+   the command, and `mapError` maps `idempotency.ErrInProgress` and
+   `idempotency.ErrLeaseLost` to `CodeAborted` and
+   `idempotency.ErrFingerprintMismatch` to `CodeInvalidArgument`.
+5. Tests: a retry with the same request returns the first result, and one
+   with other fields fails.
+
+## Rules and reading
+
+- `idempotency/snapshot-json-tags`, `idempotency/fingerprint-no-secret`,
+  `idempotency/scope-unique` and `tx/no-external-io-in-within` apply; `go
+  tool jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/idempotency` states the contract:
+  requests, leases, replays and their errors.
+
+Done when `make verify` and `make integration` pass.

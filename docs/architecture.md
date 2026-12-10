@@ -47,8 +47,10 @@ flowchart LR
 | Command | Does |
 |---|---|
 | `go run github.com/go-jimu/jimu@latest new <module>` | Create a service from the skeleton, with `--with outbox,idempotency,messaging,tasks`; `--owner @org/team` also writes `.github/CODEOWNERS` |
-| `go tool jimu add <name>` | Add a bounded context: write and read paths, one example test per layer |
+| `go tool jimu add context <name>` | Add a bounded context: write and read paths, one example test per layer |
+| `go tool jimu add capability <capability> [--context <name>]` | Add `outbox`, `idempotency`, `messaging` or `tasks` to a service that lacks it, and with `--context` print how that context uses it |
 | `go tool jimu lint ./...` | Check the service against the rules |
+| `go tool jimu feedback [problem \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
 | `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
 
 Upgrading jimu is a dependency PR in the service:
@@ -58,7 +60,8 @@ Upgrading jimu is a dependency PR in the service:
 
 All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
 `render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
-`project`, `explain` (with the embedded documents) and `usage`. `contract`
+`project`, `explain` (with the embedded documents), `feedback` and `usage`.
+`contract`
 loads an external contract for `add --contract` with `go list`
 (`go/packages`). `usage` marks the errors every command exits 2 on; every
 package that reports one imports it, so the diagram leaves it out. The
@@ -67,7 +70,8 @@ arrows are the imports.
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
-    cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
+    cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"] & feedbackc["feedback"]
+    feedbackc --> project & skel
     cli -. "selectors, capability names, default base" .-> ruleset & skel & toolchain
     create --> render & plan & skel
     addc --> render & plan & skel & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
@@ -96,6 +100,10 @@ flowchart LR
     end
 ```
 
+`add` takes what it adds first: `add context <name>` or `add capability
+<capability>`. Both follow the flow above; `add capability` has no contract
+and builds the entry and `internal/pkg`.
+
 - Both commands compute every change as a Plan first; `--dry-run` prints it.
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
@@ -112,6 +120,28 @@ flowchart LR
   changes, so an interrupted run is recoverable with git.
 - `--cmd` and `--db` pick the entry and the database when there is more than
   one; with exactly one, it is chosen.
+- `add capability` brings a capability to a service that grew into needing
+  it. A capability is in the service when its package under `internal/pkg`
+  exists. One that is missing is added as `new --with` renders it, together
+  with the capabilities it implies: its package, its import, `Option` field
+  and module in the entry's `main.go`, its section appended to the entry's
+  `configs/<entry>/defaults.yml`, its tables appended to `schema.sql` with a
+  patch `patches/<NNNN>_add_<capability>.sql`, and its modules through `go
+  get`. One that is there is left as it is, since lint keeps its module,
+  `Option` field and config section in step. A name the entry already uses,
+  a config section or a table that already exists stops the run before
+  anything is written.
+- `add capability --context <name>` also prints the guide of that
+  capability for that context: the files to create, the options to add to
+  the context's `Module`, the rules that apply and the `explain` topics to
+  read, with the context's own paths and names. The guide is text for the
+  agent or developer to act on; `add` writes nothing inside a context that
+  exists. The reason is who can know: what a context does with a capability
+  depends on its events, use cases and payloads, which `add` could only
+  guess from code a person wrote, while the capability's own package is the
+  skeleton's and is the same in every service. On a service that already
+  has the capability the run changes nothing and prints the guide alone, so
+  the guide can be asked for again.
 
 ## Skeleton layers
 
@@ -134,11 +164,19 @@ creates, each a `text/template` named `<path>.tmpl` with `[[ ]]` delimiters;
 fails when a layer fills a slot no file opens or two layers create one path,
 and a golden txtar file per combination pins the output.
 
+A capability layer holds two more templates, which only `add capability`
+renders: `guide.md.tmpl`, the guide for a context, and, when the layer has
+tables, `patch.sql.tmpl`, the `Intent`, `Compatibility` and `Reversal`
+header of the patch that creates them. `add capability` renders the layer's
+`files/` and each of its slots on its own, and puts the slot text where the
+base's slot is: `new` and `add capability` write the same text.
+
 `skeleton.Capabilities` is the registry: names in render order (`outbox`,
 `idempotency`, `messaging`, `tasks`) and what each implies. `--with` takes
 a comma-separated subset; an unknown name exits 2, and implied capabilities
-are added. The packages keep the template's names: `internal/pkg/outbox`,
-`idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
+are added. The registry also names each capability's package, by which
+`add capability` finds it in a service. The packages keep the template's
+names: `internal/pkg/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
 package that maps it. Each capability with a table tests that `schema.sql`
 builds it as the contrib store's own schema does. Two layers cannot create
 one path, so a file that several capabilities share lives in the base:
@@ -288,6 +326,28 @@ too easily and a reviewer sees too rarely.
   Makefile, workflows and migrations) are the boundary; editor hooks only
   prevent accidents.
 
+## Feedback
+
+`feedback` closes the loop from a service back to jimu: a problem, an idea
+or praise becomes an issue on go-jimu/jimu.
+
+- jimu prints and the caller sends. The caller is mostly an agent, which
+  has `gh` and the person's consent to ask for; jimu has neither, takes no
+  GitHub client into every service's module graph, and uses the network for
+  the module proxy alone. So `feedback <kind>` prints a guide: search for an
+  existing issue, the title `feedback(<kind>): <summary>`, the body to fill
+  in, and the `gh issue create` command.
+- The body's sections depend on the kind, and its `Environment` section is
+  filled in from what jimu can read: its own version, the Go version and
+  platform, and in a service the `components` version and the capabilities
+  present. One format keeps the issues comparable.
+- The service stays private. The environment leaves out the module path,
+  and the guide tells the caller to describe the case in generic names, to
+  leave out source, names and secrets of the service, and to create the
+  issue once the person it works for agrees.
+- Without a kind it lists the kinds. `--json` gives the kind, repository,
+  title, body and guide as one object.
+
 ## Dependency health
 
 ```mermaid
@@ -356,7 +416,7 @@ real MySQL through `information_schema` in the skeleton's integration tests.
 | Rule mutations | every rule reports its mutations of the baseline service, alone ([Rule mutations](#rule-mutations)) |
 | Golden | `new` output for every capability combination, stored as txtar |
 | End to end | `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
-| add | `new` with every capability → `add` (local proto) and `add --contract` against a test IDL module → the same checks; `add` exit codes on a service that does not build and on an unsupported contract |
+| add | `new` with every capability → `add context` (local proto) and `add context --contract` against a test IDL module → the same checks; `add context` exit codes on a service that does not build and on an unsupported contract; `new` without capabilities → `add capability` for each capability → the same checks; a golden file per capability pins what `add capability` writes and its guide |
 | Follow | `make follow`: the skeleton with every capability against the template commit `TEMPLATE_REF` pins, on every pull request; daily against the template's `master` |
 | Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL (testcontainers), and `make vulncheck` |
 
@@ -376,8 +436,8 @@ shows that the analyzer recognises each shape of the violation, and nothing
 about the service: whether code that obeys every other rule can contain the
 violation, whether the rule is active there, and whether a second rule
 reports the same line. `TestMutationsBreakOnlyTheirRule` answers those on
-the baseline service: `new` with every capability, then `add order` and
-`add billing --contract`, which builds and has no findings.
+the baseline service: `new` with every capability, then `add context order`
+and `add context billing --contract`, which builds and has no findings.
 
 A mutation is a git patch to the baseline,
 `internal/cli/testdata/mutations/<group>/<rule>/<case>.patch`, one for each
@@ -436,8 +496,9 @@ verify` leaves it out.
 
 ## Out of scope
 
-`add` for event handlers, message handlers, tasks, use cases or capabilities;
-`jimu update`; releases, patch application and deployment manifests; IDL
+`add` for event handlers, message handlers, tasks or use cases, and any
+edit inside a context that exists: they change code a person wrote, so
+`add capability --context` prints a guide instead; `jimu update`; releases, patch application and deployment manifests; IDL
 repository scaffolding; semantic rules (invariant ownership, ubiquitous
 language, authorization placement); how code uses goroutines; general Go
 checks golangci-lint offers (the skeleton's `.golangci.yml` carries them).

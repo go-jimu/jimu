@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"regexp"
 
 	"github.com/go-jimu/jimu/internal/plan"
@@ -75,7 +74,7 @@ func Plan(req Request) (Service, error) {
 	if err != nil {
 		return Service{}, err
 	}
-	name := Name(req.Module)
+	name := skeleton.ServiceName(req.Module)
 	dir := req.Dir
 	if dir == "" {
 		dir = name
@@ -120,15 +119,6 @@ func Write(ctx context.Context, s Service, gotool Go) error {
 // Next returns the commands that follow a successful new in dir.
 func Next(dir string) []string {
 	return []string{"cd " + dir, "go tool jimu explain workflow"}
-}
-
-// Name returns the last element of modulePath without its major version suffix.
-func Name(modulePath string) string {
-	prefix, _, ok := module.SplitPathVersion(modulePath)
-	if !ok {
-		prefix = modulePath
-	}
-	return path.Base(prefix)
 }
 
 func pin(jimu Jimu) (Jimu, error) {

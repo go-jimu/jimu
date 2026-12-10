@@ -1,0 +1,179 @@
+added: tasks
+get: github.com/go-jimu/contrib/task/asynq@v1.0.0 github.com/hibiken/asynq@v0.26.0
+build: ./cmd/server ./internal/pkg/...
+fill: 
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/pkg/task"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger   logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	MySQL    database.Option   `json:"mysql" toml:"mysql" yaml:"mysql"`
+	EventBus eventbus.Config   `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect  connectrpc.Option `json:"connect" toml:"connect" yaml:"connect"`
+	Task     task.Config       `json:"task" toml:"task" yaml:"task"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		task.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- configs/server/defaults.yml --
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+mysql:
+  host: ${MYSQL_HOST:localhost}
+  port: ${MYSQL_PORT:3306}
+  user: ${MYSQL_USER:root}
+  password: ${MYSQL_PASSWORD:jimu}
+  database: ${MYSQL_DATABASE:jimu}
+  max-open-conns: 12
+  max-idle-conns: 12
+  max-idle-time: ${MYSQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${MYSQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
+task:
+  redis:
+    addr: ${REDIS_ADDR:localhost:6379}
+    password: ${REDIS_PASSWORD:}
+    db: ${REDIS_DB:0}
+  # How many tasks the worker runs at once.
+  concurrency: 4
+  # How long shutdown waits for running tasks; one still running returns to
+  # its queue and runs again.
+  shutdown-timeout: 8s
+-- guide.md --
+# Tasks in the order context
+
+A task is work the context hands to a worker: it runs after the request,
+is retried, and may run more than once. `internal/pkg/task` is the runtime
+and provides `task.Enqueuer`, `task.Registrar` and `*task.SchemaRegistry`.
+The context defines the task, enqueues it and handles it. Write the
+angle-bracket names for the task at hand.
+
+## Create
+
+1. `proto/order/task/v1/order_task.proto`: the payload, a message
+   `<Task>TaskV1` in package `order.task.v1` with `go_package`
+   `example.com/acme/shop/gen/order/task/v1;ordertaskv1`. It carries the IDs
+   the handler loads state by. A task stays queued across deployments, so
+   fields are added and never renumbered. Then run `make generate`.
+2. `internal/business/order/application/task/<task>.go`, package `task`: the definition
+   `var <Task> = task.Definition{Kind: "order.<task-name>.v1"}` and a
+   constructor `New<Task>(...) (task.Task, error)` that calls
+   `task.NewProto(<Task>, payload, task.WithID(id))`, where the ID names the
+   unit of work so it is queued once.
+3. `internal/business/order/application/<use_case>.go`: the use case the task runs, a
+   method of `Application`, safe to run twice for the same task.
+4. `internal/business/order/transport/taskhandler/<task>.go`, package `taskhandler`: a
+   handler holding `*application.Application` with
+
+   ```go
+   func (h *<Task>Handler) Handle(ctx context.Context, _ task.Task, payload *ordertaskv1.<Task>TaskV1) error
+   ```
+
+   It checks the payload, calls that one use case, and wraps
+   `task.ErrPermanent` around a failure no retry can fix. Add a test beside
+   it.
+5. The enqueue. A task that must follow a committed change is enqueued by a
+   must-run Event Handler with `task.Enqueuer.Enqueue`, treating
+   `task.ErrDuplicate` as done; `go tool jimu add capability outbox
+   --context order` prints that guide. `Enqueue` is external I/O, so it
+   stays outside `Within`.
+
+## Wire
+
+Add to `Module` in `internal/business/order/order.go`:
+
+```go
+fx.Provide(taskhandler.New<Task>Handler),
+fx.Invoke(func(schemas *task.SchemaRegistry, registrar task.Registrar, handler *taskhandler.<Task>Handler) error {
+	return task.Bind(schemas, registrar, ordertask.<Task>, handler.Handle)
+}),
+```
+
+with the imports `github.com/go-jimu/components/task`,
+`ordertask "example.com/acme/shop/internal/business/order/application/task"` and
+`"example.com/acme/shop/internal/business/order/transport/taskhandler"`.
+
+## Rules and reading
+
+- `task/kind-unique-and-periodic`, `task/no-exec-info-in-domain`,
+  `wiring/handlers-bound-in-module`, `ddd/handler-single-delegation`,
+  `tx/no-external-io-in-within`, `proto/layout-and-no-internal` and
+  `contract/breaking` apply; `go tool jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/task` states the contract: handling,
+  task IDs, retries and periodic tasks.
+- `go tool jimu explain best-effort-vs-must-run` decides how the task is
+  enqueued.
+
+Done when `make verify` passes.

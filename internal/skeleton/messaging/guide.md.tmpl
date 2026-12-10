@@ -1,0 +1,89 @@
+# Integration Messages in the [[.Name]] context
+
+An Integration Message is a fact one context publishes for others, carried
+by Kafka at least once. `internal/pkg/messagebus` is the runtime and
+provides `message.Publisher`, `message.Subscriber`,
+`*message.PayloadRegistry` and `*inbox.Inbox`. A context publishes,
+consumes, or both. Write the angle-bracket names for the message at hand.
+
+## Publish a message
+
+1. `proto/[[.Name]]/integration/v1/[[.Name]]_integration.proto`: the
+   message `<Fact>V1` in package `[[.Name]].integration.v1` with
+   `go_package`
+   `[[.Module]]/gen/[[.Name]]/integration/v1;[[.Name]]integrationv1`. It is
+   a published contract: fields are added and never renumbered. Then run
+   `make generate`.
+2. `[[.Dir]]/infrastructure/publication/publication.go`, package
+   `publication`: one translation per message and the binding of them all:
+
+   ```go
+   const <Fact>Handler = "[[.Name]].publish-<fact>"
+
+   func Bind(relay *outbox.Outbox, publisher message.Publisher) error {
+   	return publish.Bind(relay, <Fact>Handler, publisher, <Fact>)
+   }
+
+   func <Fact>(e domain.<Event>) publish.Outgoing
+   ```
+
+   The translation reads the event alone, with no clock, Repository or
+   Port, since it runs again on every retry. It sets `FactID` when the event
+   identifies a fact that happens once. Add a test beside it.
+3. Add `fx.Invoke(publication.Bind)` to `Module` in
+   `[[.Dir]]/[[.Name]].go`.
+
+## Consume a message
+
+1. The payload type is the publisher's generated integration contract: a
+   package under this module's `gen/<publisher>/integration/v1`, or one of a
+   required IDL module.
+2. `[[.Dir]]/application/<use_case>.go`: the use case the message runs.
+   `Application` takes `*inbox.Inbox`, and the use case runs its writes in
+
+   ```go
+   a.transactor.Within(ctx, func(ctx context.Context) error {
+   	_, err := a.inbox.JoinTx(ctx, <consumer>, messageID, func(ctx context.Context) error { ... })
+   	return err
+   })
+   ```
+
+   so a redelivered message changes nothing. `<consumer>` is a constant such
+   as `"[[.Name]].<use-case>"`.
+3. `[[.Dir]]/transport/messagehandler/<message>.go`, package
+   `messagehandler`: a handler holding `*application.Application` with
+
+   ```go
+   func (h *<Message>Handler) Handle(ctx context.Context, m message.Message, payload *<publisher>integrationv1.<Message>V1) error
+   ```
+
+   It checks the payload, calls that one use case with `m.ID()` as the
+   message ID, and wraps `message.ErrPermanent` around a message no retry
+   can make valid. Add a test beside it.
+4. Add to `Module` in `[[.Dir]]/[[.Name]].go`:
+
+   ```go
+   fx.Provide(messagehandler.New<Message>Handler),
+   fx.Invoke(func(payloads *message.PayloadRegistry, subscriber message.Subscriber, handler *messagehandler.<Message>Handler) error {
+   	return message.Bind(payloads, subscriber, handler.Handle)
+   }),
+   ```
+
+5. List the message's kind, the full name of its proto message, under
+   `kafka.topics` in the entry's `defaults.yml`.
+
+## Rules and reading
+
+- `outbox/publish-pure-translation`, `message/publisher-placement`,
+  `outbox/handler-name-unique`, `inbox/consumer-unique`,
+  `config/capability-and-topics-sync`, `arch/contract-visibility`,
+  `wiring/handlers-bound-in-module`, `ddd/handler-single-delegation`,
+  `proto/layout-and-no-internal` and `contract/breaking` apply; `go tool
+  jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/event/outbox/publish` states the
+  publishing contract and `go doc
+  github.com/go-jimu/components/message/inbox` the consuming one.
+- `go tool jimu explain ports` covers how contexts reach each other.
+
+Done when `make verify` passes, and `make integration` when a use case
+changed.

@@ -64,7 +64,7 @@ func checkContextModulesComposed(m *project.Model, facts []any) []Finding {
 		out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{
 			Design:    "The context is declared and left out of every entry, so the process runs without its handlers and use cases",
 			Principle: "a bounded context composes itself in its module, and the process runs the contexts its entries compose",
-			Change:    "Compose " + rel + ".Module in the entry's fx options before pkg.Lifecycle, as jimu add does, or delete the context",
+			Change:    "Compose " + rel + ".Module in the entry's fx options before pkg.Lifecycle, as jimu add context does, or delete the context",
 		})})
 	}
 	return out
@@ -88,7 +88,7 @@ func checkContextModuleShape(pass *analysis.Pass, m *project.Model, role project
 		reportAt(pass, files[0].Name.Pos(), "the root package of context "+role.Context+" declares no fx.Module named "+module, Guidance{
 			Design:    "The root package has drifted from the generated shape, so the context lacks its single composition point",
 			Principle: modulePrinciple,
-			Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) in the root package with the context's fx.Provide and fx.Invoke options, as jimu add generates it",
+			Change:    "Declare var Module = fx.Module(\"" + module + "\", ...) in the root package with the context's fx.Provide and fx.Invoke options, as jimu add context generates it",
 		})
 		return
 	}
@@ -154,7 +154,7 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 	reportAt(pass, first.Name.Pos(), "context "+role.Context+" has no root package", Guidance{
 		Design:    "The context's root package is missing, so the context lacks its single composition point",
 		Principle: modulePrinciple,
-		Change:    "Create the root package " + project.ContextDir(role.Context) + " declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add generates it",
+		Change:    "Create the root package " + project.ContextDir(role.Context) + " declaring var Module = fx.Module(\"business." + role.Context + "\", ...), as jimu add context generates it",
 	})
 }
 

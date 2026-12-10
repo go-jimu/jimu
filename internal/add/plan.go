@@ -83,24 +83,36 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 }
 
 func locate(req Request, module string) (entry, string, error) {
-	entries, err := subdirs(req.Dir, "cmd", "*.go")
+	ent, err := locateEntry(req.Dir, req.Cmd, module)
 	if err != nil {
 		return entry{}, "", err
 	}
-	entryName, err := choice{kind: "entry", kinds: "entries", parent: "cmd", holds: "Go files", flag: "--cmd"}.pick(req.Cmd, entries)
+	schemaPath, err := locateSchema(req.Dir, req.DB)
+	return ent, schemaPath, err
+}
+
+func locateEntry(dir, cmd, module string) (entry, error) {
+	entries, err := subdirs(dir, "cmd", "*.go")
 	if err != nil {
-		return entry{}, "", err
+		return entry{}, err
 	}
-	databases, err := subdirs(req.Dir, "migrations", "schema.sql")
+	entryName, err := choice{kind: "entry", kinds: "entries", parent: "cmd", holds: "Go files", flag: "--cmd"}.pick(cmd, entries)
 	if err != nil {
-		return entry{}, "", err
+		return entry{}, err
 	}
-	db, err := choice{kind: "database", kinds: "databases", parent: "migrations", holds: "schema.sql", flag: "--db"}.pick(req.DB, databases)
+	return findEntry(dir, "cmd/"+entryName, module)
+}
+
+func locateSchema(dir, db string) (string, error) {
+	databases, err := subdirs(dir, "migrations", "schema.sql")
 	if err != nil {
-		return entry{}, "", err
+		return "", err
 	}
-	ent, err := findEntry(req.Dir, "cmd/"+entryName, module)
-	return ent, "migrations/" + db + "/schema.sql", err
+	name, err := choice{kind: "database", kinds: "databases", parent: "migrations", holds: "schema.sql", flag: "--db"}.pick(db, databases)
+	if err != nil {
+		return "", err
+	}
+	return "migrations/" + name + "/schema.sql", nil
 }
 
 func checkFree(dir, name string, local bool) error {
@@ -154,15 +166,15 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 		c.Generate = "proto/" + data.Name
 		c.Plan.Dirs = []string{"gen/" + data.Name}
 	}
-	c.Get = gets(svc)
+	c.Get = gets(svc, requires)
 	c.Build = []string{"./" + path.Dir(ent.path), "./" + project.ContextDir(data.Name) + "/..."}
 	c.Fill = fill(data, schemaPath, patch.Path, local)
 	return c, nil
 }
 
-func gets(svc service) []string {
+func gets(svc service, wanted []requirement) []string {
 	var queries []string
-	for _, r := range requires {
+	for _, r := range wanted {
 		current, ok := svc.require[r.path]
 		switch {
 		case !ok:

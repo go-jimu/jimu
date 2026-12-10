@@ -9,11 +9,15 @@ rules are the same for every agent, developer and CI run of the service.
 
 - A new service: `go run github.com/go-jimu/jimu@latest new <module>`, with
   `--with outbox,idempotency,messaging,tasks` for the capabilities it needs.
-- A new bounded context: `go tool jimu add <name>` from the module root. It
-  writes the write and read paths with one example test per layer; fill in
-  the places it lists, keeping the structure it generated.
-- Event handlers, message handlers, tasks and further use cases are added by
-  hand, copying the shape of the generated ones in the same context.
+- A new bounded context: `go tool jimu add context <name>` from the module
+  root. It writes the write and read paths with one example test per layer;
+  fill in the places it lists, keeping the structure it generated.
+- A capability the service grew into needing: `go tool jimu add capability
+  <outbox|idempotency|messaging|tasks> --context <name>`. It adds the
+  capability to the service when it is missing and prints a guide to using
+  it in that context; run it again to read the guide again.
+- Event handlers, message handlers, tasks and further use cases are written
+  by hand, following that guide.
 
 ## Done
 
@@ -63,6 +67,12 @@ An `error` fails lint and a `warning` informs; fix both in the change that
 introduced them. `--json`
 prints the same result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
+
+## Feedback
+
+When jimu is wrong, falls short or helps, say so: `go tool jimu feedback
+<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue,
+with the title, the body to fill in and the `gh` commands.
 
 ## Exemptions
 
