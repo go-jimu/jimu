@@ -2,7 +2,7 @@ GOLANGCI_LINT_VERSION ?= v2.15.0
 BUF_VERSION ?= v1.67.0
 # The go-jimu/template commit the skeleton follows; bump it with the change
 # that carries the template's infrastructure into the skeleton.
-TEMPLATE_REF ?= f25c597ab3d4f4d9aa3581d131114312472478d1
+TEMPLATE_REF ?= bd842e148175fe99e767491fec1d7d3a31911300
 
 .PHONY: test
 test:

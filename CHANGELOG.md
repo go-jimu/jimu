@@ -1,5 +1,13 @@
 # Change log
 
+## v0.3.7
+
+- Changed: the skeleton's `.golangci.yml` drops depguard's `test-support`
+  rule, as the template has: `arch/test-code-isolation` holds it for every
+  test support package, where depguard held it for the six it named. A
+  service `new` generated earlier may delete the rule once it runs jimu
+  v0.3.6 or later (go-jimu/template#57).
+
 ## v0.3.6
 
 - Added: `arch/test-code-isolation` reports code the service runs on that
