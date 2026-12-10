@@ -17,6 +17,9 @@ A service runs on MySQL or on PostgreSQL (go-jimu/jimu#51).
   `add` writes to `migrations/mysql/` or `migrations/postgresql/`, the one
   the service's contrib transaction adapter runs on. A script that passes
   `--db` gets a usage error; drop the flag.
+- Changed: `make follow` and the Follow workflow compare the skeleton with
+  both template branches: `TEMPLATE_REF` pins `master`, the MySQL variant,
+  and `TEMPLATE_REF_POSTGRESQL` pins `postgresql`.
 - Added: `schema/database-matches-adapter` (error) reports a service that
   uses the transaction adapters of both databases, or whose
   `migrations/mysql/` or `migrations/postgresql/` is the other database's.
