@@ -381,3 +381,47 @@ func TestDuplicateRegisteredValuesAreReportedAtBothSitesOnFullRunsOnly(t *testin
 		t.Errorf("partial run reports duplicates at %q, want none", got)
 	}
 }
+
+func TestFullRunSaysWhichRulesAMissingSchemaLeavesInactive(t *testing.T) {
+	dir, err := filepath.Abs("../rules/testdata/xorm/do-has-table-name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := func(registry []rules.Rule, patterns ...string) []string {
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Registry: registry})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return slices.DeleteFunc(res.Warnings, func(w string) bool { return !strings.Contains(w, "schema.sql") })
+	}
+	got := notices(rules.All(), "./...")
+	if len(got) != 1 {
+		t.Fatalf("full run on a service that uses xorm without a schema gives the notices %q, want one", got)
+	}
+	for _, want := range []string{"schema/table-owner", "schema/do-ddl-and-capability-sync", "schema/prohibited-types-and-ddl", "migrations/<db>/schema.sql", "explain schema-layout"} {
+		if !strings.Contains(got[0], want) {
+			t.Errorf("notice %q lacks %q", got[0], want)
+		}
+	}
+	if strings.Contains(got[0], "xorm/do-has-table-name") {
+		t.Errorf("notice %q names a rule that ran", got[0])
+	}
+	if got := notices(rules.All(), "./internal/..."); len(got) != 0 {
+		t.Errorf("partial run gives the notices %q, want none", got)
+	}
+	tableName, _ := rules.Lookup("xorm/do-has-table-name")
+	if got := notices([]rules.Rule{tableName}, "./..."); len(got) != 0 {
+		t.Errorf("a run without schema rules gives the notices %q, want none", got)
+	}
+	schema, err := filepath.Abs("../rules/testdata/schema/do-ddl-and-capability-sync")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := lint.Run(t.Context(), lint.Config{Dir: schema, Patterns: []string{"./..."}, Registry: rules.All()})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "did not run") }) {
+		t.Errorf("a service with a schema gets the notice: %q", res.Warnings)
+	}
+}

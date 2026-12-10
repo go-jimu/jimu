@@ -5,9 +5,13 @@ import (
 	"context"
 
 	orderintegrationv1 "example.com/svc/gen/order/integration/v1"
+	"example.com/svc/internal/business/notification/infrastructure/storage"
 	"example.com/svc/internal/business/notification/transport/messagehandler"
 	"github.com/go-jimu/components/message"
 )
+
+// StorageConfig is the storage section the entry reads.
+type StorageConfig = storage.Config
 
 const registeredKind = "user.integration.v1.UserRegisteredV1"
 

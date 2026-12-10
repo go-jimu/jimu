@@ -222,7 +222,7 @@ func kvKeys(imports map[string]string, args []ast.Expr, start int) []ast.Expr {
 var noLogAndReturn = Rule{
 	ID:        "log/no-log-and-return-or-silent-drop",
 	Kind:      KindStyle,
-	Checks:    "a function returning an error leaves logging to its caller; best-effort handlers that swallow an error log it",
+	Checks:    "a path through a function logs an error or returns it: one that returns the error, or a call's result made from it, leaves logging to the caller that handles it, and one that handles the error, logging it and returning another result, logs it there; best-effort handlers that swallow an error log it",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -243,7 +243,7 @@ func checkLogAndReturn(pass *analysis.Pass, _ *project.Model, _ project.Role) {
 					return
 				}
 				for _, e := range loggedErrors(call.Common().Args) {
-					if flowsToReturn(e) {
+					if returnedAfter(call, e) {
 						rep.report(call.Pos(), "the error is logged and also returned", Guidance{
 							Design: "An error is logged once, by the code that handles it, usually the transport adapter or runtime at the top",
 							Change: "Return the error and let the caller that handles it log it",
@@ -317,15 +317,22 @@ func loggedErrors(args []ssa.Value) []ssa.Value {
 	return out
 }
 
-func flowsToReturn(e ssa.Value) bool {
+// returnedAfter reports whether a return that the log call reaches returns e, or a call's result made from it.
+func returnedAfter(log ssa.CallInstruction, e ssa.Value) bool {
+	if e.Referrers() == nil {
+		return false
+	}
+	reached := reachableBlocks(log.Block())
 	for _, ref := range *e.Referrers() {
 		switch ref := ref.(type) {
 		case *ssa.Return:
-			return true
+			if reached[ref.Block()] {
+				return true
+			}
 		case *ssa.Call:
 			if ref.Referrers() != nil {
 				for _, r := range *ref.Referrers() {
-					if _, ok := r.(*ssa.Return); ok {
+					if ret, ok := r.(*ssa.Return); ok && reached[ret.Block()] {
 						return true
 					}
 				}
@@ -333,6 +340,22 @@ func flowsToReturn(e ssa.Value) bool {
 		}
 	}
 	return false
+}
+
+func reachableBlocks(from *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
+	reached := map[*ssa.BasicBlock]bool{from: true}
+	queue := []*ssa.BasicBlock{from}
+	for len(queue) > 0 {
+		b := queue[0]
+		queue = queue[1:]
+		for _, s := range b.Succs {
+			if !reached[s] {
+				reached[s] = true
+				queue = append(queue, s)
+			}
+		}
+	}
+	return reached
 }
 
 func handlerBody(v ssa.Value) *ssa.Function {

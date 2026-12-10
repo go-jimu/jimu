@@ -15,7 +15,7 @@ const wordBudget = 6000
 
 var judgmentTopics = []string{
 	"aggregate-boundaries", "best-effort-vs-must-run", "optimistic-vs-pessimistic-locking",
-	"ports", "read-models", "polling-deadlines", "expand-contract",
+	"ports", "schema-layout", "read-models", "polling-deadlines", "expand-contract",
 }
 
 func TestWrite(t *testing.T) {

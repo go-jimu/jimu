@@ -13,7 +13,7 @@ var capabilityAndTopicsSync = Rule{
 	ID:        "config/capability-and-topics-sync",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/config/loader", Symbol: "Load"},
-	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`, declared, promoted or reached through a type alias; `message.Bind` kinds match `kafka.topics` in each `defaults.yml` that lists topics; a service whose message bus derives its topics from the bound handlers leaves `kafka.topics` out",
+	Checks:    "`Option` fields, enabled modules and `defaults.yml` sections agree and implement `Validate() error`, declared, promoted or reached through a type alias, whose finding names the type the alias stands for; `message.Bind` kinds match `kafka.topics` in each `defaults.yml` that lists topics; a service whose message bus derives its topics from the bound handlers leaves `kafka.topics` out",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostTypes,
@@ -48,10 +48,14 @@ func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 		}
 	}
 	validators := map[string]bool{}
+	aliases := map[string]aliasTarget{}
 	all := entries(facts)
 	for _, e := range all {
 		for typ := range e.Validators {
 			validators[e.Pkg+"."+typ] = true
+		}
+		for name, target := range e.Aliases {
+			aliases[e.Pkg+"."+name] = target
 		}
 	}
 	for _, e := range all {
@@ -68,13 +72,13 @@ func checkCapabilityAndTopicsSync(m *project.Model, facts []any) []Finding {
 			continue
 		}
 		if d.Err == nil {
-			out = append(out, entryFindings(m, e, entry, d, validators)...)
+			out = append(out, entryFindings(m, e, entry, d, validators, aliases)...)
 		}
 	}
 	return append(out, topicFindings(m, all)...)
 }
 
-func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defaults, validators map[string]bool) []Finding {
+func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defaults, validators map[string]bool, aliases map[string]aliasTarget) []Finding {
 	var out []Finding
 	sections := map[string]bool{}
 	for _, s := range d.Sections() {
@@ -92,9 +96,16 @@ func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defa
 				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add a %s: section with the shipped defaults to %s", o.Section, d.Path)})})
 		}
 		if m.Role(path).Area != project.AreaExternal && !validators[path+"."+o.Type.Name] {
-			out = append(out, Finding{Position: o.Type.Pos, Message: Message(
-				fmt.Sprintf("Option field %s has type %s.%s, which has no value-receiver Validate() error", o.Name, o.Type.Qualifier, o.Type.Name),
-				Guidance{Design: sectionGuide, Change: fmt.Sprintf("Add func (c %s) Validate() error to %s that checks the section at start", o.Type.Name, path)})})
+			found := fmt.Sprintf("Option field %s has type %s.%s, which has no value-receiver Validate() error", o.Name, o.Type.Qualifier, o.Type.Name)
+			change := fmt.Sprintf("Add func (c %s) Validate() error to %s that checks the section at start", o.Type.Name, path)
+			if target, ok := aliases[path+"."+o.Type.Name]; ok {
+				found = fmt.Sprintf("Option field %s has type %s.%s, an alias of %s in %s, which has no value-receiver Validate() error", o.Name, o.Type.Qualifier, o.Type.Name, target.Name, target.Pkg)
+				change = fmt.Sprintf("Add func (c %s) Validate() error to %s that checks the section at start", target.Name, target.Pkg)
+				if m.Role(target.Pkg).Area == project.AreaExternal {
+					change = fmt.Sprintf("Declare %s in %s as a type of its own that holds %s and has a value-receiver Validate() error checking the section at start", o.Type.Name, path, target.Name)
+				}
+			}
+			out = append(out, Finding{Position: o.Type.Pos, Message: Message(found, Guidance{Design: sectionGuide, Change: change})})
 		}
 	}
 	for _, s := range d.Sections() {

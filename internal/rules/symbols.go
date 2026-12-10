@@ -112,5 +112,33 @@ func isRepositorySave(common *ssa.CallCommon) bool {
 }
 
 func isDispatch(f *types.Func) bool {
-	return isSymbol(f, "event.Dispatcher.Dispatch", "event.Dispatcher.DispatchAll")
+	return isSymbol(f, "event.Dispatcher.Dispatch", "event.Dispatcher.DispatchAll") || restatesDispatcher(f)
+}
+
+// restatesDispatcher reports whether f is an interface method with the name and signature of event.Dispatcher.Dispatch or DispatchAll.
+func restatesDispatcher(f *types.Func) bool {
+	if f == nil {
+		return false
+	}
+	sig := f.Signature()
+	if sig.Recv() == nil || !types.IsInterface(sig.Recv().Type()) || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 {
+		return false
+	}
+	if !isContext(sig.Params().At(0).Type()) || !isErrorType(sig.Results().At(0).Type()) {
+		return false
+	}
+	arg := types.Unalias(sig.Params().At(1).Type())
+	switch f.Name() {
+	case "Dispatch":
+		return isEventInterface(arg)
+	case "DispatchAll":
+		s, ok := arg.(*types.Slice)
+		return ok && isEventInterface(s.Elem())
+	}
+	return false
+}
+
+func isEventInterface(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && isSymbol(n.Obj(), "event.Event")
 }

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"example.com/svc/internal/business/notification"
 	"example.com/svc/internal/pkg/cache"
 	"example.com/svc/internal/pkg/messagebus"
 	"example.com/svc/internal/pkg/metrics"
@@ -16,11 +17,12 @@ import (
 // Option holds each component's configuration section.
 type Option struct {
 	fx.Out
-	Logger logging.Options   `yaml:"logger"` // allowed
-	Outbox outbox.Config     `yaml:"outbox"` // allowed
-	Kafka  messagebus.Option `json:"kafka" yaml:"kafka,omitempty"`
-	Task   task.Config       `yaml:"task"`  // want "Option field Task has type task.Config, which has no value-receiver Validate\\(\\) error"
-	Cache  cache.Config      `yaml:"cache"` // want "Option field Cache reads section cache, which configs/server/defaults.yml lacks"
+	Logger logging.Options            `yaml:"logger"` // allowed
+	Outbox outbox.Config              `yaml:"outbox"` // allowed
+	Kafka  messagebus.Option          `json:"kafka" yaml:"kafka,omitempty"`
+	Task   task.Config                `yaml:"task"`    // want "Option field Task has type task.Config, which has no value-receiver Validate\\(\\) error"
+	Store  notification.StorageConfig `yaml:"storage"` // want "Option field Store has type notification.StorageConfig, an alias of Config in example.com/svc/internal/business/notification/infrastructure/storage, which has no value-receiver Validate\\(\\) error. .* Add func \\(c Config\\) Validate\\(\\) error to example.com/svc/internal/business/notification/infrastructure/storage that"
+	Cache  cache.Config               `yaml:"cache"`   // want "Option field Cache reads section cache, which configs/server/defaults.yml lacks"
 }
 
 var modules = []any{

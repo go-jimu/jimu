@@ -37,6 +37,24 @@ CREATE TABLE `shipment` ( -- want "aggregate table shipment lacks version and up
 ) ENGINE=InnoDB COMMENT='Shipments';
 
 -- Owner: order
+CREATE TABLE `patrol` ( -- want "aggregate table patrol lacks id\\..*Rename the primary key column project_id of patrol to id, in expand-contract steps when it stores an aggregate"
+  `project_id` varchar(36) NOT NULL COMMENT 'Project',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Version',
+  `created_at` bigint NOT NULL COMMENT 'Created',
+  `updated_at` bigint NOT NULL COMMENT 'Updated',
+  PRIMARY KEY (`project_id`)
+) ENGINE=InnoDB COMMENT='Patrols';
+
+-- Owner: order
+CREATE TABLE `directory` ( -- want "aggregate table directory lacks id and updated_at\\..*Make id the primary key of directory and keep owner_key and name as a unique key, and add updated_at"
+  `owner_key` varchar(36) NOT NULL COMMENT 'Owner',
+  `name` varchar(64) NOT NULL COMMENT 'Name',
+  `version` int unsigned NOT NULL DEFAULT '1' COMMENT 'Version',
+  `created_at` bigint NOT NULL COMMENT 'Created',
+  PRIMARY KEY (`owner_key`, `name`)
+) ENGINE=InnoDB COMMENT='Directories';
+
+-- Owner: order
 -- Role: child
 -- Order lines, saved with their Order.
 CREATE TABLE `order_items` ( -- allowed

@@ -142,12 +142,37 @@ func roleGuide(t project.Table, missing []string) Guidance {
 		return Guidance{
 			Design:    "The append-only table lacks the identity or insert time each of its rows records",
 			Principle: tableRolePrinciple,
-			Change:    fmt.Sprintf("Add %s to %s, or %s", joinWords(missing), t.Name, markRole),
+			Change:    fmt.Sprintf("%s, or %s", addColumns(t, missing), markRole),
 		}
 	}
 	return Guidance{
 		Design:    "The table stores an aggregate without its full identity, version and timestamps, or it holds rows of another role left unmarked",
 		Principle: tableRolePrinciple,
-		Change:    fmt.Sprintf("Add %s to %s when it stores an aggregate, or %s", joinWords(missing), t.Name, markRole),
+		Change:    fmt.Sprintf("%s when it stores an aggregate, or %s", addColumns(t, missing), markRole),
 	}
+}
+
+// addColumns words the change that gives t its missing columns: a primary key under another name becomes id, since a second key column would identify the row twice.
+func addColumns(t project.Table, missing []string) string {
+	key := primaryKey(t)
+	if len(key) == 0 || missing[0] != "id" {
+		return fmt.Sprintf("Add %s to %s", joinWords(missing), t.Name)
+	}
+	change := fmt.Sprintf("Rename the primary key column %s of %s to id, in expand-contract steps", key[0], t.Name)
+	if len(key) > 1 {
+		change = fmt.Sprintf("Make id the primary key of %s and keep %s as a unique key", t.Name, joinWords(key))
+	}
+	if len(missing) > 1 {
+		change += fmt.Sprintf(", and add %s", joinWords(missing[1:]))
+	}
+	return change
+}
+
+func primaryKey(t project.Table) []string {
+	for _, i := range t.Indexes {
+		if i.Kind == project.IndexPrimary {
+			return i.Columns
+		}
+	}
+	return nil
 }

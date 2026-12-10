@@ -93,11 +93,13 @@ a port method returns, such as a subscription, may have `Close`.
 
 ## ddd/no-wrapper-for-adopted-contracts
 
-A local interface restating `Within`, `Publish` or `Enqueue` duplicates an
-adopted port. Does the use case need more than that method? Use the
-components interface directly when it needs exactly that; fakes and `tx/*`
-rules recognise its symbol. The `tx/*` rules follow an interface restating
-`Within` by that name, and lose the transaction behind any other name.
+A local interface restating `Within`, `Dispatch`, `DispatchAll`, `Publish`
+or `Enqueue`, alone or beside its own methods, duplicates an adopted port.
+Does the use case need more than that method? Use the components interface
+directly when it needs exactly that; fakes and `tx/*` rules recognise its
+symbol. The `tx/*` and `outbox/*` rules follow an interface restating
+`Within`, `Dispatch` or `DispatchAll` by name and signature, and lose the
+transaction or the dispatch behind any other name or parameter list.
 
 ## wiring/context-module-shape
 
