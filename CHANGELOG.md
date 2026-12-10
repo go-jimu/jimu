@@ -1,5 +1,27 @@
 # Change log
 
+## v0.3.0
+
+`add` takes what it adds first, and adds capabilities (go-jimu/jimu#19).
+
+- Changed: `jimu add <name>` is `jimu add context <name>`, with the same
+  flags and result. `jimu add <name>` exits 2 and prints both forms.
+- Added: `jimu add capability <outbox|idempotency|messaging|tasks>` adds a
+  capability to a service created without it, as `new --with` renders it:
+  its package under `internal/pkg`, its import, `Option` field and module
+  in the entry's `main.go`, its section in `configs/<entry>/defaults.yml`,
+  its tables in `schema.sql` with a patch
+  `patches/<NNNN>_add_<capability>.sql`, and its modules through `go get`.
+  `messaging` brings `outbox` when the service lacks it. The run builds the
+  entry and `internal/pkg` and restores the service when that fails. A
+  capability whose package exists is left as it is.
+- Added: `--context <name>` prints the capability's guide for that context:
+  the files to create, the options to add to the context's `Module`, the
+  rules that apply and what to read, with the context's paths and names;
+  `--json` carries it as `guide`. `add` writes nothing inside a context
+  that exists, so on a service that has the capability the run changes
+  nothing and prints the guide again.
+
 ## v0.2.3
 
 Rules that went quiet where their recogniser had nothing to read

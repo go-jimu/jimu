@@ -53,7 +53,7 @@ func runAdd(t *testing.T, fakes *addFakes, args ...string) (int, string, string)
 			return contract.Contract{}, errors.New("no contract in this test")
 		},
 	}}
-	code := env.Run(append([]string{"add"}, args...))
+	code := env.Run(append([]string{"add", "context"}, args...))
 	return code, stdout.String(), stderr.String()
 }
 
@@ -133,6 +133,104 @@ func TestAddExitCodes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			inService(t)
 			code, _, stderr := runAdd(t, tc.fakes, append([]string{"--json"}, tc.args...)...)
+			var failure struct {
+				Error string `json:"error"`
+				Code  int    `json:"code"`
+			}
+			if err := json.Unmarshal([]byte(stderr), &failure); err != nil {
+				t.Fatalf("stderr is not JSON: %v\n%s", err, stderr)
+			}
+			if code != tc.want || failure.Code != tc.want || failure.Error == "" {
+				t.Fatalf("exit = %d, stderr = %s, want %d", code, stderr, tc.want)
+			}
+		})
+	}
+}
+
+func runJimu(t *testing.T, fakes *addFakes, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Tools: add.Tools{Git: fakes, Buf: fakes, Go: fakes}}
+	return env.Run(args), stdout.String(), stderr.String()
+}
+
+func TestAddNamesWhatItAddsFirst(t *testing.T) {
+	inService(t)
+	for _, args := range [][]string{{"add"}, {"add", "order"}, {"add", "--json", "order"}} {
+		code, stdout, stderr := runJimu(t, &addFakes{}, args...)
+		if code != cli.ExitUsage || stdout != "" || !strings.Contains(stderr, "jimu add context <name>") || !strings.Contains(stderr, "jimu add capability <capability>") {
+			t.Errorf("jimu %v: exit = %d, stdout = %q, stderr = %q, want exit 2 and both forms of add", args, code, stdout, stderr)
+		}
+	}
+}
+
+func TestAddCapabilityAddsItOnceAndPrintsTheGuideEachTime(t *testing.T) {
+	dir := inService(t)
+	if code, _, stderr := runJimu(t, &addFakes{}, "add", "context", "order"); code != cli.ExitOK {
+		t.Fatalf("add context: exit = %d, stderr = %s", code, stderr)
+	}
+	type result struct {
+		Added    []string `json:"added"`
+		Created  []string `json:"created"`
+		Modified []string `json:"modified"`
+		Guide    string   `json:"guide"`
+		Next     []string `json:"next"`
+	}
+	run := func(args ...string) result {
+		t.Helper()
+		code, stdout, stderr := runJimu(t, &addFakes{}, append([]string{"add", "capability", "--json"}, args...)...)
+		if code != cli.ExitOK {
+			t.Fatalf("add capability %v: exit = %d, stderr = %s", args, code, stderr)
+		}
+		var r result
+		if err := json.Unmarshal([]byte(stdout), &r); err != nil {
+			t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+		}
+		return r
+	}
+
+	dry := run("tasks", "--dry-run")
+	if _, err := os.Stat(filepath.Join(dir, "internal", "pkg", "task")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry run created the package (stat error %v)", err)
+	}
+	first := run("tasks", "--context", "order")
+	if strings.Join(first.Added, " ") != "tasks" || strings.Join(dry.Created, " ") != strings.Join(first.Created, " ") {
+		t.Fatalf("added = %v, created = %v, dry run listed %v", first.Added, first.Created, dry.Created)
+	}
+	for _, file := range first.Created {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("listed %s: %v", file, err)
+		}
+	}
+	if !strings.Contains(first.Guide, "internal/business/order/transport/taskhandler") || len(first.Next) != 1 || first.Next[0] != "make verify" {
+		t.Fatalf("guide = %q, next = %v, want the order context's guide and make verify", first.Guide, first.Next)
+	}
+
+	again := run("tasks", "--context", "order")
+	if again.Added == nil || len(again.Added)+len(again.Created)+len(again.Modified)+len(again.Next) != 0 || again.Guide != first.Guide {
+		t.Fatalf("a second run added %v, created %v, modified %v, next %v; want nothing but the same guide", again.Added, again.Created, again.Modified, again.Next)
+	}
+	code, stdout, _ := runJimu(t, &addFakes{}, "add", "capability", "tasks")
+	if code != cli.ExitOK || !strings.Contains(stdout, "The service has tasks; nothing to add.") || !strings.Contains(stdout, "go tool jimu add capability tasks --context <name>") {
+		t.Fatalf("exit = %d, stdout = %q, want the capability reported as present and the guide's command", code, stdout)
+	}
+}
+
+func TestAddCapabilityExitCodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fakes *addFakes
+		args  []string
+		want  int
+	}{
+		"no capability":       {&addFakes{}, nil, cli.ExitUsage},
+		"unknown capability":  {&addFakes{}, []string{"cache"}, cli.ExitUsage},
+		"unknown context":     {&addFakes{}, []string{"tasks", "--context", "order"}, cli.ExitUsage},
+		"uncommitted changes": {&addFakes{changed: []string{" M go.mod"}}, []string{"tasks"}, cli.ExitUsage},
+		"failed build":        {&addFakes{buildErr: errors.New("undefined: x")}, []string{"tasks"}, cli.ExitFailure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inService(t)
+			code, _, stderr := runJimu(t, tc.fakes, append([]string{"add", "capability", "--json"}, tc.args...)...)
 			var failure struct {
 				Error string `json:"error"`
 				Code  int    `json:"code"`

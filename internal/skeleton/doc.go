@@ -22,6 +22,15 @@
 // capability means a layer directory, its entry in Capabilities, its name
 // in the embed directive of FS, and a golden file per new combination.
 //
+// add capability brings a capability layer to a service that exists: it
+// renders the layer's files and each of its slots by name (Slot), and finds
+// the capability in a service by Capability.Package. A capability layer
+// holds two templates for it outside files/ and slots/: Guide, how a
+// bounded context uses the capability, which sees .Module, the context's
+// .Name and its directory .Dir; and CapabilityPatch, in a layer with
+// tables, the Intent, Compatibility and Reversal header of the patch that
+// creates them.
+//
 // The base also carries the schema checks every service runs in make
 // integration (internal/pkg/database/mysqltest): the patches added since the
 // merge-base rebuild schema.sql, and information_schema shows only the

@@ -11,6 +11,12 @@
 // the go toolchain, the jimu version to pin), so tests run commands in
 // process.
 //
+// add takes what it adds as its first argument, context or capability, then
+// that command's own flags and name. add capability prints the changes it
+// made and, with --context, the capability's guide for that context, as
+// Markdown after the result or as the guide field of the JSON object; on a
+// service that has the capability it changes nothing and exits 0.
+//
 // lint's findings are its result and go to stdout, one per line or, with
 // --json, as one JSON object; load errors and warnings about the run go to
 // stderr, as JSON lines with --json. lint reports findings and leaves

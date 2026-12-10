@@ -1,0 +1,238 @@
+added: outbox
+get: github.com/go-jimu/contrib/event/outbox/xorm@v1.0.2
+build: ./cmd/server ./internal/pkg/...
+fill: 
+-- migrations/mysql/patches/0001_add_outbox.sql --
+-- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/pkg/outbox.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE `outbox_records`;
+CREATE TABLE `outbox_records` (
+  `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
+  `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',
+  `events` longtext NOT NULL COMMENT 'The transaction''s events for this handler, as JSON',
+  `event_count` int NOT NULL COMMENT 'Number of events in events',
+  `progress` int NOT NULL COMMENT 'Events done; only grows',
+  `status` tinyint NOT NULL COMMENT 'Pending, completed, or failed',
+  `attempts` int NOT NULL COMMENT 'Leases taken on the record',
+  `lease_owner` varchar(191) NOT NULL COMMENT 'Relay holding the lease',
+  `lease_until` bigint NOT NULL COMMENT 'Lease expiry in microseconds',
+  `next_attempt_at` bigint NOT NULL COMMENT 'Next claim time in microseconds',
+  `last_error` mediumtext NOT NULL COMMENT 'Error of the last failed attempt',
+  `trace` text NOT NULL COMMENT 'Trace carrier of the dispatching request',
+  `created_at` bigint NOT NULL COMMENT 'Commit time in microseconds',
+  `updated_at` bigint NOT NULL COMMENT 'Update time in microseconds',
+  PRIMARY KEY (`id`),
+  KEY `idx_due` (`status`, `handler`, `next_attempt_at`, `lease_until`, `created_at`),
+  KEY `idx_counts` (`status`, `handler`, `created_at`),
+  KEY `idx_created` (`status`, `created_at`),
+  KEY `idx_updated` (`status`, `updated_at`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_0900_bin
+  COMMENT='Outbox records of must-run Domain Event handlers';
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/pkg/outbox"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger   logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	MySQL    database.Option   `json:"mysql" toml:"mysql" yaml:"mysql"`
+	EventBus eventbus.Config   `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect  connectrpc.Option `json:"connect" toml:"connect" yaml:"connect"`
+	Outbox   outbox.Config     `json:"outbox" toml:"outbox" yaml:"outbox"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		outbox.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- configs/server/defaults.yml --
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+mysql:
+  host: ${MYSQL_HOST:localhost}
+  port: ${MYSQL_PORT:3306}
+  user: ${MYSQL_USER:root}
+  password: ${MYSQL_PASSWORD:jimu}
+  database: ${MYSQL_DATABASE:jimu}
+  max-open-conns: 12
+  max-idle-conns: 12
+  max-idle-time: ${MYSQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${MYSQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
+# The Relay of the must-run Event Handlers. A record's Event Handler must
+# finish within lease: its ctx ends there, and the record is retried.
+outbox:
+  # Names this instance in record leases; empty means the hostname, which is
+  # the pod name in Kubernetes.
+  owner: ${OUTBOX_OWNER:}
+  # Above the slowest record's run time; it also bounds a hung publish.
+  lease: 1m
+  poll-interval: 5s
+  workers: 4
+  batch-size: 32
+  min-backoff: 1s
+  max-backoff: 5m
+  # How long completed records stay before the Relay purges them.
+  retention: 168h
+-- migrations/mysql/schema.sql --
+-- The complete current schema of the MySQL database. Each table names its
+-- owner: the bounded context or internal/pkg capability that alone maps it.
+-- A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+
+-- Owner: outbox
+-- Outbox records, one per transaction and must-run handler. Mirrors
+-- contrib/event/outbox/xorm Store.Schema; change both together.
+CREATE TABLE `outbox_records` (
+  `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
+  `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',
+  `events` longtext NOT NULL COMMENT 'The transaction''s events for this handler, as JSON',
+  `event_count` int NOT NULL COMMENT 'Number of events in events',
+  `progress` int NOT NULL COMMENT 'Events done; only grows',
+  `status` tinyint NOT NULL COMMENT 'Pending, completed, or failed',
+  `attempts` int NOT NULL COMMENT 'Leases taken on the record',
+  `lease_owner` varchar(191) NOT NULL COMMENT 'Relay holding the lease',
+  `lease_until` bigint NOT NULL COMMENT 'Lease expiry in microseconds',
+  `next_attempt_at` bigint NOT NULL COMMENT 'Next claim time in microseconds',
+  `last_error` mediumtext NOT NULL COMMENT 'Error of the last failed attempt',
+  `trace` text NOT NULL COMMENT 'Trace carrier of the dispatching request',
+  `created_at` bigint NOT NULL COMMENT 'Commit time in microseconds',
+  `updated_at` bigint NOT NULL COMMENT 'Update time in microseconds',
+  PRIMARY KEY (`id`),
+  KEY `idx_due` (`status`, `handler`, `next_attempt_at`, `lease_until`, `created_at`),
+  KEY `idx_counts` (`status`, `handler`, `created_at`),
+  KEY `idx_created` (`status`, `created_at`),
+  KEY `idx_updated` (`status`, `updated_at`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_0900_bin
+  COMMENT='Outbox records of must-run Domain Event handlers';
+-- guide.md --
+# Must-run Event Handlers in the order context
+
+The outbox runs a must-run Event Handler for every Domain Event recorded
+with the Aggregate's commit, after the commit and until it succeeds. With
+`internal/pkg/outbox` in the service, the `event.Dispatcher` every use case
+already dispatches to is the Outbox, so use cases stay as they are. The
+context adds the handlers. Write the angle-bracket names for the handler at
+hand.
+
+## Create
+
+1. `internal/business/order/application/eventhandler/<handler>.go`, package
+   `eventhandler`: a handler with
+
+   ```go
+   func (*<Handler>) Name() string { return "order.<what-it-does>" }
+   func (h *<Handler>) Handle(ctx context.Context, e domain.<Event>) error
+   ```
+
+   `Name` keys the handler's outbox records, so it stays the same across
+   versions. `Handle` runs at least once per event and may run again after
+   it succeeded, so its effect is idempotent; it wraps `outbox.ErrPermanent`
+   around a failure no retry can fix. Add a test beside it.
+2. A handler that writes to this context's database does so in one `Within`
+   that ends with `outbox.MarkDone(ctx)`, so the write and the record commit
+   together and the effect happens once.
+3. A handler that publishes an Integration Message is a translation bound
+   with `publish.Bind`; `go tool jimu add capability messaging --context
+   order` prints that guide.
+
+## Wire
+
+Add to `Module` in `internal/business/order/order.go`:
+
+```go
+fx.Provide(eventhandler.New<Handler>),
+fx.Invoke(func(relay *outbox.Outbox, handler *eventhandler.<Handler>) error {
+	return outbox.Bind(relay, handler.Name(), handler.Handle)
+}),
+```
+
+with the imports `github.com/go-jimu/components/event/outbox` and
+`"example.com/acme/shop/internal/business/order/application/eventhandler"`.
+
+## Rules and reading
+
+- `outbox/dispatch-inside-tx`, `outbox/markdone-tail`,
+  `outbox/handler-name-unique`, `wiring/handlers-bound-in-module` and
+  `ddd/handler-single-delegation` apply; `go tool jimu explain <rule>`
+  explains each.
+- `go doc github.com/go-jimu/components/event/outbox` states the contract:
+  must-run event handlers, failures and leases.
+- `go tool jimu explain best-effort-vs-must-run` decides which handlers
+  belong on the outbox.
+
+Done when `make verify` passes, and `make integration` when the handler
+writes to the database.

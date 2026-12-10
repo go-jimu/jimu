@@ -5,7 +5,7 @@ command after every gate. A gate is a check inside the transaction that can
 end the use case first: the replay of `idempotency.DoWithin`, the
 deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
 
-- Without a gate, as in the use case `jimu add` generates, the use case
+- Without a gate, as in the use case `jimu add context` generates, the use case
   loads the aggregate, runs the command and makes any external call first;
   the `Within` callback holds `Save` followed by `DispatchAll`, which with
   the outbox records the events in the same commit. Optimistic locking

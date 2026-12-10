@@ -44,7 +44,7 @@ type command struct {
 
 var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: runNew},
-	{name: "add", summary: "Add a bounded context to the service.", run: runAdd},
+	{name: "add", summary: "Add a bounded context or a capability to the service.", run: runAdd},
 	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: runLint},
 	{name: "explain", summary: "Explain a rule, a rule group, a design document or a topic.", run: runExplain},
 }

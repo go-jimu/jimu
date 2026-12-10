@@ -8,9 +8,11 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -133,28 +135,104 @@ func (e entry) insertModule(contextPath, name string) ([]byte, error) {
 		alias = "business" + name
 		named = alias
 	}
+	return e.rewrite([]insertion{e.beforeLifecycle(fset, file, []string{alias + ".Module"})}, map[string]string{contextPath: named})
+}
+
+// compose adds a capability to the entry: its imports, its fields at the end of Option and its modules before pkg.Lifecycle.
+func (e entry) compose(imports, modules []string, fields string) ([]byte, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, e.path, e.src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]string{}
+	for _, p := range imports {
+		if importName(file, p) != "" {
+			return nil, usage.Wrap(fmt.Errorf("%s already imports %s, whose package the service lacks; remove the import, then add the capability again", e.path, p))
+		}
+		if name := path.Base(p); e.taken[name] {
+			return nil, usage.Wrap(fmt.Errorf("%s already uses the name %s, which the capability's package %s takes there; rename what holds it, such as with an import alias, then add the capability again", path.Dir(e.path), name, p))
+		}
+		named[p] = ""
+	}
+	insertions := []insertion{e.beforeLifecycle(fset, file, modules)}
+	if fields != "" {
+		closing := optionClosing(file)
+		if !closing.IsValid() {
+			return nil, usage.Wrap(fmt.Errorf("%s declares no type Option struct; the capability's configuration is a field of the entry's Option, so restore that struct or pass another entry with --cmd", e.path))
+		}
+		offset := fset.Position(closing).Offset
+		lineStart := bytes.LastIndexByte(e.src[:offset], '\n') + 1
+		if len(bytes.TrimSpace(e.src[lineStart:offset])) == 0 {
+			insertions = append(insertions, insertion{lineStart, fields})
+		} else {
+			insertions = append(insertions, insertion{offset, "\n" + fields})
+		}
+	}
+	return e.rewrite(insertions, named)
+}
+
+// insertion is text to put at a byte offset of the entry's source.
+type insertion struct {
+	at   int
+	text string
+}
+
+// beforeLifecycle returns the insertion that lists names before pkg.Lifecycle, one per line when pkg.Lifecycle has its own line.
+func (e entry) beforeLifecycle(fset *token.FileSet, file *ast.File, names []string) insertion {
 	offset := fset.Position(lifecycle(file, e.pkg).Pos()).Offset
 	lineStart := bytes.LastIndexByte(e.src[:offset], '\n') + 1
-	indent := e.src[lineStart:offset]
-	var src []byte
-	if len(bytes.TrimSpace(indent)) == 0 {
-		src = splice(e.src, lineStart, string(indent)+alias+".Module,\n")
-	} else {
-		src = splice(e.src, offset, alias+".Module, ")
+	indent := string(e.src[lineStart:offset])
+	if strings.TrimSpace(indent) != "" {
+		return insertion{offset, strings.Join(names, ", ") + ", "}
 	}
-	fset = token.NewFileSet()
-	file, err = parser.ParseFile(fset, e.path, src, parser.ParseComments)
+	var lines strings.Builder
+	for _, name := range names {
+		lines.WriteString(indent + name + ",\n")
+	}
+	return insertion{lineStart, lines.String()}
+}
+
+// rewrite applies insertions to the entry's source, adds the imports, a path to its name or to "" for the default, and formats the result.
+func (e entry) rewrite(insertions []insertion, imports map[string]string) ([]byte, error) {
+	slices.SortFunc(insertions, func(a, b insertion) int { return b.at - a.at })
+	src := e.src
+	for _, in := range insertions {
+		src = splice(src, in.at, in.text)
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, e.path, src, parser.ParseComments)
 	if err != nil {
-		return nil, fmt.Errorf("insert the module into %s: %w", e.path, err)
+		return nil, fmt.Errorf("insert into %s: %w", e.path, err)
 	}
-	if !astutil.AddNamedImport(fset, file, named, contextPath) {
-		return nil, errors.New("import " + contextPath + " into " + e.path)
+	for _, importPath := range slices.Sorted(maps.Keys(imports)) {
+		if !astutil.AddNamedImport(fset, file, imports[importPath], importPath) {
+			return nil, errors.New("import " + importPath + " into " + e.path)
+		}
 	}
 	var out bytes.Buffer
 	if err := format.Node(&out, fset, file); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// optionClosing returns the closing brace of the file's type Option struct, or token.NoPos without one.
+func optionClosing(file *ast.File) token.Pos {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			if t, ok := spec.(*ast.TypeSpec); ok && t.Name.Name == "Option" {
+				if st, ok := t.Type.(*ast.StructType); ok {
+					return st.Fields.Closing
+				}
+			}
+		}
+	}
+	return token.NoPos
 }
 
 func splice(src []byte, at int, text string) []byte {

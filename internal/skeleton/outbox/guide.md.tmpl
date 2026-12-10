@@ -1,0 +1,57 @@
+# Must-run Event Handlers in the [[.Name]] context
+
+The outbox runs a must-run Event Handler for every Domain Event recorded
+with the Aggregate's commit, after the commit and until it succeeds. With
+`internal/pkg/outbox` in the service, the `event.Dispatcher` every use case
+already dispatches to is the Outbox, so use cases stay as they are. The
+context adds the handlers. Write the angle-bracket names for the handler at
+hand.
+
+## Create
+
+1. `[[.Dir]]/application/eventhandler/<handler>.go`, package
+   `eventhandler`: a handler with
+
+   ```go
+   func (*<Handler>) Name() string { return "[[.Name]].<what-it-does>" }
+   func (h *<Handler>) Handle(ctx context.Context, e domain.<Event>) error
+   ```
+
+   `Name` keys the handler's outbox records, so it stays the same across
+   versions. `Handle` runs at least once per event and may run again after
+   it succeeded, so its effect is idempotent; it wraps `outbox.ErrPermanent`
+   around a failure no retry can fix. Add a test beside it.
+2. A handler that writes to this context's database does so in one `Within`
+   that ends with `outbox.MarkDone(ctx)`, so the write and the record commit
+   together and the effect happens once.
+3. A handler that publishes an Integration Message is a translation bound
+   with `publish.Bind`; `go tool jimu add capability messaging --context
+   [[.Name]]` prints that guide.
+
+## Wire
+
+Add to `Module` in `[[.Dir]]/[[.Name]].go`:
+
+```go
+fx.Provide(eventhandler.New<Handler>),
+fx.Invoke(func(relay *outbox.Outbox, handler *eventhandler.<Handler>) error {
+	return outbox.Bind(relay, handler.Name(), handler.Handle)
+}),
+```
+
+with the imports `github.com/go-jimu/components/event/outbox` and
+`"[[.Module]]/[[.Dir]]/application/eventhandler"`.
+
+## Rules and reading
+
+- `outbox/dispatch-inside-tx`, `outbox/markdone-tail`,
+  `outbox/handler-name-unique`, `wiring/handlers-bound-in-module` and
+  `ddd/handler-single-delegation` apply; `go tool jimu explain <rule>`
+  explains each.
+- `go doc github.com/go-jimu/components/event/outbox` states the contract:
+  must-run event handlers, failures and leases.
+- `go tool jimu explain best-effort-vs-must-run` decides which handlers
+  belong on the outbox.
+
+Done when `make verify` passes, and `make integration` when the handler
+writes to the database.

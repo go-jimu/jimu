@@ -5,8 +5,9 @@ Its users are mostly coding agents: every input is a flag, nothing is
 overwritten, and every rule explains itself.
 
 > Status: `new` creates a service with any of the capabilities
-> (`--with outbox,idempotency,messaging,tasks`) and `add` adds a bounded
-> context; `lint` and `explain` work.
+> (`--with outbox,idempotency,messaging,tasks`), `add context` adds a
+> bounded context and `add capability` a capability; `lint` and `explain`
+> work.
 > [docs/rules.md](docs/rules.md) shows which rules are implemented.
 
 ## Usage
@@ -16,7 +17,8 @@ overwritten, and every rule explains itself.
 go run github.com/go-jimu/jimu@latest new github.com/acme/order --with outbox,messaging
 
 # Inside a service, jimu is a Go tool pinned in go.mod.
-go tool jimu add payment
+go tool jimu add context payment
+go tool jimu add capability tasks --context payment
 go tool jimu lint ./...
 go tool jimu explain arch/layer-direction
 

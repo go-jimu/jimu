@@ -41,7 +41,7 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitAll(t, dir, "an entry that does not build")
-	jimu(cli.ExitFailure, "add", "order")
+	jimu(cli.ExitFailure, "add", "context", "order")
 	if status := run(t, dir, "git", "status", "--porcelain", "--untracked-files=all", "--ignored"); len(status) != 0 {
 		t.Fatalf("after a failed build, git status = %q, want a clean tree", status)
 	}
@@ -49,14 +49,50 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	commitAll(t, dir, "fix the entry")
 	run(t, dir, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
 
-	jimu(cli.ExitOK, "add", "order")
+	jimu(cli.ExitOK, "add", "context", "order")
 	commitAll(t, dir, "add order")
 
 	run(t, dir, "go", "mod", "edit", "-require=example.com/idl@v0.0.0", "-replace=example.com/idl="+idl)
 	run(t, dir, "go", "get", "example.com/idl/gen/billing/v1")
 	commitAll(t, dir, "require the IDL module")
-	jimu(cli.ExitUsage, "add", "legacy", "--contract", "example.com/idl/gen/legacy/v1")
-	jimu(cli.ExitOK, "add", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
+	jimu(cli.ExitUsage, "add", "context", "legacy", "--contract", "example.com/idl/gen/legacy/v1")
+	jimu(cli.ExitOK, "add", "context", "billing", "--contract", "example.com/idl/gen/billing/v1", "--service", "InvoiceService")
+
+	checkService(t, dir)
+}
+
+// Each capability added to a service without capabilities, then its context's guide asked for again, leaves a service that builds, vets and passes jimu lint; set JIMU_E2E=1 to run it (network and buf).
+func TestAddedCapabilitiesPassTheServiceGates(t *testing.T) {
+	requireE2E(t)
+	t.Parallel()
+	dir := newService(t, "example.com/acme/shop", nil)
+	env := cli.Env{
+		Go:    toolchain.Go{},
+		Jimu:  create.Jimu{Replace: jimuRepo(t)},
+		Tools: add.Tools{Git: toolchain.Git{}, Buf: toolchain.Buf{}, Go: toolchain.Go{}, Contract: contract.Load},
+		Dir:   dir,
+	}
+	jimu := func(args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		env.Stdout, env.Stderr = &stdout, &stderr
+		if code := env.Run(args); code != cli.ExitOK {
+			t.Fatalf("jimu %v exit = %d\nstdout:\n%s\nstderr:\n%s", args, code, stdout.String(), stderr.String())
+		}
+		t.Logf("jimu %v:\n%s%s", args, stdout.String(), stderr.String())
+	}
+
+	jimu("add", "context", "order")
+	commitAll(t, dir, "add order")
+	for _, capability := range []string{"messaging", "idempotency", "tasks", "outbox"} {
+		jimu("add", "capability", capability, "--context", "order")
+		if status := run(t, dir, "git", "status", "--porcelain"); len(status) > 0 {
+			commitAll(t, dir, "add "+capability)
+		}
+	}
+	if status := run(t, dir, "git", "status", "--porcelain", "internal/business"); len(status) != 0 {
+		t.Fatalf("add capability changed the context: %s", status)
+	}
 
 	checkService(t, dir)
 }

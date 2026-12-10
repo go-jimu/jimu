@@ -1,6 +1,12 @@
-// Package add implements jimu add: it plans a bounded context from the
-// context layers of the skeleton, writes it into a service, then generates,
-// requires and builds what the context needs.
+// Package add implements jimu add, which adds a bounded context or a
+// capability to a service that exists. Both are planned whole before
+// anything is written, and a run that fails restores the service.
+//
+// # add context
+//
+// Plan plans a bounded context from the context layers of the skeleton, and
+// Write writes it into the service, then generates, requires and builds
+// what the context needs.
 //
 // Plan reads the service (go.mod, the entries under cmd/, the databases under
 // migrations/), refuses what it would have to overwrite or what git could not
@@ -27,6 +33,34 @@
 // any failure it removes what it created, the patch and generated code
 // included, and restores main.go, schema.sql, go.mod and go.sum byte for
 // byte.
+//
+// # add capability
+//
+// PlanCapability resolves the capability with those it implies and plans
+// each one the service lacks, which is each whose package under
+// internal/pkg does not exist, as new --with renders it:
+//
+//   - the files of the capability's layer, its package and tests;
+//   - the entry's main.go, with the layer's imports, its fields at the end
+//     of type Option and its modules before pkg.Lifecycle;
+//   - configs/<entry>/defaults.yml with the layer's sections appended;
+//   - schema.sql with the layer's tables appended, and a new patch
+//     patches/<NNNN>_add_<capability>.sql per capability that creates them
+//     under the layer's Intent, Compatibility and Reversal header.
+//
+// It refuses uncommitted changes in those files, a name the entry already
+// uses, a config section or a table that already exists, and an entry
+// without type Option or defaults.yml. A capability whose package exists is
+// left as it is. WriteCapability applies the plan, runs go get for the
+// layer's modules and go build for the entry and internal/pkg, and
+// restores the service on any failure; with nothing to add it does nothing.
+//
+// With a Context, PlanCapability also renders the capability's guide for
+// that context, which must exist: the files to create there, the options to
+// add to its Module, and the rules and explain topics that apply. The guide
+// is the whole of what add does inside a context that exists, since how a
+// context uses a capability depends on events, use cases and payloads a
+// person wrote.
 //
 // What the caller must change before add can run is a usage.ErrUsage error.
 package add

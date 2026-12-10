@@ -3,8 +3,11 @@ package skeleton
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/module"
 )
 
 // ErrUnknownCapability marks a capability name the registry does not hold.
@@ -12,16 +15,61 @@ var ErrUnknownCapability = errors.New("unknown capability")
 
 // Capability is an optional layer on the base, named after its layer directory.
 type Capability struct {
-	Name    string
+	Name string
+	// Package is the directory under internal/pkg the layer creates, whose presence means the service has the capability.
+	Package string
 	Implies []string
 }
 
 // Capabilities lists every capability in the order their layers render, which orders their slot text.
 var Capabilities = []Capability{
-	{Name: "outbox"},
-	{Name: "idempotency"},
-	{Name: "messaging", Implies: []string{"outbox"}},
-	{Name: "tasks"},
+	{Name: "outbox", Package: "outbox"},
+	{Name: "idempotency", Package: "idempotency"},
+	{Name: "messaging", Package: "messagebus", Implies: []string{"outbox"}},
+	{Name: "tasks", Package: "task"},
+}
+
+// Slots a capability layer fills, each a file slots/<slot>.tmpl.
+const (
+	SlotRequire  = "go.require"
+	SlotImport   = "main.import"
+	SlotOption   = "main.option"
+	SlotModule   = "main.module"
+	SlotDefaults = "defaults"
+	SlotSchema   = "schema"
+)
+
+// Lookup returns the capability named name.
+func Lookup(name string) (Capability, bool) {
+	i := slices.IndexFunc(Capabilities, func(c Capability) bool { return c.Name == name })
+	if i < 0 {
+		return Capability{}, false
+	}
+	return Capabilities[i], true
+}
+
+// Slot returns the template of the text capability adds to slot, which exists only when the capability fills it.
+func Slot(capability, slot string) string {
+	return path.Join(capability, "slots", slot+".tmpl")
+}
+
+// Guide returns the template of the guide to using capability in a bounded context, which add capability renders.
+func Guide(capability string) string {
+	return path.Join(capability, "guide.md.tmpl")
+}
+
+// CapabilityPatch returns the template of the Intent, Compatibility and Reversal header of the patch that creates capability's tables.
+func CapabilityPatch(capability string) string {
+	return path.Join(capability, "patch.sql.tmpl")
+}
+
+// ServiceName returns the last element of modulePath without its major version suffix, which templates see as .Name.
+func ServiceName(modulePath string) string {
+	prefix, _, ok := module.SplitPathVersion(modulePath)
+	if !ok {
+		prefix = modulePath
+	}
+	return path.Base(prefix)
 }
 
 // Resolve returns the named capabilities with everything they imply, in registry order.

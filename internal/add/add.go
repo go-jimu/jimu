@@ -19,8 +19,11 @@ import (
 	"github.com/go-jimu/jimu/internal/usage"
 )
 
-// requires are the modules the context imports beyond the base skeleton's go.mod, at the version add pins when the service has none.
-var requires = []struct{ path, version string }{
+// requirement is a module add requires, at the version it pins when the service has none.
+type requirement struct{ path, version string }
+
+// requires are the modules the context imports beyond the base skeleton's go.mod.
+var requires = []requirement{
 	{"github.com/go-playground/validator/v10", "v10.30.3"},
 	{"github.com/google/uuid", "v1.6.0"},
 }
@@ -92,11 +95,15 @@ func (c Context) Modified() []string {
 
 // Write applies c, generates and builds it, and restores the service byte for byte when any step fails.
 func Write(ctx context.Context, c Context, tools Tools) error {
-	applied, err := c.Plan.Apply(c.Dir)
+	return write(c.Dir, c.Plan, func() error { return c.complete(ctx, tools) })
+}
+
+func write(dir string, p plan.Plan, complete func() error) error {
+	applied, err := p.Apply(dir)
 	if err != nil {
 		return err
 	}
-	if err = c.complete(ctx, tools); err == nil {
+	if err = complete(); err == nil {
 		return nil
 	}
 	if rollbackErr := applied.Rollback(); rollbackErr != nil {

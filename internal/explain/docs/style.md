@@ -49,7 +49,7 @@ belongs to.
 ## schema/patch-header
 
 Each patch segment opens with `Intent`, `Compatibility` and `Reversal`
-lines, as `jimu add` writes them, so a reviewer sees which expand or
+lines, as `jimu add context` writes them, so a reviewer sees which expand or
 contract step it takes and how to undo it (see `expand-contract`).
 
 ## schema/prohibited-types-and-ddl
