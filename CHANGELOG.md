@@ -1,5 +1,18 @@
 # Change log
 
+## v0.3.1
+
+jimu is the one source for how a go-jimu service is written in Go, and
+ddd-expert's House Style leads to it instead of restating it
+(go-jimu/jimu#15).
+
+- Added: `explain best-effort-vs-must-run` says where an Event Handler of
+  either kind lives and how a best-effort one is bound.
+- Added: `explain transactions` says how a repository saves and loads an
+  aggregate that spans several tables.
+- Changed: `docs/architecture.md` (Output contract) records what an agent
+  product holds beside jimu and what it reads of jimu.
+
 ## v0.3.0
 
 `add` takes what it adds first and adds capabilities (go-jimu/jimu#19),

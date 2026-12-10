@@ -19,7 +19,9 @@ deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
 
 Repositories reach the database through `*jimuxorm.DB` and
 `db.Session(ctx)`, which joins the transaction the callback's `ctx`
-carries.
+carries. A repository whose aggregate spans several tables saves and loads
+it in `db.Manager().WithinOrJoin`, so the rows commit and are read
+together with or without a use-case transaction.
 
 ## Optimistic vs pessimistic locking
 

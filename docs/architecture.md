@@ -395,6 +395,17 @@ flowchart LR
   service owns its own. The workflow (scaffold with `new`/`add`, `make
   verify` is done, `explain` before a judgment call) is the
   `jimu explain workflow` topic, and `new` names it in its next steps.
+- jimu is the one source for how a go-jimu service is written in Go: the
+  skeleton shows it, `lint` checks it and `explain` teaches it, all at the
+  version the service's `go.mod` pins. An agent product such as
+  ddd-expert's House Style is installed once for every service and follows
+  no service's version, so it holds none of this: it leads an agent to
+  `new` and `explain workflow`, maps the items of a design to `add` and the
+  judgment topics, and keeps what jimu cannot check and no release changes,
+  such as MySQL access paths. It reads jimu's commands, capability names
+  and topic names only, and jimu knows nothing of it beyond the vocabulary
+  (Principles, Ports and contracts). Go guidance found missing there is
+  added here (go-jimu/jimu#15).
 
 ## Dependencies
 
