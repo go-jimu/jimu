@@ -206,8 +206,9 @@ the service, then `$(GOLANGCI_LINT) run --allow-parallel-runners` (parallel
 runs share golangci-lint's lock) with the skeleton's `.golangci.yml`, which carries the general Go checks jimu
 leaves to golangci-lint: `forbidigo` (`uuid.New` and `uuid.NewString` give way
 to `uuid.NewV7`), `depguard` (retired modules such as `github.com/pkg/errors`;
-`*test` support packages only in `_test.go` files and other `*test`
-packages, each named, since depguard matches path prefixes) and `gosec`
+the `*test` support packages it names, which
+`arch/test-code-isolation` holds for every such package and which the
+skeleton drops once the template has, go-jimu/template#56) and `gosec`
 (`http.Server` timeouts). CI also runs `make vulncheck`, which is `go run
 golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)`, so govulncheck
 never enters `go.mod`. `GOLANGCI_LINT` defaults to `go run

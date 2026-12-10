@@ -144,6 +144,21 @@ What lint expects of a service, independent of the directories `new` and
   wears away from there. And a value small enough to share is small enough
   to repeat: two contexts each holding a two-field type repeat code, and
   not a business meaning they must change together (go-jimu/jimu#31).
+- **Test code.** Test code is a `_test.go` file or a test support package:
+  a package whose directory name ends in `test`, such as
+  `internal/pkg/database/mysqltest`, `ordertest` or `net/http/httptest`,
+  which holds what several tests share (a fixture, a fake, a harness).
+  Rules about layers, providers, transactions and domain objects leave
+  test support packages free, as they leave `_test.go` files, because a
+  test builds the runtime its subject runs on and states the model
+  directly. That holds only while no entry under `cmd` reaches them, so
+  the rest of the service imports no test support package, nor `testing`
+  and the test libraries. The name is the whole claim and lint holds the
+  service to it: a package that the service runs on and whose name ends in
+  `test` is reported where it is imported, and is renamed. golangci-lint's
+  depguard matches a path prefix and would need every such package named,
+  which a service's own test support packages never are
+  (go-jimu/template#56).
 - **Identity across services.** The caller's identity travels as a contract
   (published language) owned by the service that issues it. Inside a
   service one runtime module (such as `internal/pkg/actor`) verifies it,

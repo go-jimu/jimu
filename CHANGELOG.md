@@ -1,5 +1,23 @@
 # Change log
 
+## v0.3.6
+
+- Added: `arch/test-code-isolation` reports code the service runs on that
+  imports a test support package (`*test`), `testing` or a test library
+  (testify, `go.uber.org/mock`, `golang/mock`, go-sqlmock, miniredis,
+  testcontainers-go, goleak). Ten rules leave test support packages free
+  on the premise that only tests reach them, and depguard in
+  `.golangci.yml` held it for the packages it names alone, so a service's
+  own `ordertest` could carry exempt code into an entry. `explain layers`
+  and `docs/principles.md` (Service layout, Test code) give the reason
+  (go-jimu/template#56).
+- Changed: one definition of a test support package, a directory name that
+  ends in `test` and is longer than `test`, `latest` aside. `tx/app-transactor-only`,
+  `sql/no-orm-autosync`, `arch/provider-placement` and
+  `arch/entrypoint-and-pkg-isolation` had also exempted packages named
+  `test` and `latest`; the `ddd` rules and `err/oops-at-origin` had read
+  the package name where they now read the directory name.
+
 ## v0.3.5
 
 - Added: `health/stale-deps` warns when `go.mod` pins a jimu older than its

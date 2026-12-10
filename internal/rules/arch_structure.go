@@ -69,6 +69,27 @@ var entrypointAndPkgIsolation = Rule{
 	}, nil),
 }
 
+var testCodeIsolation = Rule{
+	ID:        "arch/test-code-isolation",
+	Kind:      KindDesign,
+	Checks:    "test code stays out of the service's entries: a test support package (a package whose directory name ends in `test`, such as `ordertest`, `mysqltest` or `net/http/httptest`), `testing` and the test libraries (testify, `go.uber.org/mock`, `golang/mock`, go-sqlmock, miniredis, testcontainers-go, goleak) are imported by `_test.go` files and test support packages alone; the rules that exempt test support packages rest on this",
+	Severity:  SeverityError,
+	Mechanism: MechImport,
+	Cost:      CostSyntax,
+	Scope:     ScopePackage,
+	Analyzer: importPolicy("arch/test-code-isolation", "Test code stays out of the service's entries.", []importRow{
+		{
+			from: notTestSupport,
+			to:   toCategory(project.CatTestSupport, project.CatTestLibrary),
+			Guidance: Guidance{
+				Design:    "Code the service runs on imports test code, so an entry can reach code that the rules leave unchecked",
+				Principle: "fixtures, fakes and assertions serve `_test.go` files and test support packages (`*test`), which stay outside every entry",
+				Change:    "Move the code that needs the import into a `_test.go` file or a test support package, or rename the imported package when the service runs on it and its name only happens to end in `test`",
+			},
+		},
+	}, nil),
+}
+
 var noGenericPackageNames = Rule{
 	ID:        "arch/no-generic-package-names",
 	Kind:      KindDesign,
