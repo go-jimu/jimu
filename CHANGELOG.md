@@ -1,5 +1,11 @@
 # Change log
 
+## v0.3.4
+
+- Changed: `docs/principles.md` (Service layout) records why a service has
+  no shared kernel between contexts; the rules are as they were
+  (go-jimu/jimu#31).
+
 ## v0.3.3
 
 Rules that misread legal code of a service `new` did not generate, found
