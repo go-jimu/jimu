@@ -259,5 +259,5 @@ func factoryHint(n *types.Named) string {
 }
 
 func isTestSupport(pkg *types.Package) bool {
-	return strings.HasSuffix(pkg.Name(), "test") && !strings.HasSuffix(pkg.Name(), "_test")
+	return project.IsTestSupport(pkg.Path())
 }

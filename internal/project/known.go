@@ -26,6 +26,7 @@ const (
 	CatOTel              Category = "OpenTelemetry"
 	CatComponentsRuntime Category = "go-jimu/components runtime"
 	CatTestSupport       Category = "test support"
+	CatTestLibrary       Category = "test library"
 	CatRetired           Category = "retired module"
 )
 
@@ -86,6 +87,7 @@ var categoryIndex = []knownPackages{
 	{CatRPC, []string{"google.golang.org/grpc", "google.golang.org/protobuf", "github.com/golang/protobuf", "net/rpc"}},
 	{CatDI, []string{"go.uber.org/fx", "go.uber.org/dig", "github.com/google/wire"}},
 	{CatOTel, []string{"go.opentelemetry.io/"}},
+	{CatTestLibrary, []string{"testing", "github.com/stretchr/testify", "go.uber.org/mock", "github.com/golang/mock", "github.com/DATA-DOG/go-sqlmock", "github.com/alicebob/miniredis", "github.com/testcontainers/testcontainers-go", "go.uber.org/goleak"}},
 }
 
 var componentsValuePackages = map[string]bool{
@@ -257,7 +259,7 @@ func Categorize(importPath string) []Category {
 	if strings.HasPrefix(importPath, components+"/") && !componentsValuePackages[importPath] {
 		cats = append(cats, CatComponentsRuntime)
 	}
-	if isTestSupport(importPath) {
+	if IsTestSupport(importPath) {
 		cats = append(cats, CatTestSupport)
 	}
 	if Replacement(importPath) != "" {
@@ -328,8 +330,9 @@ func capabilitiesOf(importPath string) []Capability {
 	return caps
 }
 
-func isTestSupport(importPath string) bool {
-	base := path.Base(importPath)
+// IsTestSupport reports whether the package at importPath is a test support package: its directory name ends in `test`, as `ordertest` and `httptest` do; an external test package (`_test`) counts as the package it tests.
+func IsTestSupport(importPath string) bool {
+	base := path.Base(strings.TrimSuffix(importPath, "_test"))
 	return len(base) > len("test") && strings.HasSuffix(base, "test") && base != "latest"
 }
 

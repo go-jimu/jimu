@@ -62,6 +62,17 @@ layer packages, collects code without an owning concept. Which concept or
 layer owns each piece? Name the package after that concept, or place each
 piece in its layer.
 
+## arch/test-code-isolation
+
+Rules leave test support packages (`*test`) and `_test.go` files free,
+because a test builds the runtime its subject runs on and states the model
+directly; code the service runs on importing one, or `testing` or a test
+library, lets an entry reach that code. Is the import there for a test?
+Move what needs it into a `_test.go` file or a test support package; a fake
+the service really runs on is an adapter in infrastructure. A package the
+service runs on whose name ends in `test`, such as `contest`, is renamed:
+the ending is what marks test support.
+
 ## ddd/transport-thin-adapter
 
 A handler holding a Repository or the Transactor runs business flow beside the

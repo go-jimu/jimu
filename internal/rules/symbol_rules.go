@@ -2,7 +2,6 @@ package rules
 
 import (
 	"go/types"
-	"path"
 	"strings"
 
 	"github.com/go-jimu/jimu/internal/project"
@@ -10,7 +9,7 @@ import (
 
 func anywhere(Source) bool { return true }
 
-func notTestSupport(s Source) bool { return !strings.HasSuffix(path.Base(s.Path), "test") }
+func notTestSupport(s Source) bool { return !project.IsTestSupport(s.Path) }
 
 var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",

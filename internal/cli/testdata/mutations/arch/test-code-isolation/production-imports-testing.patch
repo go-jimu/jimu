@@ -1,0 +1,15 @@
+want: internal/reporting imports testing\. Code the service runs on imports test code
+
+diff --git a/internal/reporting/reporting.go b/internal/reporting/reporting.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/reporting/reporting.go
+@@ -0,0 +1,7 @@
++// Package reporting checks a report for operators.
++package reporting
++
++import "testing"
++
++// Check fails the test when the report is empty.
++func Check(t testing.TB, report string) { t.Helper() }

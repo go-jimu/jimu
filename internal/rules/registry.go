@@ -16,6 +16,7 @@ var registry = []Rule{
 	entrypointAndPkgIsolation,
 	pkgRuntimeModules,
 	noGenericPackageNames,
+	testCodeIsolation,
 	noRawDBInBusiness,
 	appTransactorOnly,
 	noNestedWithin,
