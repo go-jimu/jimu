@@ -71,19 +71,6 @@ func (t Table) Column(name string) (Column, bool) {
 	return Column{}, false
 }
 
-// MySQL reports whether the schema is a MySQL database: its directory is named mysql or a table declares InnoDB.
-func (s Schema) MySQL() bool {
-	if strings.HasPrefix(strings.ToLower(s.Database), "mysql") {
-		return true
-	}
-	for _, t := range s.Tables {
-		if t.Engine == "innodb" {
-			return true
-		}
-	}
-	return false
-}
-
 var (
 	ownerAnnotation = regexp.MustCompile(`^--\s*Owner:\s*(\S*)`)
 	roleAnnotation  = regexp.MustCompile(`^--\s*Role:\s*(\S*)`)

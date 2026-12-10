@@ -47,7 +47,7 @@ func checkProhibitedTypesAndDDL(m *project.Model) []Finding {
 	typeGuide := "Columns use exact, portable types, such as decimal or bigint minor units for amounts, tinyint or varchar for states, and bigint epoch milliseconds or date for time"
 	var out []Finding
 	for _, s := range m.Artifacts.Schemas {
-		if !s.MySQL() {
+		if s.Dialect() != project.MySQL {
 			continue
 		}
 		for _, t := range s.Tables {

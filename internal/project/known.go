@@ -47,10 +47,11 @@ const (
 	CapXorm        Capability = "xorm"
 )
 
-// Capabilities detected from artifacts rather than imports.
+// Capabilities detected from artifacts rather than imports: CapMySQL and CapPostgreSQL name the service's database (Model.Database).
 const (
 	CapSchema         Capability = "schema"
 	CapMySQL          Capability = "MySQL"
+	CapPostgreSQL     Capability = "PostgreSQL"
 	CapLocalContracts Capability = "local contracts"
 )
 
