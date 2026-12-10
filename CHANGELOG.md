@@ -11,6 +11,10 @@
   for every import of `internal/pkg`. For a value without a runtime role
   they now name the place it moves to, and `explain layers` says the same
   (go-jimu/jimu#31).
+- Fixed: `arch/entrypoint-and-pkg-isolation` reported a test support
+  package (`*test`) outside the contexts for importing a context's layers,
+  which a `_test.go` file may do and six other rules leave to test
+  support (go-jimu/jimu#32).
 
 ## v0.3.1
 
