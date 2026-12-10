@@ -32,4 +32,9 @@
 // released jimu version or, for other builds, the executable's hash.
 //
 // explain exits 2 for a name that is no rule, group, document or topic.
+//
+// feedback prints and sends nothing: without a kind it lists the kinds, and
+// with one it prints the guide to sending that feedback, or with --json the
+// kind, repository, title, body and guide as one object. It exits 2 for an
+// unknown kind.
 package cli

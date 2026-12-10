@@ -2,7 +2,8 @@
 
 ## v0.3.0
 
-`add` takes what it adds first, and adds capabilities (go-jimu/jimu#19).
+`add` takes what it adds first and adds capabilities (go-jimu/jimu#19),
+and `feedback` says how to report back to jimu (go-jimu/jimu#17).
 
 - Changed: `jimu add <name>` is `jimu add context <name>`, with the same
   flags and result. `jimu add <name>` exits 2 and prints both forms.
@@ -21,6 +22,14 @@
   `--json` carries it as `guide`. `add` writes nothing inside a context
   that exists, so on a service that has the capability the run changes
   nothing and prints the guide again.
+- Added: `jimu feedback <problem|idea|praise>` prints how to send that
+  feedback to go-jimu/jimu as a GitHub issue (go-jimu/jimu#17): to agree it
+  with the person the caller works for, keep the service private and search
+  for an existing issue, then the title `feedback(<kind>): <summary>`, the
+  body with its `Environment` section filled in (jimu, Go, `components`
+  and the capabilities present, without the module path) and the `gh issue
+  create` command. jimu sends nothing itself. Without a kind it lists the
+  kinds; `--json` gives the title, body and guide as one object.
 
 ## v0.2.3
 

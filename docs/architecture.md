@@ -50,6 +50,7 @@ flowchart LR
 | `go tool jimu add context <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu add capability <capability> [--context <name>]` | Add `outbox`, `idempotency`, `messaging` or `tasks` to a service that lacks it, and with `--context` print how that context uses it |
 | `go tool jimu lint ./...` | Check the service against the rules |
+| `go tool jimu feedback [problem \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
 | `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
 
 Upgrading jimu is a dependency PR in the service:
@@ -59,7 +60,8 @@ Upgrading jimu is a dependency PR in the service:
 
 All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
 `render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
-`project`, `explain` (with the embedded documents) and `usage`. `contract`
+`project`, `explain` (with the embedded documents), `feedback` and `usage`.
+`contract`
 loads an external contract for `add --contract` with `go list`
 (`go/packages`). `usage` marks the errors every command exits 2 on; every
 package that reports one imports it, so the diagram leaves it out. The
@@ -68,7 +70,8 @@ arrows are the imports.
 ```mermaid
 flowchart TD
     cli["internal/cli<br/>flags, output, exit codes"]
-    cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"]
+    cli --> create["create (new)"] & addc["add"] & lintc["lint"] & explainc["explain"] & feedbackc["feedback"]
+    feedbackc --> project & skel
     cli -. "selectors, capability names, default base" .-> ruleset & skel & toolchain
     create --> render & plan & skel
     addc --> render & plan & skel & project & toolchain & contractp["contract<br/>external contracts, read with go list"]
@@ -322,6 +325,28 @@ too easily and a reviewer sees too rarely.
 - CI and CODEOWNERS (written by `new --owner`, covering this file, the
   Makefile, workflows and migrations) are the boundary; editor hooks only
   prevent accidents.
+
+## Feedback
+
+`feedback` closes the loop from a service back to jimu: a problem, an idea
+or praise becomes an issue on go-jimu/jimu.
+
+- jimu prints and the caller sends. The caller is mostly an agent, which
+  has `gh` and the person's consent to ask for; jimu has neither, takes no
+  GitHub client into every service's module graph, and uses the network for
+  the module proxy alone. So `feedback <kind>` prints a guide: search for an
+  existing issue, the title `feedback(<kind>): <summary>`, the body to fill
+  in, and the `gh issue create` command.
+- The body's sections depend on the kind, and its `Environment` section is
+  filled in from what jimu can read: its own version, the Go version and
+  platform, and in a service the `components` version and the capabilities
+  present. One format keeps the issues comparable.
+- The service stays private. The environment leaves out the module path,
+  and the guide tells the caller to describe the case in generic names, to
+  leave out source, names and secrets of the service, and to create the
+  issue once the person it works for agrees.
+- Without a kind it lists the kinds. `--json` gives the kind, repository,
+  title, body and guide as one object.
 
 ## Dependency health
 

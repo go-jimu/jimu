@@ -1,0 +1,49 @@
+# Feedback to [[.Repository]]: [[.Kind.Name]]
+
+[[.Kind.Summary]]
+
+It reaches the maintainers as a GitHub issue on [[.Repository]], which you
+create with `gh`. The issue is public.
+
+1. Agree it with the person you work for: show them the title and body
+   below, filled in, and create the issue once they agree. Skip this when
+   they asked you to send it.
+2. Keep the service private. Describe the case in generic names such as
+   `order` and `example.com/acme/shop`, and leave out the service's module
+   path, source, business names and secrets. Quote jimu's own output, cut
+   to the lines that matter.
+3. Look for an issue that already covers it:
+
+   ```bash
+   gh issue list -R [[.Repository]] --state all --search "<keywords>"
+   ```
+
+   When one does, add to it instead of creating another:
+
+   ```bash
+   gh issue comment <number> -R [[.Repository]] --body-file <file>
+   ```
+
+4. Otherwise write the body to a file and create the issue:
+
+   ```bash
+   gh issue create -R [[.Repository]] --title "[[.Title]]" --body-file <file>
+   ```
+
+5. Give the person the issue's URL.
+
+Without `gh`, or when it is not signed in, give the person the title and
+body to file at https://github.com/[[.Repository]]/issues/new.
+
+## Title
+
+```text
+[[.Title]]
+```
+
+`<summary>` is one line that names the command or rule and what it did.
+
+## Body
+
+```markdown
+[[.Body]]```

@@ -68,6 +68,12 @@ introduced them. `--json`
 prints the same result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
 
+## Feedback
+
+When jimu is wrong, falls short or helps, say so: `go tool jimu feedback
+<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue,
+with the title, the body to fill in and the `gh` commands.
+
 ## Exemptions
 
 A diagnostic the team decides to keep is recorded in `jimu.lint.json` at the

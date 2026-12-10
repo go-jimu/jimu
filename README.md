@@ -21,6 +21,7 @@ go tool jimu add context payment
 go tool jimu add capability tasks --context payment
 go tool jimu lint ./...
 go tool jimu explain arch/layer-direction
+go tool jimu feedback problem
 
 # Upgrade it as its own pull request.
 go get -tool github.com/go-jimu/jimu@latest
