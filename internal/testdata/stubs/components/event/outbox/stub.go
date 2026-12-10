@@ -33,6 +33,8 @@ func MarkDone(ctx context.Context) error { return nil }
 // Handler mirrors the components interface.
 type Handler interface {
 	Name() string
+	Listening() []event.Kind
+	Handle(ctx context.Context, e event.Event) error
 }
 
 // NewHandler mirrors the components function.

@@ -1,0 +1,32 @@
+want: internal/business/order/infrastructure imports example\.com/acme/shop/internal/money\. The context depends on code outside every context and runtime module
+
+diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
+index 6e7f160..f18ae6c 100644
+--- a/internal/business/order/infrastructure/query_repository.go
++++ b/internal/business/order/infrastructure/query_repository.go
+@@ -2,6 +2,7 @@ package infrastructure
+ 
+ import (
+ 	"context"
++	"example.com/acme/shop/internal/money"
+ 
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/domain"
+@@ -37,3 +38,6 @@ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order,
+ 	}
+ 	return orderReadModelFromDO(data), nil
+ }
++
++// total is an order's amount in minor units.
++type total = money.Minor
+diff --git a/internal/money/money.go b/internal/money/money.go
+new file mode 100644
+index 0000000..d4864b5
+--- /dev/null
++++ b/internal/money/money.go
+@@ -0,0 +1,5 @@
++// Package money formats amounts for every context.
++package money
++
++// Minor is an amount in minor units.
++type Minor int64

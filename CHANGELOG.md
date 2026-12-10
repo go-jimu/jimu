@@ -1,5 +1,52 @@
 # Change log
 
+## v0.2.3
+
+Rules that went quiet where their recogniser had nothing to read
+(go-jimu/jimu#25). Four of them report code they passed before; record what
+a service already has in `jimu.lint.json`.
+
+- Fixed: `wiring/handlers-bound-in-module` recognised a handler only by the
+  registration interface it implements, which a handler bound with
+  `event.Bind`, `outbox.Bind`, `message.Bind` or `task.Bind` does not
+  implement, so a module that provided such a handler and bound it nowhere
+  passed. A type is now a handler also by an exported method a typed `Bind`
+  takes. `ddd/handler-single-delegation` reads the same handlers outside
+  transport.
+- Fixed: a use case that opens its transaction through an interface
+  restating `Transactor.Within` left `tx/no-external-io-in-within`,
+  `tx/no-background-ctx-in-within`, `tx/single-aggregate-per-within` and
+  `tx/no-nested-within` silent, and made `outbox/dispatch-inside-tx` report
+  `Save` and `DispatchAll` as outside a transaction. The transaction region
+  now follows such an interface.
+- Changed: `outbox/dispatch-inside-tx` reports `Save` and `DispatchAll` in a
+  func literal that an unrecognised call runs, such as a port naming
+  `Within` otherwise, once at that call and as a transaction the rules
+  cannot follow, where it reported each as outside a transaction.
+- Changed: `ddd/no-wrapper-for-adopted-contracts` also reports an interface
+  whose one method has the signature of `Within` under another name. It is
+  a heuristic: a port that runs a callback for another purpose is reported
+  too.
+- Fixed: `arch/entrypoint-and-pkg-isolation` kept `cmd` out of a context's
+  layers and let every other package outside the contexts in, such as an
+  `internal/wiring`. Every package outside a context now reaches it through
+  its root package.
+- Fixed: `arch/layer-direction` let application, infrastructure, transport
+  and the context root package import a package of the module outside the
+  contexts and `internal/pkg`, a shared kernel between contexts.
+- Fixed: `schema/prohibited-types-and-ddl` read `schema.sql` alone, so a
+  view, trigger, routine or event that only a patch creates passed; the
+  integration check compares tables. The rule now reads the patches for
+  these objects.
+- Fixed: the `ddd/pure-mapping` row in `docs/rules.md` read as covering a
+  mapping from a data object to a query read model; the rule reads mappings
+  with a domain type on one side, and the row says so.
+- Fixed: `fsm/must-freeze` told the reader to declare the machine "in
+  domain"; the rule asks for a package-level variable in any layer, and
+  `fsm/transitions-outside-infra` places the transitions.
+- Rule mutations may make a legal rewrite before their violation, and six
+  new ones cover the cases above.
+
 ## v0.2.2
 
 False positives found by running `jimu lint` on four services.

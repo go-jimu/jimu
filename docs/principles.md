@@ -65,9 +65,15 @@ What lint expects of a service, independent of the directories `new` and
   (`common`, `shared`, `util`, `utils`, `helper`, `helpers`, `misc`,
   `models`) are reported in every layer. Any other top-level package of a
   context sits in no layer, so no layer rule can place it, and is reported.
+  The layers are the context's own. The rest of the service, whichever
+  package it is, reaches a context through the module of its root package
+  and through its published contracts; a context imports, of the module's
+  own packages, itself, `internal/pkg` and contracts.
 - **Roles by behaviour, not directory.** A handler is recognised by the
   registration interface its type implements (connect handler,
-  `event.Handler`, message and task handlers); contracts, publishers and
+  `event.Handler`, message and task handlers) or by the method it hands to a
+  typed `Bind`: a context, then one `event.Event`, or a `message.Message`
+  or `task.Task` with its payload; contracts, publishers and
   connect servers by the layer that uses them. The one directory convention
   is `application/query`, the read side that `ddd/cqrs-query-read-only`
   checks: a read service has no type of its own to recognise it by, and a
@@ -141,6 +147,15 @@ What lint expects of a service, independent of the directories `new` and
   its `docs/rules.md` row names, such as `schema/sql-cross-owner`. A
   service adopting a new or tightened rule records its existing findings
   as exemptions with a reason and `until`.
+- A rule judges only what it recognises, so a recogniser reads what code
+  does, such as the shape of a method or the signature of a call, before
+  the name it carries: a handler is one by the method a `Bind` takes, and a
+  transaction is one also behind an interface restating `Within`. Code a
+  recogniser cannot place is reported as that, never as the opposite of
+  what the rule looks for: `Save` and `DispatchAll` in a callback that an
+  unknown call runs are reported at that call, as a transaction the rules
+  cannot follow, and a package outside a context is held to the context's
+  boundary like `cmd`.
 - Each violation is reported by one rule. Where two rules' checks meet on
   the same code, the rule whose change resolves the cause reports it, and
   the other's `Checks` names that rule. An overlap that remains is recorded

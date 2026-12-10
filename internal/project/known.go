@@ -123,6 +123,8 @@ var symbolIndex = map[string]Symbol{
 	"transaction.Manager":                   {components + "/transaction", "Manager"},
 	"transaction.Detach":                    {components + "/transaction", "Detach"},
 	"event.Event":                           {components + "/event", "Event"},
+	"message.Message":                       {components + "/message", "Message"},
+	"task.Task":                             {components + "/task", "Task"},
 	"outbox.Bind":                           {components + "/event/outbox", "Bind"},
 	"outbox.MarkDone":                       {components + "/event/outbox", "MarkDone"},
 	"publish.Bind":                          {components + "/event/outbox/publish", "Bind"},

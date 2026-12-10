@@ -1,0 +1,48 @@
+want: eventhandler\.NewAudit is provided, and no fx\.Invoke passes its handler
+
+diff --git a/internal/business/order/application/eventhandler/audit.go b/internal/business/order/application/eventhandler/audit.go
+new file mode 100644
+index 0000000..886d66b
+--- /dev/null
++++ b/internal/business/order/application/eventhandler/audit.go
+@@ -0,0 +1,20 @@
++// Package eventhandler holds the order context's Event Handlers.
++package eventhandler
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// Audit records created orders.
++type Audit struct{}
++
++// NewAudit creates the handler.
++func NewAudit() *Audit { return &Audit{} }
++
++// Name keys the handler's records.
++func (*Audit) Name() string { return "order.audit" }
++
++// Handle records one created order.
++func (*Audit) Handle(context.Context, domain.OrderCreated) error { return nil }
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..6bc9a26 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -4,6 +4,7 @@ package order
+ import (
+ 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"example.com/acme/shop/internal/business/order/application"
++	"example.com/acme/shop/internal/business/order/application/eventhandler"
+ 	"example.com/acme/shop/internal/business/order/application/query"
+ 	"example.com/acme/shop/internal/business/order/infrastructure"
+ 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+@@ -19,6 +20,7 @@ var Module = fx.Module(
+ 		infrastructure.NewOrderRepository,
+ 		infrastructure.NewOrderQueryRepository,
+ 		application.NewApplication,
++		eventhandler.NewAudit,
+ 		query.NewOrders,
+ 		orderconnectrpc.NewHandler,
+ 	),

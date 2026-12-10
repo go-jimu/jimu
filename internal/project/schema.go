@@ -14,7 +14,7 @@ type Schema struct {
 	Err        error
 }
 
-// Statement is one CREATE statement of a schema, by the kind of object it creates.
+// Statement is one CREATE statement of a schema or a patch, by the kind of object it creates.
 type Statement struct {
 	Kind string
 	Line int
@@ -271,10 +271,11 @@ type Segment struct {
 
 // Patch is the lexical reading of one migrations/<db>/patches/*.sql file.
 type Patch struct {
-	Database string
-	Path     string
-	Segments []Segment
-	Err      error
+	Database   string
+	Path       string
+	Segments   []Segment
+	Statements []Statement
+	Err        error
 }
 
 var patchHeader = regexp.MustCompile(`^--\s*(Intent|Compatibility|Reversal):`)
@@ -284,6 +285,11 @@ func ParsePatch(path string, src []byte) Patch {
 	p := Patch{Path: path}
 	tokens, err := lexSQL(string(src))
 	p.Err = err
+	for _, st := range splitStatements(tokens) {
+		if kind, _ := createKind(st.tokens); kind != "" {
+			p.Statements = append(p.Statements, Statement{Kind: kind, Line: st.tokens[0].line})
+		}
+	}
 	var cur *Segment
 	statement := false
 	for _, tok := range tokens {

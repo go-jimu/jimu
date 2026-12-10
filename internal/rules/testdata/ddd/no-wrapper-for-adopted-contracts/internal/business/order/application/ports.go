@@ -37,3 +37,8 @@ type UnitOfWork interface { // want `UnitOfWork restates transaction.Transactor`
 type Retrier interface { // allowed: the callback returns a result besides the error
 	Within(ctx context.Context, fn func(ctx context.Context) (int, error)) error
 }
+
+// Atomic gives Within another name.
+type Atomic interface { // want `Atomic restates transaction.Transactor, naming Within Atomically`
+	Atomically(ctx context.Context, fn func(ctx context.Context) error) error
+}

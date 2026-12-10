@@ -29,6 +29,11 @@ func inLayer(layers ...project.Layer) func(Source) bool {
 	}
 }
 
+// unplaced reports whether r is a package of the module outside cmd, internal/pkg, the generated code and every context.
+func unplaced(r project.Role) bool {
+	return r.Area == project.AreaOther || r.Area == project.AreaBusiness && r.Context == ""
+}
+
 func inContext(s Source) bool {
 	return s.Role.Area == project.AreaBusiness && s.Role.Context != ""
 }
@@ -111,7 +116,7 @@ var contextIsolation = Rule{
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
 	Kind:      KindDesign,
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -160,6 +165,17 @@ var layerDirection = Rule{
 				Design:    "Two adapters share a concept that sits in one of them",
 				Principle: inwardPrinciple + "; adapters depend on application and domain",
 				Change:    "Model the shared concept in application or domain, where both adapters reach it",
+			},
+		},
+		{
+			from: inLayer(project.LayerRoot, project.LayerApplication, project.LayerInfrastructure, project.LayerTransport),
+			to: func(_ Source, t Target) bool {
+				return t.Contract == nil && (unplaced(t.Role) || t.Role.Area == project.AreaCmd)
+			},
+			Guidance: Guidance{
+				Design:    "The context depends on code outside every context and runtime module, so a concept the contexts share is missing an owner",
+				Principle: "contexts share runtime through internal/pkg and business concepts through contracts, and each owns the rest of its code",
+				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/pkg, and a small tool next to its caller",
 			},
 		},
 	}, nil),

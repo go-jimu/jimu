@@ -5,6 +5,7 @@ import (
 	"go.uber.org/fx"
 
 	"example.com/svc/internal/business/order/application/reaction"
+	"example.com/svc/internal/business/order/transport/consumer"
 	"example.com/svc/internal/business/order/transport/http"
 )
 
@@ -17,6 +18,10 @@ var Module = fx.Module(
 		http.NewHandler,       // allowed
 		http.NewAdmin,         // want `http.NewAdmin is provided, and no fx.Invoke passes its handler`
 		http.NewClock,         // allowed: a plain dependency implements no registration interface
+		consumer.NewPayments,  // allowed: message.Bind takes its Handle
+		consumer.NewRefunds,   // want `consumer.NewRefunds is provided, and no fx.Invoke passes its handler`
+		consumer.NewReminders, // allowed: task.Bind takes its Handle
+		consumer.NewExpiries,  // want `consumer.NewExpiries is provided, and no fx.Invoke passes its handler`
 		http.NewOrderClient,   // allowed: a generated client calls a service, though it has the methods of its handler
 	),
 	bindings,

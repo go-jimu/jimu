@@ -81,7 +81,9 @@ domain code and runs anywhere.
 
 `Save` and `DispatchAll` in different transactions let the outbox disagree
 with the aggregate; the generated use case runs both in one callback, so
-follow it.
+follow it. A callback holding them that some other call runs, such as a
+port wrapping the Transactor under its own method name, is reported at that
+call: open the transaction with `transaction.Transactor.Within`.
 
 ## tx/outcome-unknown-before-cancel
 

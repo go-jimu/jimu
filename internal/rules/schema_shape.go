@@ -10,7 +10,7 @@ import (
 var prohibitedTypesAndDDL = Rule{
 	ID:        "schema/prohibited-types-and-ddl",
 	Kind:      KindStyle,
-	Checks:    "MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`; column types are confirmed by the integration test",
+	Checks:    "MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`, the last five in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -64,13 +64,24 @@ func checkProhibitedTypesAndDDL(m *project.Model) []Finding {
 				}))
 			}
 		}
-		for _, st := range s.Statements {
-			if prohibitedObjects[st.Kind] {
-				out = append(out, fileFinding(m, s.Path, st.Line, fmt.Sprintf("%s has CREATE %s", s.Path, st.Kind), Guidance{
-					Design: "Schemas hold tables and their indexes, and behaviour lives in Go use cases and projection tables",
-					Change: fmt.Sprintf("Move the work of the %s into a use case or an event handler that writes a projection table", st.Kind),
-				}))
+		out = append(out, prohibitedObjectFindings(m, s.Path, s.Statements)...)
+		for _, p := range m.Artifacts.Patches {
+			if p.Database == s.Database {
+				out = append(out, prohibitedObjectFindings(m, p.Path, p.Statements)...)
 			}
+		}
+	}
+	return out
+}
+
+func prohibitedObjectFindings(m *project.Model, path string, statements []project.Statement) []Finding {
+	var out []Finding
+	for _, st := range statements {
+		if prohibitedObjects[st.Kind] {
+			out = append(out, fileFinding(m, path, st.Line, fmt.Sprintf("%s has CREATE %s", path, st.Kind), Guidance{
+				Design: "Schemas hold tables and their indexes, and behaviour lives in Go use cases and projection tables",
+				Change: fmt.Sprintf("Move the work of the %s into a use case or an event handler that writes a projection table", st.Kind),
+			}))
 		}
 	}
 	return out
