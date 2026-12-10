@@ -73,7 +73,7 @@ func (s service) requireDatabase() (project.Database, error) {
 	if len(s.migrations) > 0 {
 		migrations = strings.Join(s.migrations, ", ")
 	}
-	return "", usage.Wrap(fmt.Errorf("add cannot tell the service's database: go.mod requires %s, and migrations/ holds %s; a service runs on one database, so require one adapter, %s/transaction/xorm for MySQL or %s/transaction/pgx for PostgreSQL, and keep its schema in migrations/mysql or migrations/postgresql", adapters, migrations, contribModule, contribModule))
+	return "", usage.Wrap(fmt.Errorf("add cannot tell the service's database: go.mod requires %s, and migrations/ holds %s; a service has one transactional database, so require one adapter, %s/transaction/xorm for MySQL or %s/transaction/pgx for PostgreSQL, and keep its schema in migrations/mysql or migrations/postgresql", adapters, migrations, contribModule, contribModule))
 }
 
 // schemaOf returns the path of the schema.sql of database, or a usage error when the service lacks it.

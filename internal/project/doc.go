@@ -2,7 +2,7 @@
 // module, the role of every package, the capabilities the service uses, the
 // known components and contrib symbols, and the contracts it imports.
 //
-// A service keeps its data in one Database, MySQL or PostgreSQL, which no
+// A service has one transactional Database, MySQL or PostgreSQL, which no
 // setting names: DatabaseOf and Model.Database take it from the contrib
 // transaction adapter the service requires or imports, else from the name of
 // its migrations directory, and the MySQL and PostgreSQL capabilities come

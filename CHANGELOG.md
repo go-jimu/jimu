@@ -13,7 +13,7 @@ A service runs on MySQL or on PostgreSQL (go-jimu/jimu#51).
 - Added: `jimu add context` and `jimu add capability` write the files of
   the service's database.
 - Changed: `--db` is removed from `jimu add context` and `jimu add
-  capability`. A service has one database, so there was nothing to pick:
+  capability`. A service has one transactional database, so there was nothing to pick:
   `add` writes to `migrations/mysql/` or `migrations/postgresql/`, the one
   the service's contrib transaction adapter runs on. A script that passes
   `--db` gets a usage error; drop the flag.

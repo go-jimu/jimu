@@ -125,7 +125,7 @@ and builds the entry and `internal/pkg`.
   `go.mod` requires, else the one the directories under `migrations/` name.
   Its tables go to `migrations/<database>/schema.sql`, and other directories
   under `migrations/`, such as a second store's, are left alone. A service
-  has one database, so `add` takes no flag for it; when the service names
+  has one transactional database, so `add` takes no flag for it; when the service names
   none or two, `add` exits 2 and says what it read.
 - `add capability` brings a capability to a service that grew into needing
   it. A capability is in the service when its package under `internal/pkg`
@@ -172,8 +172,8 @@ fails when a layer fills a slot no file opens or two layers create one path,
 and a golden txtar file per combination of capabilities on each database pins
 the output.
 
-A service runs on one database, MySQL with xorm or PostgreSQL with pgx,
-chosen by `new --database`. A database is a copy of the files that differ,
+A service's transactional database is MySQL with xorm or PostgreSQL with
+pgx, chosen by `new --database`. A database is a copy of the files that differ,
 and no more: each layer keeps what both databases share in `files/` and
 `slots/`, and gains a directory per database, laid out the same way, for the
 rest.

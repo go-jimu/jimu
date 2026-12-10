@@ -144,8 +144,11 @@ What lint expects of a service, independent of the directories `new` and
   wears away from there. And a value small enough to share is small enough
   to repeat: two contexts each holding a two-field type repeat code, and
   not a business meaning they must change together (go-jimu/jimu#31).
-- **The database.** A service keeps its data in one database, MySQL or
-  PostgreSQL, chosen when `new` creates it and named by no setting: it is
+- **The database.** A service has one transactional database, MySQL or
+  PostgreSQL: a use case commits its Aggregates, the outbox, the
+  idempotency records and the inbox in one local transaction, which one
+  database alone can give. It is chosen when `new` creates the service and
+  named by no setting: it is
   the database the service's contrib transaction adapter runs on
   (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx`
   on PostgreSQL), else the one `migrations/<db>/` is named after. `new`
@@ -153,7 +156,9 @@ What lint expects of a service, independent of the directories `new` and
   on it. A second store with no transaction adapter, such as an analytics
   database under `migrations/clickhouse/`, sits beside it unchecked. Two
   adapters, or a schema directory named after the other database, are a
-  finding, since no transaction spans the two and every tool reads one.
+  finding, since no transaction spans the two and every tool reads one. A
+  service that moves from one database to the other holds both adapters
+  for a while and exempts the rule until the move ends.
   A rule that reads what a library declares applies where that library
   is; a rule about the model holds on every database and reads the
   evidence that database leaves. xorm declares a mapping, in tags and

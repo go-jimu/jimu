@@ -13,7 +13,7 @@
 //   - schema: tables in migrations/<database>/schema.sql, each opening with a
 //     blank line and its "-- Owner:" comment.
 //
-// A service runs on one database, a name of project.Databases, which is the
+// A service has one transactional database, a name of project.Databases, which is the
 // variant render takes: a layer keeps the files and slot text both databases
 // share in files/ and slots/, and the rest in mysql/ and postgresql/, each
 // laid out as the layer is. The line between them is go-jimu/template's

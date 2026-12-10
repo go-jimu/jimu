@@ -34,8 +34,8 @@ them from `new` on and a jimu upgrade does not change them.
 
 ## The database
 
-A service has one database, MySQL or PostgreSQL: the one its contrib
-transaction adapter runs on, else the one `migrations/<db>/` is named
+A service has one transactional database, MySQL or PostgreSQL: the one its
+contrib transaction adapter runs on, else the one `migrations/<db>/` is named
 after (see [principles.md](principles.md#service-layout), The database).
 Rules about the model hold on both. Rules that read what xorm or MySQL
 declare apply there alone:
@@ -151,7 +151,7 @@ the same change as the rule.
 | `schema/sql-cross-owner` | design | constant SQL in a context or an `internal/pkg` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free | error | artifact | artifacts | schema | implemented |
 | `schema/columns-by-table-role` | design | each table carries the columns of its role, named by `-- Role:`: `aggregate` (the default when the line is absent) `id`, `version`, `created_at`, `updated_at` and optional `deleted_at`; `append-only` `id` and `created_at`; `child` (an aggregate's child entities, saved with its root) and `projection` any columns | error | artifact | artifacts | schema | implemented |
 | `schema/patch-header` | style | every patch in `migrations/<db>/patches/` starts with `Intent`, `Compatibility` and `Reversal` comments | error | artifact | artifacts | schema | implemented |
-| `schema/database-matches-adapter` | contract | a service keeps its data in one database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one database, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one | error | artifact | artifacts | always | implemented |
+| `schema/database-matches-adapter` | contract | a service has one transactional database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one of MySQL and PostgreSQL, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one | error | artifact | artifacts | always | implemented |
 | `schema/prohibited-types-and-ddl` | style | schemas use exact types and plain tables. The keyword precheck flags, on MySQL, `FLOAT`, `DOUBLE`, `REAL`, `ENUM`, `SET`, `TIMESTAMP` and `DATETIME`; on PostgreSQL, `REAL`, `DOUBLE PRECISION`, `FLOAT`, `MONEY`, `TIMESTAMP` without time zone, `TIME WITH TIME ZONE`, `CHAR`, `VARCHAR`, `SERIAL` and `CREATE TYPE`; on both, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW` and `EVENT`, the last five and `CREATE TYPE` in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test | error | artifact | artifacts | MySQL or PostgreSQL and schema | implemented |
 | `schema/do-ddl-and-capability-sync` | contract | the columns of a Data Object that xorm maps with `TableName()` match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; on every database, each contrib store the service uses has its table | error | artifact | artifacts | schema | implemented |
 | `schema/mysql-storage-and-collation` | contract | InnoDB, utf8mb4 and `utf8mb4_unicode_ci` for business tables; store tables match the contrib store (the check accepts `utf8mb4_0900_bin` on any table) | error | integration test | real MySQL | MySQL | implemented |

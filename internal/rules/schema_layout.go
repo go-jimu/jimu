@@ -22,7 +22,7 @@ var databaseMatchesAdapter = Rule{
 	ID:        "schema/database-matches-adapter",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
-	Checks:    "a service keeps its data in one database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one database, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one",
+	Checks:    "a service has one transactional database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one of MySQL and PostgreSQL, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -37,7 +37,7 @@ func checkDatabaseMatchesAdapter(m *project.Model) []Finding {
 	}
 	if len(used) > 1 {
 		return []Finding{fileFinding(m, "go.mod", 1, fmt.Sprintf("the service uses the transaction adapters of %s and %s", used[0].Title(), used[1].Title()), Guidance{
-			Design: "Rules, jimu add and the schema checks read one database per service, so the second one goes unchecked and no transaction spans the two",
+			Design: "A use case commits its Aggregates and the contrib stores in one local transaction, which one database alone gives, and rules, jimu add and the schema checks read that one",
 			Change: "Keep the adapter of the database the service runs on and move the data of the other to a service of its own",
 		})}
 	}
