@@ -8,7 +8,7 @@ type BillingPort interface { // global `^Port application\.BillingPort shares th
 }
 
 // CardPort charges cards.
-type CardPort interface { // global `^Port application\.CardPort shares client module example\.com/payclient with application\.WalletPort\. .*one Application Port named after the collaborator`
+type CardPort interface { // global `^Port application\.CardPort shares client module example\.com/payclient with application\.WalletPort\. .*one Application Port named after the authority`
 	Charge(ctx context.Context, orderID string) error
 }
 

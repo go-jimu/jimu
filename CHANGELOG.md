@@ -1,5 +1,25 @@
 # Change log
 
+## v0.3.1
+
+jimu is the one source for how a go-jimu service is written in Go, and
+ddd-expert's House Style leads to it instead of restating it
+(go-jimu/jimu#15).
+
+- Added: `explain best-effort-vs-must-run` says where an Event Handler of
+  either kind lives and how a best-effort one is bound.
+- Added: `explain transactions` says how a repository saves and loads an
+  aggregate that spans several tables.
+- Changed: `ddd/one-port-per-collaborator` is `ddd/one-port-per-authority`,
+  and every document says authority for the other context or system a Port
+  reaches, the word ddd-expert's designs use. Rename the rule in the
+  exemptions of `jimu.lint.json`.
+- Added: `explain aggregate-boundaries` names the Domain Service, a
+  decision that reads several aggregates and changes none; it had called
+  every use case that loads several aggregates a boundary to redraw.
+- Changed: `docs/architecture.md` (Output contract) records what an agent
+  product holds beside jimu and what it reads of jimu.
+
 ## v0.3.0
 
 `add` takes what it adds first and adds capabilities (go-jimu/jimu#19),

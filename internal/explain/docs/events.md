@@ -15,7 +15,10 @@ a metric runs best-effort through `event/inmem`. A count, an integration
 message or an enqueued task runs must-run through `event/outbox`: the event
 commits with the aggregate and its handlers retry until they succeed, so
 they are idempotent, and a failure that will always fail wraps
-`retry.ErrPermanent`. When a message must follow
+`retry.ErrPermanent`. Both kinds live in `application/eventhandler` and
+call one use case; a best-effort handler returns nothing, logs the error
+that ends with it, and is bound in the context's `Module` with
+`event.Bind` on the `event.Subscriber`. When a message must follow
 a handler's own success, the handler dispatches a new event in the
 transaction that calls `outbox.MarkDone(ctx)`, the last thing it does.
 
