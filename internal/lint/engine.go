@@ -110,6 +110,9 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	active := activeRules(cfg.Rules, l.Model, res.Full)
 	res.Rules = len(active)
 	res.Warnings = unknownBuildTags(l.Model.Root, l.Units)
+	if res.Full {
+		res.Warnings = append(res.Warnings, schemaNotice(cfg.Rules, l.Model)...)
+	}
 	mode := loadMode(active)
 	pl := newPlan(l.Model, active)
 	var changed func(string) bool

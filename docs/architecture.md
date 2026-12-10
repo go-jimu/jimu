@@ -253,7 +253,7 @@ mechanism and a new rule is usually a table row plus test data.
 | Symbol policy | qualified symbol → allowed or denied roles | `message/publisher-placement`, `tx/app-transactor-only` |
 | Tag policy | type predicate + tag key + pattern + role | `outbox/event-json-tags`, `ddd/no-infra-tags-in-domain` |
 | Registered value | argument N of a call: a constant or a zero-argument call returning one, unique in the repository, optional format | `outbox/handler-name-unique`, `task/kind-unique-and-periodic` |
-| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, also those of an interface method restating `Transactor.Within` or `inbox.Inbox`'s, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
+| Transaction region | call predicate inside `Within`/`DoWithin` callbacks, also those of an interface method restating `Transactor.Within` or `inbox.Inbox`'s, with a dispatch read also from an interface method restating `event.Dispatcher`'s, traced through the package with SSA, or counted per execution path (a call in a loop counts as many) | `tx/*` |
 | Artifact join | one function over facts, never over source | `schema/*`, `config/*`, `proto/*` |
 | Custom | a plain `go/analysis` analyzer | `ddd/no-stale-aggregate-reuse` |
 
@@ -287,6 +287,14 @@ that every go doc target exists in the known-symbol index. jimu has no
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
 - Packages load with the `integration` build tag too; unknown build tags warn.
+- A rule group that artifacts activate is silent when jimu finds none, and
+  a missing schema reads like a schema that passed. So a full run on a
+  service that uses xorm and has no `migrations/<db>/schema.sql` warns on
+  stderr, naming the rules that did not run and the layout they read. The
+  layout has no setting: `add` appends to it, the skeleton's integration
+  tests replay it and CODEOWNERS covers it, so a second location would be
+  one more thing each of them reads. `explain schema-layout` says how an
+  existing service adopts it (go-jimu/jimu#40, go-jimu/jimu#42).
 - `--summary` prints one line per rule and directory (severity, rule,
   directory, count, first location) in place of the findings, errors before
   warnings, then design, contract and style rules, then by count; the
@@ -387,8 +395,8 @@ flowchart LR
 
 - stdout: the result (files written, places to fill in, the next command;
   for `lint`, its findings and summary).
-- stderr: diagnostics about the run, such as load errors and unknown build
-  tags. `--json` makes both structured.
+- stderr: diagnostics about the run, such as load errors, unknown build
+  tags and the rules a missing schema leaves inactive. `--json` makes both structured.
 - Exit codes: 0 success, 1 violation or failed verification, 2 usage or
   environment error (unknown command, missing or old `buf`, contracts
   that do not compile, and under `CI=true` no merge-base, an unreachable

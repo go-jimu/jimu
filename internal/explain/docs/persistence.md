@@ -5,6 +5,18 @@ maps it, named by `-- Owner:` in `migrations/<db>/schema.sql`, the complete
 current schema; a change also appends its statements to a patch, and
 `make integration` checks that the patches rebuild `schema.sql`.
 
+## Schema layout
+
+`lint`, `add` and `make integration` read the schema at one place, so the
+layout is fixed and has no setting. `migrations/<db>/schema.sql` holds one
+database's tables; `migrations/<db>/patches/*.sql` holds its changes, each
+headed by `Intent`, `Compatibility` and `Reversal`. A service that uses
+xorm and keeps its schema elsewhere runs no schema rule, and a full `lint`
+run says so. To adopt the layout, split the schema by database and name
+each table's `-- Owner:` and, for a table that is no aggregate, its
+`-- Role:` (`schema/columns-by-table-role`); then point the scripts and
+tests that load the schema at the new files.
+
 ## Read models
 
 Data in the context's own tables, even across aggregates, is one SQL
@@ -65,7 +77,12 @@ row hold? `-- Role:` above `CREATE TABLE` names it:
   included;
 - `append-only`: rows only inserted, such as an audit log; `id` and
   `created_at`;
-- `projection`: a read model (see `read-models`); any columns.
+- `projection`: a read model (see `read-models`), or rows another program
+  writes and the service only reads; any columns.
+
+The key column is named `id`, whatever its type. A key under another name,
+such as `project_id`, is renamed in `expand-contract` steps; a second `id`
+beside it would identify the row twice.
 
 ## xorm/do-has-table-name
 

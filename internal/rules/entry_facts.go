@@ -19,7 +19,14 @@ type entryFacts struct {
 	Options    []optionField
 	Modules    []symbolRef
 	Validators map[string]bool
+	Aliases    map[string]aliasTarget
 	Consumers  []consumer
+}
+
+// aliasTarget is the named type an alias declaration stands for.
+type aliasTarget struct {
+	Pkg  string
+	Name string
 }
 
 type importSpec struct {
@@ -57,7 +64,7 @@ var entryAnalyzer = &analysis.Analyzer{
 }
 
 func collectEntry(pass *analysis.Pass) (any, error) {
-	f := &entryFacts{Pkg: pass.Pkg.Path(), Validators: map[string]bool{}}
+	f := &entryFacts{Pkg: pass.Pkg.Path(), Validators: map[string]bool{}, Aliases: map[string]aliasTarget{}}
 	f.addValidators(pass.Pkg)
 	for _, file := range pass.Files {
 		if strings.HasSuffix(pass.Fset.Position(file.Pos()).Filename, "_test.go") {
@@ -123,6 +130,9 @@ func (f *entryFacts) addValidators(pkg *types.Package) {
 		tn, ok := scope.Lookup(name).(*types.TypeName)
 		if !ok {
 			continue
+		}
+		if n, ok := types.Unalias(tn.Type()).(*types.Named); ok && tn.IsAlias() && n.Obj().Pkg() != nil {
+			f.Aliases[name] = aliasTarget{Pkg: n.Obj().Pkg().Path(), Name: n.Obj().Name()}
 		}
 		obj, _, _ := types.LookupFieldOrMethod(tn.Type(), false, pkg, "Validate")
 		if fn, ok := obj.(*types.Func); ok && fn.Signature().Params().Len() == 0 && fn.Signature().Results().Len() == 1 && isErrorType(fn.Signature().Results().At(0).Type()) {

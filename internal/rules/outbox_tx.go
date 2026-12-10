@@ -10,7 +10,7 @@ import (
 var dispatchInsideTx = Rule{
 	ID:        "outbox/dispatch-inside-tx",
 	Kind:      KindDesign,
-	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, also opened through an interface restating `Transactor.Within`; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
+	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, also opened through an interface restating `Transactor.Within`; an interface method with the name and signature of `event.Dispatcher`'s `Dispatch` or `DispatchAll` dispatches as they do; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,

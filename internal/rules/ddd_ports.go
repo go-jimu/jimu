@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -107,7 +108,7 @@ func typeSpecs(files []*ast.File) []*ast.TypeSpec {
 var noWrapperForAdoptedContracts = Rule{
 	ID:        "ddd/no-wrapper-for-adopted-contracts",
 	Kind:      KindDesign,
-	Checks:    "code depends on `transaction.Transactor`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them; an interface whose one method has the signature of `Within` under another name restates the Transactor (heuristic: a port that runs a callback for another purpose, such as under a lock, is reported too)",
+	Checks:    "code depends on `transaction.Transactor`, `event.Dispatcher`, `message.Publisher` and `task.Enqueuer` directly rather than on a local interface restating them, which is one that declares a method with the name and signature of theirs, alone or beside other methods; an interface whose one method has the signature of `Within` under another name restates the Transactor (heuristic: a port that runs a callback for another purpose, such as under a lock, is reported too)",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -133,24 +134,46 @@ func checkAdoptedWrappers(pass *analysis.Pass, m *project.Model, _ project.Role)
 			continue
 		}
 		iface, ok := obj.Type().Underlying().(*types.Interface)
-		if !ok || iface.NumMethods() != 1 {
+		if !ok {
 			continue
 		}
-		method := iface.Method(0)
-		adopted, ok := adoptedContracts[methodKey(method)]
-		found := ts.Name.Name + " restates " + adopted
-		if !ok && signatureKey(method.Signature()) == transactorSignature {
-			adopted, ok = "transaction.Transactor", true
-			found = ts.Name.Name + " restates transaction.Transactor, naming Within " + method.Name()
+		adopted, own := restatedContracts(iface)
+		found := ts.Name.Name + " restates " + strings.Join(adopted, " and ")
+		if len(adopted) == 0 && iface.NumMethods() == 1 && signatureKey(iface.Method(0).Signature()) == transactorSignature {
+			adopted = []string{"transaction.Transactor"}
+			found = ts.Name.Name + " restates transaction.Transactor, naming Within " + iface.Method(0).Name()
 		}
-		if ok {
-			reportAt(pass, ts.Name.Pos(), found, Guidance{
-				Design:    "The interface " + ts.Name.Name + " duplicates a contract the service adopted from components",
-				Principle: "an adopted component contract already is the port, shared by every context",
-				Change:    "Depend on " + adopted + " directly and delete " + ts.Name.Name,
-			})
+		if len(adopted) == 0 {
+			continue
+		}
+		change := "Depend on " + strings.Join(adopted, " and ") + " directly and delete " + ts.Name.Name
+		if own {
+			change = "Depend on " + strings.Join(adopted, " and ") + " directly and leave " + ts.Name.Name + " the methods that are its own"
+		}
+		reportAt(pass, ts.Name.Pos(), found, Guidance{
+			Design:    "The interface " + ts.Name.Name + " duplicates a contract the service adopted from components",
+			Principle: "an adopted component contract already is the port, shared by every context",
+			Change:    change,
+		})
+	}
+}
+
+// restatedContracts returns the adopted contracts whose methods iface declares itself, in the order of its methods, and whether it declares a method of its own beside them.
+func restatedContracts(iface *types.Interface) (adopted []string, own bool) {
+	for i := range iface.NumExplicitMethods() {
+		method := iface.ExplicitMethod(i)
+		name, ok := adoptedContracts[methodKey(method)]
+		if !ok && restatesDispatcher(method) {
+			name, ok = "event.Dispatcher", true
+		}
+		switch {
+		case !ok:
+			own = true
+		case !slices.Contains(adopted, name):
+			adopted = append(adopted, name)
 		}
 	}
+	return adopted, own || iface.NumEmbeddeds() > 0
 }
 
 func methodKey(f *types.Func) string {

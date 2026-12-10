@@ -36,7 +36,7 @@ var doDDLAndCapabilitySync = Rule{
 	ID:        "schema/do-ddl-and-capability-sync",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
-	Checks:    "DO columns match the owning table; each enabled store capability has its tables",
+	Checks:    "DO columns match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; each enabled store capability has its tables",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,

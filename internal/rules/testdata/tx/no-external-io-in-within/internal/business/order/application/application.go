@@ -186,3 +186,27 @@ func (a *Application) Settle(ctx context.Context, work UnitOfWork, order *domain
 		return a.orders.Save(ctx, order)
 	})
 }
+
+// Transactions restates the Transactor and the Dispatcher as one Port.
+type Transactions interface {
+	Within(ctx context.Context, fn func(context.Context) error) error
+	Dispatch(ctx context.Context, e domain.Event) error
+	DispatchAll(ctx context.Context, events []domain.Event) error
+	Announce(ctx context.Context, events ...domain.Event) error
+}
+
+// Close dispatches through an interface restating the Dispatcher.
+func (a *Application) Close(ctx context.Context, work Transactions, order *domain.Order) error {
+	return work.Within(ctx, func(ctx context.Context) error {
+		if err := a.orders.Save(ctx, order); err != nil {
+			return err
+		}
+		if err := work.Dispatch(ctx, domain.OrderCancelled{OrderID: order.ID}); err != nil { // allowed: the method restates event.Dispatcher.Dispatch
+			return err
+		}
+		if err := work.Announce(ctx, order.Events.Drain()...); err != nil { // want `the Port call application.Transactions.Announce runs inside a transaction callback`
+			return err
+		}
+		return work.DispatchAll(ctx, order.Events.Drain()) // allowed: the method restates event.Dispatcher.DispatchAll
+	})
+}

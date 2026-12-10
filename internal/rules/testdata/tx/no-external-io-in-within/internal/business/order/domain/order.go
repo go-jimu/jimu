@@ -15,6 +15,9 @@ type OrderCancelled struct {
 // Kind names the event.
 func (OrderCancelled) Kind() event.Kind { return "order.cancelled" }
 
+// Event is a Domain Event of the order context.
+type Event = event.Event
+
 // Order is an aggregate.
 type Order struct {
 	ID     string

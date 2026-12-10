@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 
+	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/message"
 	"github.com/go-jimu/components/task"
 )
@@ -41,4 +42,32 @@ type Retrier interface { // allowed: the callback returns a result besides the e
 // Atomic gives Within another name.
 type Atomic interface { // want `Atomic restates transaction.Transactor, naming Within Atomically`
 	Atomically(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Events dispatches Domain Events.
+type Events interface { // want `Events restates event.Dispatcher`
+	DispatchAll(ctx context.Context, events []event.Event) error
+}
+
+// Transactions joins the Transactor and the Dispatcher.
+type Transactions interface { // want `Transactions restates event.Dispatcher and transaction.Transactor\. .* Depend on event.Dispatcher and transaction.Transactor directly and delete Transactions`
+	Within(ctx context.Context, fn func(context.Context) error) error
+	Dispatch(ctx context.Context, e event.Event) error
+}
+
+// Ledger adds a method of its own to the Transactor's.
+type Ledger interface { // want `Ledger restates transaction.Transactor\. .* leave Ledger the methods that are its own`
+	Within(ctx context.Context, fn func(context.Context) error) error
+	Balance(ctx context.Context, account string) (int64, error)
+}
+
+// Announcer takes its events another way.
+type Announcer interface { // allowed: the variadic method is no method of event.Dispatcher
+	Dispatch(ctx context.Context, events ...event.Event) error
+}
+
+// Locker runs work under a lock and releases it.
+type Locker interface { // allowed: an interface of several methods restates a contract by a method's name and signature alone
+	Locked(ctx context.Context, fn func(ctx context.Context) error) error
+	Release(ctx context.Context) error
 }

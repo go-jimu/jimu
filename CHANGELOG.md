@@ -1,5 +1,48 @@
 # Change log
 
+## v0.3.3
+
+Rules that misread legal code of a service `new` did not generate, found
+while two existing services adopted `jimu lint`.
+
+- Fixed: `schema/do-ddl-and-capability-sync` took a bare SQL type in an
+  xorm tag, such as `int` in `xorm:"version int unsigned"` or `bigint` in
+  `xorm:"bigint notnull"`, as the column name. It now skips xorm's SQL
+  types and the keywords `not`, `unsigned`, `utc`, `local`, `cache` and
+  `nocache`, and falls back to the field's name as xorm does
+  (go-jimu/jimu#41).
+- Fixed: `log/no-log-and-return-or-silent-drop` reported a function that
+  logs an error on one path and returns it on another, such as one that
+  logs a tolerated error and returns nil. It now reports a log call that a
+  return of the same error follows (go-jimu/jimu#37).
+- Fixed: `config/capability-and-topics-sync` advised a `Validate` method on
+  a type alias, which does not compile when the alias stands for a type of
+  another package. The finding now names the type the alias stands for and
+  its package (go-jimu/jimu#39).
+- Fixed: `tx/no-external-io-in-within` reported a dispatch made through a
+  local interface as a Port call, and `outbox/dispatch-inside-tx` did not
+  see such a dispatch outside the transaction. An interface method with
+  the name and signature of `event.Dispatcher`'s `Dispatch` or
+  `DispatchAll` now counts as a dispatch in every rule that reads one. A
+  method that takes its events another way, such as a variadic `Dispatch`,
+  stays a Port call, and the finding now names `event.Dispatcher` as the
+  way events go (go-jimu/jimu#38).
+- Changed: `ddd/no-wrapper-for-adopted-contracts` also reports an interface
+  restating `event.Dispatcher`, and one that declares an adopted contract's
+  method beside other methods, such as a Port joining `Within` and
+  `Dispatch`. A service may see new warnings (go-jimu/jimu#38).
+- Changed: `schema/columns-by-table-role` advises renaming a primary key
+  under another name to `id`, where it had advised adding an `id` column
+  beside it; what the rule reports is the same. `explain` says that a
+  table another program writes is a `projection` (go-jimu/jimu#43).
+- Added: a full run on a service that uses xorm and has no
+  `migrations/<db>/schema.sql` warns on stderr, naming the schema rules
+  that did not run and the layout they read; it had read like a service
+  whose schema passed (go-jimu/jimu#40).
+- Added: `explain schema-layout` says where jimu reads the schema, why the
+  place has no setting, and how an existing service adopts it
+  (go-jimu/jimu#42).
+
 ## v0.3.2
 
 - Added: `jimu lint --summary` prints one line per rule and directory with

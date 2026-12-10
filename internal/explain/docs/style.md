@@ -32,7 +32,8 @@ keys are snake_case, the form dashboards query.
 
 The code that handles an error logs it once, usually the transport adapter
 or the runtime at the top; a best-effort event handler is where its errors
-end, so it logs them.
+end, so it logs them. A path that logs a tolerated error and returns nil
+handles it there; a path that logs an error and then returns it logs twice.
 
 ## wiring/no-init
 

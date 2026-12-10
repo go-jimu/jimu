@@ -110,3 +110,16 @@ func (a *Application) Return(ctx context.Context, atomic Atomic, order *domain.O
 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
 	})
 }
+
+// Events restates the Dispatcher.
+type Events interface {
+	DispatchAll(ctx context.Context, events []event.Event) error
+}
+
+// Reopen dispatches through a restated Dispatcher after the transaction commits.
+func (a *Application) Reopen(ctx context.Context, events Events, order *domain.Order) error {
+	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
+		return err
+	}
+	return events.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+}

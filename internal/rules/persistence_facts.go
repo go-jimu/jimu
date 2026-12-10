@@ -47,7 +47,17 @@ var (
 	xormKeywords      = map[string]bool{
 		"pk": true, "autoincr": true, "notnull": true, "null": true, "unique": true, "index": true, "created": true,
 		"updated": true, "deleted": true, "version": true, "extends": true, "<-": true, "->": true, "default": true,
-		"comment": true, "json": true, "jsonb": true, "-": true,
+		"comment": true, "-": true, "not": true, "utc": true, "local": true, "cache": true, "nocache": true, "unsigned": true,
+	}
+	xormTypes = map[string]bool{
+		"bit": true, "tinyint": true, "smallint": true, "mediumint": true, "int": true, "integer": true, "bigint": true,
+		"enum": true, "set": true, "char": true, "varchar": true, "varchar2": true, "nchar": true, "nvarchar": true,
+		"tinytext": true, "text": true, "ntext": true, "clob": true, "mediumtext": true, "longtext": true, "uuid": true,
+		"uniqueidentifier": true, "sysname": true, "date": true, "datetime": true, "smalldatetime": true, "time": true,
+		"timestamp": true, "timestampz": true, "year": true, "decimal": true, "numeric": true, "money": true,
+		"smallmoney": true, "real": true, "float": true, "double": true, "binary": true, "varbinary": true,
+		"tinyblob": true, "blob": true, "mediumblob": true, "longblob": true, "bytea": true, "bool": true, "boolean": true,
+		"serial": true, "bigserial": true, "json": true, "jsonb": true, "xml": true, "array": true,
 	}
 )
 
@@ -145,7 +155,7 @@ func xormColumn(tag string, names []*ast.Ident) (string, bool) {
 		}
 	}
 	for _, f := range fields {
-		if !xormKeywords[strings.ToLower(f)] && !strings.ContainsAny(f, "()'") && strings.ToLower(f) == f {
+		if !xormKeywords[f] && !xormTypes[f] && !strings.ContainsAny(f, "()'") && strings.ToLower(f) == f {
 			return f, true
 		}
 	}

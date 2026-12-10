@@ -157,7 +157,11 @@ What lint expects of a service, independent of the directories `new` and
 - A rule judges only what it recognises, so a recogniser reads what code
   does, such as the shape of a method or the signature of a call, before
   the name it carries: a handler is one by the method a `Bind` takes, and a
-  transaction is one also behind an interface restating `Within`. Code a
+  transaction is one also behind an interface restating `Within`, and a
+  dispatch is one also as an interface method with the name and signature
+  of `event.Dispatcher`'s. To restate is to repeat the name and the
+  signature; a method that takes its values another way, such as a variadic
+  `Dispatch`, is a method of its own. Code a
   recogniser cannot place is reported as that, never as the opposite of
   what the rule looks for: `Save` and `DispatchAll` in a callback that an
   unknown call runs are reported at that call, as a transaction the rules
