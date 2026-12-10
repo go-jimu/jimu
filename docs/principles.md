@@ -141,6 +141,10 @@ What lint expects of a service, independent of the directories `new` and
 
 ## Rule lifecycle
 
+- `jimu lint` reviews code that AI agents write. A new rule, a new clause of
+  a rule and a fix to one are admitted for an error an agent would write; an
+  error an agent would not produce, such as one that only a person makes or
+  a deliberate way around a rule, stays out.
 - Severity is fixed per rule and is the only dimension: `error` fails lint,
   `warning` informs. An `error` rule ships once its false positives are
   fixed; a `warning` rule may be a heuristic whose known false positives
