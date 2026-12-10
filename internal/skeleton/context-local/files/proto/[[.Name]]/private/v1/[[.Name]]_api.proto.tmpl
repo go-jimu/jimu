@@ -35,7 +35,7 @@ message CreateResponse {
 
 // GetRequest identifies the [[.Words]] to return.
 message GetRequest {
-  // id is the stable [[.Words]] identifier.
+  // id is the [[.Words]]'s ID, a UUID; another value fails with INVALID_ARGUMENT.
   string id = 1;
 }
 

@@ -1,7 +1,7 @@
 want: the error is logged and also returned
 
 diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
-index c35326f..4f06a5c 100644
+index 31d4320..6b566bc 100644
 --- a/internal/business/order/transport/connectrpc/handler.go
 +++ b/internal/business/order/transport/connectrpc/handler.go
 @@ -11,6 +11,7 @@ import (
@@ -9,10 +9,10 @@ index c35326f..4f06a5c 100644
  	"example.com/acme/shop/internal/business/order/application"
  	"example.com/acme/shop/internal/business/order/application/query"
 +	"github.com/go-jimu/components/logging"
+ 	"github.com/google/uuid"
  	"github.com/samber/oops"
  )
- 
-@@ -31,6 +32,7 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
+@@ -32,6 +33,7 @@ func NewHandler(app *application.Application, queries *query.Orders) orderv1conn
  func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
  	result, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
  	if err != nil {

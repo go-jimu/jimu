@@ -203,7 +203,20 @@ repositories, the integration test, `table.sql.tmpl` and `patch.sql.tmpl`
 are: on PostgreSQL the Data Object carries `db` tags and no `TableName()`,
 the repositories write SQL on the Executor of `DB.Session(ctx)` and scan with
 `pgx.RowToAddrOfStructByName`, and the table name is quoted, since a context name
-such as `order` is a reserved word.
+such as `order` is a reserved word. The Aggregate's `id`, a UUIDv7, is a
+`uuid` column on PostgreSQL and `varchar(36)` on MySQL: `uuid` takes 16 bytes
+where the text takes 37, compares byte for byte, so the key keeps its
+creation order, and refuses a value that is no UUID, while pgx reads and
+writes it as the `string` the Domain holds. Since a `uuid` parameter that is
+no UUID fails the statement, the handler `add context` writes parses `id`
+and answers `INVALID_ARGUMENT` before the read, on either database.
+
+On PostgreSQL every connection of the pool starts its session in UTC, with
+`idle-in-transaction-timeout` and `statement-timeout` from the `postgresql`
+section of `defaults.yml`. Left to the server's defaults, a day computed in
+SQL depends on the server's time zone, a use case that hangs with its
+transaction open holds its row locks and holds back vacuum, and a statement
+on a path without a deadline runs for as long as the server lets it.
 
 A capability layer holds two more templates, which only `add capability`
 renders: `guide.md.tmpl`, the guide for a context, and, when the layer has

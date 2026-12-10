@@ -5,7 +5,7 @@ BUF_VERSION ?= v1.67.0
 # PostgreSQL variant. Bump them with the change that carries the template's
 # infrastructure into the skeleton.
 TEMPLATE_REF ?= 75d32c498f670817d6a31b88046aad0dfe4c12e6
-TEMPLATE_REF_POSTGRESQL ?= a7bb872cdc32f0362fddcd774bce85b280f5f0ce
+TEMPLATE_REF_POSTGRESQL ?= 5d823bcfe7bdaa7097f35cba7f8cc8df6d45c341
 
 .PHONY: test
 test:

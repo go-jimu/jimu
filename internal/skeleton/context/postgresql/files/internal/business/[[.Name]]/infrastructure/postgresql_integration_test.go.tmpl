@@ -46,7 +46,7 @@ func TestPostgreSQL(t *testing.T) {
 	if err != nil || read.Name != "First" {
 		t.Fatalf("query Get() = %+v, %v, want First", read, err)
 	}
-	if _, err = repository.Get(ctx, "missing"); !errors.Is(err, domain.Err[[.Aggregate]]NotFound) {
+	if _, err = repository.Get(ctx, "0197e113-98c8-7c96-a6cd-1d1fc868825a"); !errors.Is(err, domain.Err[[.Aggregate]]NotFound) {
 		t.Fatalf("Get(missing) error = %v, want %v", err, domain.Err[[.Aggregate]]NotFound)
 	}
 }

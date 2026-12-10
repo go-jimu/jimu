@@ -469,7 +469,7 @@ func TestPostgreSQL(t *testing.T) {
 	if err != nil || read.Name != "First" {
 		t.Fatalf("query Get() = %+v, %v, want First", read, err)
 	}
-	if _, err = repository.Get(ctx, "missing"); !errors.Is(err, domain.ErrOrderNotFound) {
+	if _, err = repository.Get(ctx, "0197e113-98c8-7c96-a6cd-1d1fc868825a"); !errors.Is(err, domain.ErrOrderNotFound) {
 		t.Fatalf("Get(missing) error = %v, want %v", err, domain.ErrOrderNotFound)
 	}
 }
@@ -711,6 +711,7 @@ import (
 	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
 	"example.com/acme/shop/internal/business/order/application"
 	"example.com/acme/shop/internal/business/order/application/query"
+	"github.com/google/uuid"
 	"github.com/samber/oops"
 )
 
@@ -736,12 +737,13 @@ func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*
 	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
 }
 
-// Get maps the request to the Orders.Get query.
+// Get maps the request to the Orders.Get query, rejecting an id that is not a UUID and passing its canonical form, which a repository takes as the key.
 func (h *Handler) Get(ctx context.Context, request *orderv1.GetRequest) (*orderv1.GetResponse, error) {
-	if request.GetId() == "" {
-		return nil, invalidArgument(oops.With("field", "id").New("id is required"))
+	id, err := uuid.Parse(request.GetId())
+	if err != nil {
+		return nil, invalidArgument(oops.With("field", "id").Public("id must be a UUID").Wrap(err))
 	}
-	result, err := h.queries.Get(ctx, request.GetId())
+	result, err := h.queries.Get(ctx, id.String())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -803,9 +805,20 @@ func TestGetServesTheReadModel(t *testing.T) {
 // A missing Order reaches the client as NotFound.
 func TestGetMapsNotFoundToConnectCode(t *testing.T) {
 	_, err := newClient(t, &queryRepositoryStub{err: domain.ErrOrderNotFound}).
-		Get(context.Background(), &orderv1.GetRequest{Id: "missing"})
+		Get(context.Background(), &orderv1.GetRequest{Id: "0197e113-98c8-7c96-a6cd-1d1fc868825a"})
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("Connect code = %s, want %s (error: %v)", connect.CodeOf(err), connect.CodeNotFound, err)
+	}
+}
+
+// An id that is not a UUID is rejected as InvalidArgument.
+func TestGetRejectsAnIDThatIsNoUUID(t *testing.T) {
+	for _, id := range []string{"", "missing"} {
+		_, err := newClient(t, &queryRepositoryStub{}).
+			Get(context.Background(), &orderv1.GetRequest{Id: id})
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("Get(%q) code = %s, want %s", id, connect.CodeOf(err), connect.CodeInvalidArgument)
+		}
 	}
 }
 -- internal/business/order/transport/connectrpc/request.go --
@@ -858,7 +871,7 @@ message CreateResponse {
 
 // GetRequest identifies the order to return.
 message GetRequest {
-  // id is the stable order identifier.
+  // id is the order's ID, a UUID; another value fails with INVALID_ARGUMENT.
   string id = 1;
 }
 
@@ -893,7 +906,7 @@ modules:
 -- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
 -- Reversal: DROP TABLE "order";
 CREATE TABLE "order" (
-  id         TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  id         UUID         NOT NULL PRIMARY KEY,
   name       TEXT         NOT NULL DEFAULT '' CHECK (char_length(name) <= 64),
   version    INTEGER      NOT NULL DEFAULT 1 CHECK (version >= 1),
   created_at TIMESTAMPTZ  NOT NULL,
@@ -986,12 +999,16 @@ func main() {
 --
 -- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
 -- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
--- collation takes the database's, which compares case-sensitively.
+-- collation takes the database's, which compares case-sensitively. A UUID,
+-- such as an Aggregate's ID, is uuid: 16 bytes that compare byte for byte, so
+-- a UUIDv7 key sorts in creation order. A patch that alters a table sets
+-- lock_timeout before its DDL, so a statement that waits for its lock gives up
+-- instead of blocking every later query on the table.
 
 -- Owner: order
 -- The Order Aggregate.
 CREATE TABLE "order" (
-  id         TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  id         UUID         NOT NULL PRIMARY KEY,
   name       TEXT         NOT NULL DEFAULT '' CHECK (char_length(name) <= 64),
   version    INTEGER      NOT NULL DEFAULT 1 CHECK (version >= 1),
   created_at TIMESTAMPTZ  NOT NULL,
