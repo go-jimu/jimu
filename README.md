@@ -4,7 +4,8 @@
 Its users are mostly coding agents: every input is a flag, nothing is
 overwritten, and every rule explains itself.
 
-> Status: `new` creates a service with any of the capabilities
+> Status: `new` creates a service on MySQL or PostgreSQL
+> (`--database mysql|postgresql`) with any of the capabilities
 > (`--with outbox,idempotency,messaging,tasks`), `add context` adds a
 > bounded context and `add capability` a capability; `lint` and `explain`
 > work.
@@ -15,6 +16,7 @@ overwritten, and every rule explains itself.
 ```bash
 # Create a service.
 go run github.com/go-jimu/jimu@latest new github.com/acme/order --with outbox,messaging
+go run github.com/go-jimu/jimu@latest new github.com/acme/billing --database postgresql
 
 # Inside a service, jimu is a Go tool pinned in go.mod.
 go tool jimu add context payment
@@ -39,8 +41,8 @@ go get -tool github.com/go-jimu/jimu@latest
 ```bash
 make tools    # installs golangci-lint
 make verify   # test, vet, lint: the definition of done
-make follow   # the skeleton against the go-jimu/template commit TEMPLATE_REF pins (network); TEMPLATE_DIR=../template checks a local checkout
-make e2e      # jimu new per capability combination and jimu add, then the service's make verify and make integration (network, buf, Docker)
+make follow   # the skeleton against the go-jimu/template commits TEMPLATE_REF (master, MySQL) and TEMPLATE_REF_POSTGRESQL pin (network); TEMPLATE_DIR="../template ..." checks local checkouts
+make e2e      # jimu new and jimu add on both databases, then go build, go vet and jimu lint on each service, and the rule mutations (network, buf)
 ```
 
 ## License

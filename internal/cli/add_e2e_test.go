@@ -10,17 +10,27 @@ import (
 	"github.com/go-jimu/jimu/internal/cli"
 	"github.com/go-jimu/jimu/internal/contract"
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-// A context with a local proto and one bound to the test IDL module, added to a service with every capability, build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network and buf).
+// A context with a local proto and one bound to the test IDL module, added to a service with every capability on each database, build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network and buf).
 func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	requireE2E(t)
 	t.Parallel()
+	for _, database := range project.Databases {
+		t.Run(string(database), func(t *testing.T) {
+			t.Parallel()
+			addContexts(t, database)
+		})
+	}
+}
+
+func addContexts(t *testing.T, database project.Database) {
 	repo := jimuRepo(t)
 	idl := filepath.Join(repo, "internal", "contract", "testdata", "idl")
-	dir := newService(t, "example.com/acme/shop", skeleton.Names())
+	dir := newService(t, "example.com/acme/shop", database, skeleton.Names())
 	env := cli.Env{
 		Go:    toolchain.Go{},
 		Jimu:  create.Jimu{Replace: repo},
@@ -61,11 +71,20 @@ func TestAddedContextsPassTheServiceGates(t *testing.T) {
 	checkService(t, dir)
 }
 
-// Each capability added to a service without capabilities, then its context's guide asked for again, leaves a service that builds, vets and passes jimu lint; set JIMU_E2E=1 to run it (network and buf).
+// Each capability added to a service without capabilities on each database, then its context's guide asked for again, leaves a service that builds, vets and passes jimu lint; set JIMU_E2E=1 to run it (network and buf).
 func TestAddedCapabilitiesPassTheServiceGates(t *testing.T) {
 	requireE2E(t)
 	t.Parallel()
-	dir := newService(t, "example.com/acme/shop", nil)
+	for _, database := range project.Databases {
+		t.Run(string(database), func(t *testing.T) {
+			t.Parallel()
+			addCapabilities(t, database)
+		})
+	}
+}
+
+func addCapabilities(t *testing.T, database project.Database) {
+	dir := newService(t, "example.com/acme/shop", database, nil)
 	env := cli.Env{
 		Go:    toolchain.Go{},
 		Jimu:  create.Jimu{Replace: jimuRepo(t)},

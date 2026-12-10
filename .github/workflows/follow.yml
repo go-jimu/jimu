@@ -1,8 +1,9 @@
 name: Follow
 # The template leads the skeleton. CI checks the skeleton against the template
-# commit the Makefile pins; this run checks it against the template's master,
-# so its failure is the notice that the template moved: carry the change into
-# the skeleton and bump TEMPLATE_REF.
+# commits the Makefile pins; this run checks it against the tips of the
+# template's master (MySQL) and postgresql (PostgreSQL) branches, so its
+# failure is the notice that the template moved: carry the change into the
+# skeleton and bump TEMPLATE_REF and TEMPLATE_REF_POSTGRESQL.
 on:
   schedule:
     - cron: "17 1 * * *"
@@ -19,5 +20,5 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.26.x
-      - name: Follow the template's master
-        run: make follow TEMPLATE_REF=master
+      - name: Follow the template's master and postgresql branches
+        run: make follow TEMPLATE_REF=master TEMPLATE_REF_POSTGRESQL=postgresql

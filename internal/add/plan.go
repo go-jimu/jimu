@@ -37,7 +37,15 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 	if err != nil {
 		return Context{}, err
 	}
-	ent, schemaPath, err := locate(req, svc.module)
+	ent, err := locateEntry(req.Dir, req.Cmd, svc.module)
+	if err != nil {
+		return Context{}, err
+	}
+	database, err := svc.requireDatabase()
+	if err != nil {
+		return Context{}, err
+	}
+	schemaPath, err := schemaOf(req.Dir, database)
 	if err != nil {
 		return Context{}, err
 	}
@@ -79,16 +87,7 @@ func Plan(ctx context.Context, req Request, tools Tools) (Context, error) {
 		layers = append(layers, skeleton.ContextExternal)
 	}
 	data.ConnectImport = importSpec(data.Contract.ConnectAlias, data.Contract.Connect)
-	return assemble(req, svc, ent, schemaPath, data, layers, local)
-}
-
-func locate(req Request, module string) (entry, string, error) {
-	ent, err := locateEntry(req.Dir, req.Cmd, module)
-	if err != nil {
-		return entry{}, "", err
-	}
-	schemaPath, err := locateSchema(req.Dir, req.DB)
-	return ent, schemaPath, err
+	return assemble(req, svc, ent, database, schemaPath, data, layers, local)
 }
 
 func locateEntry(dir, cmd, module string) (entry, error) {
@@ -101,18 +100,6 @@ func locateEntry(dir, cmd, module string) (entry, error) {
 		return entry{}, err
 	}
 	return findEntry(dir, "cmd/"+entryName, module)
-}
-
-func locateSchema(dir, db string) (string, error) {
-	databases, err := subdirs(dir, "migrations", "schema.sql")
-	if err != nil {
-		return "", err
-	}
-	name, err := choice{kind: "database", kinds: "databases", parent: "migrations", holds: "schema.sql", flag: "--db"}.pick(db, databases)
-	if err != nil {
-		return "", err
-	}
-	return "migrations/" + name + "/schema.sql", nil
 }
 
 func checkFree(dir, name string, local bool) error {
@@ -128,13 +115,13 @@ func checkFree(dir, name string, local bool) error {
 	return nil
 }
 
-func assemble(req Request, svc service, ent entry, schemaPath string, data Data, layers []string, local bool) (Context, error) {
-	files, err := render.Render(skeleton.FS, layers, data)
+func assemble(req Request, svc service, ent entry, database project.Database, schemaPath string, data Data, layers []string, local bool) (Context, error) {
+	files, err := render.Render(skeleton.FS, layers, string(database), data)
 	if err != nil {
 		return Context{}, err
 	}
 	if local {
-		bufFiles, err := render.Render(skeleton.FS, []string{skeleton.Buf}, data)
+		bufFiles, err := render.Render(skeleton.FS, []string{skeleton.Buf}, string(database), data)
 		if err != nil {
 			return Context{}, err
 		}
@@ -156,7 +143,7 @@ func assemble(req Request, svc service, ent entry, schemaPath string, data Data,
 	if err != nil {
 		return Context{}, err
 	}
-	schema, patch, err := tableChange(req.Dir, schemaPath, data)
+	schema, patch, err := tableChange(req.Dir, database, schemaPath, data)
 	if err != nil {
 		return Context{}, err
 	}

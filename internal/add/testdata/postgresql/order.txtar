@@ -1,0 +1,1005 @@
+dirs: gen/order
+generate: proto/order
+get: github.com/go-playground/validator/v10@v10.30.3 github.com/google/uuid@v1.6.0
+build: ./cmd/server ./internal/business/order/...
+-- internal/business/order/application/application.go --
+// Package application holds the order context's write-side use cases
+// as methods of Application; reads live in package query.
+//
+// A use case runs the Aggregate's behavior outside any transaction, so slow
+// work holds no connection. It then saves the Aggregate and dispatches its
+// drained events in one Within, so the events are recorded exactly when the
+// Aggregate commits.
+package application
+
+import (
+	"example.com/acme/shop/internal/business/order/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+)
+
+// Application is the order context's write side, called by Transport adapters.
+type Application struct {
+	transactor transaction.Transactor
+	repository domain.Repository
+	dispatcher event.Dispatcher
+}
+
+// NewApplication creates the write side; repository and dispatcher must use transactor's database, so they commit together.
+func NewApplication(
+	transactor transaction.Transactor,
+	repository domain.Repository,
+	dispatcher event.Dispatcher,
+) *Application {
+	return &Application{
+		transactor: transactor,
+		repository: repository,
+		dispatcher: dispatcher,
+	}
+}
+-- internal/business/order/application/application_test.go --
+package application_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/order/application"
+	"example.com/acme/shop/internal/business/order/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+	"github.com/go-jimu/components/transaction/transactiontest"
+)
+
+type inTransactionProbe struct{}
+
+func inTransaction(ctx context.Context) bool {
+	_, err := transaction.Value(ctx, inTransactionProbe{}, func() bool { return true })
+	return err == nil
+}
+
+type repositoryFake struct {
+	saved         []*domain.Order
+	inTransaction []bool
+}
+
+func (r *repositoryFake) Get(context.Context, string) (*domain.Order, error) {
+	return nil, domain.ErrOrderNotFound
+}
+
+func (r *repositoryFake) Save(ctx context.Context, order *domain.Order) error {
+	r.saved = append(r.saved, order)
+	r.inTransaction = append(r.inTransaction, inTransaction(ctx))
+	return nil
+}
+
+type dispatcherFake struct {
+	err           error
+	events        []event.Event
+	inTransaction []bool
+}
+
+func (d *dispatcherFake) Dispatch(ctx context.Context, e event.Event) error {
+	return d.DispatchAll(ctx, []event.Event{e})
+}
+
+func (d *dispatcherFake) DispatchAll(ctx context.Context, events []event.Event) error {
+	d.events = append(d.events, events...)
+	d.inTransaction = append(d.inTransaction, inTransaction(ctx))
+	return d.err
+}
+
+func (*dispatcherFake) Close(context.Context) error { return nil }
+
+func newApplication(t *testing.T, repository domain.Repository, dispatcher event.Dispatcher) (*application.Application, *transactiontest.Driver) {
+	t.Helper()
+	driver := new(transactiontest.Driver)
+	manager, err := transaction.NewManager(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application.NewApplication(manager, repository, dispatcher), driver
+}
+
+// The Order and OrderCreated commit in one transaction.
+func TestCreateOrderSavesAndDispatchesInOneTransaction(t *testing.T) {
+	repository := &repositoryFake{}
+	dispatcher := &dispatcherFake{}
+	app, driver := newApplication(t, repository, dispatcher)
+
+	result, err := app.CreateOrder(context.Background(), application.CreateOrder{Name: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ID == "" || result.Name != "First" {
+		t.Fatalf("result = %#v", result)
+	}
+	if len(repository.saved) != 1 || len(dispatcher.events) != 1 || dispatcher.events[0].Kind() != domain.EventKindOrderCreated {
+		t.Fatalf("saves/events = %d/%v, want one Order and its OrderCreated", len(repository.saved), dispatcher.events)
+	}
+	if !repository.inTransaction[0] || !dispatcher.inTransaction[0] {
+		t.Fatalf("save/dispatch in transaction = %v/%v, want both", repository.inTransaction, dispatcher.inTransaction)
+	}
+	if len(driver.Transactions()) != 1 || driver.Last().State() != transactiontest.Committed {
+		t.Fatalf("transactions = %d, want one committed", len(driver.Transactions()))
+	}
+}
+
+// Events that cannot be recorded roll the Order back with them.
+func TestCreateOrderRollsBackWhenDispatchFails(t *testing.T) {
+	app, driver := newApplication(t, &repositoryFake{}, &dispatcherFake{err: event.ErrDispatcherClosed})
+
+	_, err := app.CreateOrder(context.Background(), application.CreateOrder{Name: "First"})
+	if !errors.Is(err, event.ErrDispatcherClosed) {
+		t.Fatalf("CreateOrder() error = %v, want %v", err, event.ErrDispatcherClosed)
+	}
+	if driver.Last().State() != transactiontest.RolledBack {
+		t.Fatalf("transaction %s, want rolled back", driver.Last().State())
+	}
+}
+-- internal/business/order/application/assembler.go --
+package application
+
+import "example.com/acme/shop/internal/business/order/domain"
+
+// Order is a write use case's result for Transport adapters.
+type Order struct {
+	ID   string
+	Name string
+}
+
+// AssembleOrder maps the Order Aggregate to its result; nil stays nil.
+func AssembleOrder(entity *domain.Order) *Order {
+	if entity == nil {
+		return nil
+	}
+	return &Order{ID: entity.ID, Name: entity.Name}
+}
+-- internal/business/order/application/create.go --
+package application
+
+import (
+	"context"
+
+	"example.com/acme/shop/internal/business/order/domain"
+)
+
+// CreateOrder is the command of Application.CreateOrder.
+type CreateOrder struct {
+	Name string
+}
+
+// CreateOrder creates the Order Aggregate, saving it and dispatching OrderCreated in one transaction.
+func (a *Application) CreateOrder(ctx context.Context, cmd CreateOrder) (*Order, error) {
+	order, err := domain.NewOrder(cmd.Name)
+	if err != nil {
+		return nil, err
+	}
+	err = a.transactor.Within(ctx, func(ctx context.Context) error {
+		if err := a.repository.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return AssembleOrder(order), nil
+}
+-- internal/business/order/application/query/dto.go --
+package query
+
+// Order is the read model of one Order.
+type Order struct {
+	ID   string
+	Name string
+}
+-- internal/business/order/application/query/query.go --
+// Package query is the order context's read side: it serves read
+// models straight from a Repository, without the Aggregate, a transaction,
+// or the write-side Application.
+package query
+
+import "context"
+
+// Orders serves Order reads.
+type Orders struct {
+	repository Repository
+}
+
+// NewOrders creates the Order read side.
+func NewOrders(repository Repository) *Orders {
+	return &Orders{repository: repository}
+}
+
+// Get returns one Order read model, or domain.ErrOrderNotFound.
+func (q *Orders) Get(ctx context.Context, id string) (Order, error) {
+	return q.repository.Get(ctx, id)
+}
+-- internal/business/order/application/query/repository.go --
+package query
+
+import "context"
+
+// Repository serves the order context's read models.
+type Repository interface {
+	// Get returns the Order with the ID, or domain.ErrOrderNotFound.
+	Get(context.Context, string) (Order, error)
+}
+-- internal/business/order/domain/errors.go --
+package domain
+
+import "errors"
+
+var (
+	// ErrOrderNotFound means the requested Order does not exist.
+	ErrOrderNotFound = errors.New("order not found")
+	// ErrConcurrentModification means a stale Order version was saved.
+	ErrConcurrentModification = errors.New("order was modified concurrently")
+	// ErrInvalidOrder means Order data breaks an invariant.
+	ErrInvalidOrder = errors.New("invalid order")
+)
+-- internal/business/order/domain/event.go --
+package domain
+
+import (
+	"time"
+
+	"github.com/go-jimu/components/event"
+)
+
+// EventKindOrderCreated is the Kind of OrderCreated.
+const EventKindOrderCreated event.Kind = "order.created"
+
+// OrderCreated records the creation of the Order Aggregate.
+type OrderCreated struct {
+	OrderID    string    `json:"order_id"`
+	Name       string    `json:"name"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// Kind implements event.Event.
+func (OrderCreated) Kind() event.Kind { return EventKindOrderCreated }
+
+// Key implements event.Keyed, so the events of one Order are handled in order.
+func (e OrderCreated) Key() string { return e.OrderID }
+-- internal/business/order/domain/order.go --
+// Package domain holds the Order Aggregate, its Domain Events, and its
+// write Repository.
+//
+// The Outbox stores Domain Events as JSON until the Relay runs them, so an
+// event's json tags are a stored contract: add fields, and keep existing
+// names decodable.
+package domain
+
+import (
+	"strings"
+	"time"
+
+	"github.com/go-jimu/components/event"
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+	"github.com/samber/oops"
+)
+
+var validate = validator.New()
+
+// Order is the Aggregate Root of the order context. Its fields are
+// exported for Infrastructure's conversion; other layers change it through
+// its methods.
+type Order struct {
+	ID      string `validate:"required,uuid"`
+	Name    string `validate:"required,max=64"`
+	Version int
+	Events  event.Collection
+}
+
+// NewOrder creates the Order Aggregate with a trimmed name and records OrderCreated, or returns ErrInvalidOrder.
+func NewOrder(name string) (*Order, error) {
+	order := &Order{
+		ID:     uuid.Must(uuid.NewV7()).String(),
+		Name:   strings.TrimSpace(name),
+		Events: event.NewCollection(),
+	}
+	if err := order.Validate(); err != nil {
+		return nil, err
+	}
+	order.Events.Add(OrderCreated{
+		OrderID:    order.ID,
+		Name:       order.Name,
+		OccurredAt: time.Now().UTC(),
+	})
+	return order, nil
+}
+
+// Validate returns ErrInvalidOrder when the Order breaks an invariant.
+func (o *Order) Validate() error {
+	if err := validate.Struct(o); err != nil {
+		return oops.Join(ErrInvalidOrder, err)
+	}
+	return nil
+}
+-- internal/business/order/domain/order_test.go --
+package domain_test
+
+import (
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/order/domain"
+)
+
+func TestNewOrderCreatesAValidAggregateAndRecordsTheFact(t *testing.T) {
+	order, err := domain.NewOrder("  First  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Name != "First" || order.Version != 0 {
+		t.Fatalf("new Order = %+v, want the trimmed name at Version 0", order)
+	}
+	events := order.Events.Drain()
+	if len(events) != 1 {
+		t.Fatalf("events = %#v, want one OrderCreated", events)
+	}
+	created, ok := events[0].(domain.OrderCreated)
+	if !ok || created.OrderID != order.ID || created.OccurredAt.IsZero() {
+		t.Fatalf("event = %#v, want OrderCreated of %s", events[0], order.ID)
+	}
+}
+
+func TestNewOrderRejectsAnEmptyName(t *testing.T) {
+	_, err := domain.NewOrder("   ")
+	if !errors.Is(err, domain.ErrInvalidOrder) {
+		t.Fatalf("NewOrder() error = %v, want %v", err, domain.ErrInvalidOrder)
+	}
+}
+-- internal/business/order/domain/repository.go --
+package domain
+
+import "context"
+
+// Repository is the write-side collection of Order Aggregate Roots.
+type Repository interface {
+	// Get returns the Order with the ID, or ErrOrderNotFound.
+	Get(context.Context, string) (*Order, error)
+	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+	Save(context.Context, *Order) error
+}
+-- internal/business/order/infrastructure/convert.go --
+package infrastructure
+
+import (
+	"errors"
+
+	"example.com/acme/shop/internal/business/order/application/query"
+	"example.com/acme/shop/internal/business/order/domain"
+	"github.com/go-jimu/components/event"
+	"github.com/samber/oops"
+)
+
+// errCorruptOrder means a stored row does not restore a valid
+// Order: a server fault that reaches the client as an internal error.
+var errCorruptOrder = errors.New("stored order is invalid")
+
+func orderToDO(order *domain.Order) *orderDO {
+	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
+}
+
+// orderFromDO restores the Order of a row, reporting an invalid row as errCorruptOrder rather than domain.ErrInvalidOrder.
+func orderFromDO(data *orderDO) (*domain.Order, error) {
+	errs := oops.With("order_id", data.ID, "version", data.Version)
+	if data.Version < 1 {
+		return nil, errs.Wrap(errCorruptOrder)
+	}
+	order := &domain.Order{
+		ID:      data.ID,
+		Name:    data.Name,
+		Version: data.Version,
+		Events:  event.NewCollection(),
+	}
+	if err := order.Validate(); err != nil {
+		return nil, errs.With("validation_error", err.Error()).Wrap(errCorruptOrder)
+	}
+	return order, nil
+}
+
+func orderReadModelFromDO(data *orderDO) query.Order {
+	return query.Order{ID: data.ID, Name: data.Name}
+}
+-- internal/business/order/infrastructure/do.go --
+package infrastructure
+
+import "time"
+
+// orderDO is a row of "order".
+type orderDO struct {
+	ID        string    `db:"id"`
+	Name      string    `db:"name"`
+	Version   int       `db:"version"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+}
+-- internal/business/order/infrastructure/postgresql_integration_test.go --
+//go:build integration
+
+package infrastructure
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/acme/shop/internal/business/order/domain"
+	"example.com/acme/shop/internal/pkg/database/postgrestest"
+	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
+)
+
+// The Order Aggregate round-trips through PostgreSQL, a stale save is refused, and the read side finds it.
+func TestPostgreSQL(t *testing.T) {
+	db, err := jimupgx.New(postgrestest.NewPool(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewOrderRepository(db)
+	ctx := context.Background()
+
+	order, err := domain.NewOrder("First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, order); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repository.Get(ctx, order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Version != 1 || loaded.Name != "First" {
+		t.Fatalf("loaded Order = %+v, want First at Version 1", loaded)
+	}
+	if err = repository.Save(ctx, loaded); err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(ctx, loaded); !errors.Is(err, domain.ErrConcurrentModification) {
+		t.Fatalf("stale Save() error = %v, want %v", err, domain.ErrConcurrentModification)
+	}
+
+	read, err := NewOrderQueryRepository(db).Get(ctx, order.ID)
+	if err != nil || read.Name != "First" {
+		t.Fatalf("query Get() = %+v, %v, want First", read, err)
+	}
+	if _, err = repository.Get(ctx, "missing"); !errors.Is(err, domain.ErrOrderNotFound) {
+		t.Fatalf("Get(missing) error = %v, want %v", err, domain.ErrOrderNotFound)
+	}
+}
+-- internal/business/order/infrastructure/query_repository.go --
+package infrastructure
+
+import (
+	"context"
+	"errors"
+
+	"example.com/acme/shop/internal/business/order/application/query"
+	"example.com/acme/shop/internal/business/order/domain"
+	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
+	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
+)
+
+type orderQueryRepository struct {
+	db *jimupgx.DB
+}
+
+var _ query.Repository = (*orderQueryRepository)(nil)
+
+// NewOrderQueryRepository creates the PostgreSQL query.Repository.
+func NewOrderQueryRepository(db *jimupgx.DB) query.Repository {
+	return &orderQueryRepository{db: db}
+}
+
+// Get returns one Order read model.
+func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order, error) {
+	errs := oops.With("order_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return query.Order{}, errs.Wrap(err)
+	}
+	found, err := session.Query(ctx, `SELECT id, name FROM "order" WHERE id = $1`, id)
+	if err != nil {
+		return query.Order{}, errs.Wrap(err)
+	}
+	data, err := pgx.CollectExactlyOneRow(found, pgx.RowToAddrOfStructByNameLax[orderDO])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
+	}
+	if err != nil {
+		return query.Order{}, errs.Wrap(err)
+	}
+	return orderReadModelFromDO(data), nil
+}
+-- internal/business/order/infrastructure/repository.go --
+// Package infrastructure implements the order context's ports on
+// PostgreSQL through pgx. Data Objects are separate types, converted
+// explicitly in convert.go. Every statement runs on DB.Session(ctx), so it
+// joins the use case's transaction when there is one.
+package infrastructure
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"example.com/acme/shop/internal/business/order/domain"
+	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
+	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
+)
+
+type orderRepository struct {
+	db *jimupgx.DB
+}
+
+var _ domain.Repository = (*orderRepository)(nil)
+
+// NewOrderRepository creates the PostgreSQL domain.Repository.
+func NewOrderRepository(db *jimupgx.DB) domain.Repository {
+	return &orderRepository{db: db}
+}
+
+// Get loads one Order Aggregate.
+func (r *orderRepository) Get(ctx context.Context, id string) (*domain.Order, error) {
+	errs := oops.With("order_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	found, err := session.Query(ctx,
+		`SELECT id, name, version, created_at, updated_at FROM "order" WHERE id = $1`,
+		id,
+	)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	data, err := pgx.CollectExactlyOneRow(found, pgx.RowToAddrOfStructByName[orderDO])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errs.Wrap(domain.ErrOrderNotFound)
+	}
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	return orderFromDO(data)
+}
+
+// Save inserts a new Order at version 1, or updates one whose version still matches and increments it.
+func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+	if order == nil {
+		return oops.New("save order: nil aggregate")
+	}
+	errs := oops.With("order_id", order.ID, "version", order.Version)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	data := orderToDO(order)
+	now := time.Now().UTC()
+	data.UpdatedAt = now
+
+	if order.Version == 0 {
+		data.Version = 1
+		data.CreatedAt = now
+		inserted, err := session.Exec(ctx,
+			`INSERT INTO "order" (id, name, version, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`,
+			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+		)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		if inserted.RowsAffected() != 1 {
+			return errs.Wrap(sql.ErrNoRows)
+		}
+		return nil
+	}
+
+	updated, err := session.Exec(ctx,
+		`UPDATE "order" SET name = $1, updated_at = $2, version = version + 1 WHERE id = $3 AND version = $4`,
+		data.Name, data.UpdatedAt, order.ID, order.Version,
+	)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	if updated.RowsAffected() != 1 {
+		return errs.Wrap(domain.ErrConcurrentModification)
+	}
+	return nil
+}
+-- internal/business/order/order.go --
+// Package order assembles the order bounded context.
+package order
+
+import (
+	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+	"example.com/acme/shop/internal/business/order/application"
+	"example.com/acme/shop/internal/business/order/application/query"
+	"example.com/acme/shop/internal/business/order/infrastructure"
+	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+	"go.uber.org/fx"
+)
+
+// Module provides the order context and binds its handler to the
+// ConnectRPC server.
+var Module = fx.Module(
+	"business.order",
+	fx.Provide(
+		infrastructure.NewOrderRepository,
+		infrastructure.NewOrderQueryRepository,
+		application.NewApplication,
+		query.NewOrders,
+		orderconnectrpc.NewHandler,
+	),
+	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
+		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
+	}),
+)
+-- internal/business/order/transport/connectrpc/assembler.go --
+package connectrpc
+
+import (
+	orderv1 "example.com/acme/shop/gen/order/private/v1"
+	"example.com/acme/shop/internal/business/order/application"
+	"example.com/acme/shop/internal/business/order/application/query"
+)
+
+func orderToProto(order *application.Order) *orderv1.Order {
+	return &orderv1.Order{Id: order.ID, Name: order.Name}
+}
+
+func readModelToProto(order query.Order) *orderv1.Order {
+	return &orderv1.Order{Id: order.ID, Name: order.Name}
+}
+-- internal/business/order/transport/connectrpc/error.go --
+package connectrpc
+
+import (
+	"context"
+	"errors"
+
+	"connectrpc.com/connect/v2"
+	"example.com/acme/shop/internal/business/order/domain"
+	"github.com/go-jimu/components/transaction"
+)
+
+// mapError translates an Application error into a Connect error that sends only messages the client can act on, matching an unknown commit outcome before a context end, since a canceled commit may have committed.
+func mapError(err error) error {
+	switch {
+	case errors.Is(err, transaction.ErrOutcomeUnknown):
+		return connect.NewError(connect.CodeUnknown, "outcome unknown; check before retrying").WithCause(err)
+	case errors.Is(err, transaction.ErrConflict):
+		return connect.NewError(connect.CodeAborted, "transaction conflict; retry").WithCause(err)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, "request canceled").WithCause(err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, "request deadline exceeded").WithCause(err)
+	case errors.Is(err, domain.ErrOrderNotFound):
+		return publicError(connect.CodeNotFound, domain.ErrOrderNotFound, err)
+	case errors.Is(err, domain.ErrInvalidOrder):
+		return publicError(connect.CodeInvalidArgument, domain.ErrInvalidOrder, err)
+	case errors.Is(err, domain.ErrConcurrentModification):
+		return publicError(connect.CodeAborted, domain.ErrConcurrentModification, err)
+	default:
+		return connect.NewError(connect.CodeInternal, "internal server error").WithCause(err)
+	}
+}
+
+// publicError sends the domain error's own message to the client under code, keeping err, which may carry diagnostics, as the cause for the log.
+func publicError(code connect.Code, public, err error) *connect.Error {
+	return connect.NewError(code, public.Error()).WithCause(err)
+}
+-- internal/business/order/transport/connectrpc/handler.go --
+// Package connectrpc adapts the order context's private
+// OrderService contract. A handler validates the request, delegates
+// once (writes to the Application, reads to query.Orders), and translates
+// errors to Connect codes with mapError.
+package connectrpc
+
+import (
+	"context"
+
+	orderv1 "example.com/acme/shop/gen/order/private/v1"
+	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+	"example.com/acme/shop/internal/business/order/application"
+	"example.com/acme/shop/internal/business/order/application/query"
+	"github.com/samber/oops"
+)
+
+// Handler serves the private OrderService contract.
+type Handler struct {
+	application *application.Application
+	queries     *query.Orders
+}
+
+var _ orderv1connect.OrderServiceHandler = (*Handler)(nil)
+
+// NewHandler creates the OrderService handler.
+func NewHandler(app *application.Application, queries *query.Orders) orderv1connect.OrderServiceHandler {
+	return &Handler{application: app, queries: queries}
+}
+
+// Create maps the request to CreateOrder.
+func (h *Handler) Create(ctx context.Context, request *orderv1.CreateRequest) (*orderv1.CreateResponse, error) {
+	result, err := h.application.CreateOrder(ctx, application.CreateOrder{Name: request.GetName()})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &orderv1.CreateResponse{Order: orderToProto(result)}, nil
+}
+
+// Get maps the request to the Orders.Get query.
+func (h *Handler) Get(ctx context.Context, request *orderv1.GetRequest) (*orderv1.GetResponse, error) {
+	if request.GetId() == "" {
+		return nil, invalidArgument(oops.With("field", "id").New("id is required"))
+	}
+	result, err := h.queries.Get(ctx, request.GetId())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &orderv1.GetResponse{Order: readModelToProto(result)}, nil
+}
+-- internal/business/order/transport/connectrpc/handler_test.go --
+package connectrpc_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	orderv1 "example.com/acme/shop/gen/order/private/v1"
+	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+	"example.com/acme/shop/internal/business/order/application"
+	"example.com/acme/shop/internal/business/order/application/query"
+	"example.com/acme/shop/internal/business/order/domain"
+	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
+)
+
+type queryRepositoryStub struct {
+	order query.Order
+	err   error
+}
+
+func (r *queryRepositoryStub) Get(context.Context, string) (query.Order, error) {
+	return r.order, r.err
+}
+
+func newClient(t *testing.T, repository query.Repository) orderv1connect.OrderServiceClient {
+	t.Helper()
+	registry := connect.NewServer()
+	handler := orderconnectrpc.NewHandler(application.NewApplication(nil, nil, nil), query.NewOrders(repository))
+	orderv1connect.RegisterOrderServiceHandler(registry, handler)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, registry)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return orderv1connect.NewOrderServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
+}
+
+// Get serves the read model through the generated Connect contract.
+func TestGetServesTheReadModel(t *testing.T) {
+	stub := &queryRepositoryStub{order: query.Order{ID: "0197e113-98c8-7c96-a6cd-1d1fc868825a", Name: "First"}}
+
+	response, err := newClient(t, stub).Get(context.Background(), &orderv1.GetRequest{Id: stub.order.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetOrder().GetName() != "First" {
+		t.Fatalf("response = %v, want First", response)
+	}
+}
+
+// A missing Order reaches the client as NotFound.
+func TestGetMapsNotFoundToConnectCode(t *testing.T) {
+	_, err := newClient(t, &queryRepositoryStub{err: domain.ErrOrderNotFound}).
+		Get(context.Background(), &orderv1.GetRequest{Id: "missing"})
+	if connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("Connect code = %s, want %s (error: %v)", connect.CodeOf(err), connect.CodeNotFound, err)
+	}
+}
+-- internal/business/order/transport/connectrpc/request.go --
+package connectrpc
+
+import (
+	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
+)
+
+// invalidArgument rejects a malformed request, sending err's public message and keeping err as the cause for the log.
+func invalidArgument(err error) *connect.Error {
+	return connect.NewError(connect.CodeInvalidArgument, oops.GetPublic(err, err.Error())).WithCause(err)
+}
+-- proto/order/private/v1/order_api.proto --
+syntax = "proto3";
+
+package order.private.v1;
+
+option go_package = "example.com/acme/shop/gen/order/private/v1;orderv1";
+
+// OrderService serves the order context's commands and queries
+// to the service's own callers.
+service OrderService {
+  // Create creates one order.
+  rpc Create(CreateRequest) returns (CreateResponse) {}
+  // Get returns one order.
+  rpc Get(GetRequest) returns (GetResponse) {}
+}
+
+// Order is the read model OrderService returns.
+message Order {
+  // id is the stable order identifier.
+  string id = 1;
+  // name is the order's name.
+  string name = 2;
+}
+
+// CreateRequest carries what a new order needs.
+message CreateRequest {
+  // name is the order's name.
+  string name = 1;
+}
+
+// CreateResponse returns the created order.
+message CreateResponse {
+  // order is the created order.
+  Order order = 1;
+}
+
+// GetRequest identifies the order to return.
+message GetRequest {
+  // id is the stable order identifier.
+  string id = 1;
+}
+
+// GetResponse returns one order.
+message GetResponse {
+  // order is the requested order.
+  Order order = 1;
+}
+-- buf.gen.yaml --
+version: v2
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: gen
+    opt: paths=source_relative
+  - local: ["go", "tool", "protoc-gen-connect-go"]
+    out: gen
+    opt: paths=source_relative
+-- buf.yaml --
+version: v2
+lint:
+  use:
+  - STANDARD
+  - COMMENTS
+breaking:
+  use:
+  - FILE
+  ignore_unstable_packages: true
+modules:
+- path: proto
+-- migrations/postgresql/patches/0001_create_order.sql --
+-- Intent: create the order table, which stores the Order Aggregate of the order context.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE "order";
+CREATE TABLE "order" (
+  id         TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  name       TEXT         NOT NULL DEFAULT '' CHECK (char_length(name) <= 64),
+  version    INTEGER      NOT NULL DEFAULT 1 CHECK (version >= 1),
+  created_at TIMESTAMPTZ  NOT NULL,
+  updated_at TIMESTAMPTZ  NOT NULL
+);
+COMMENT ON TABLE "order" IS 'Order Aggregate persistence';
+COMMENT ON COLUMN "order".id IS 'Order UUIDv7; sorts in creation order';
+COMMENT ON COLUMN "order".name IS 'Order name';
+COMMENT ON COLUMN "order".version IS 'Optimistic lock version';
+COMMENT ON COLUMN "order".created_at IS 'Creation time';
+COMMENT ON COLUMN "order".updated_at IS 'Update time';
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/business/order"
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger     logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	PostgreSQL database.Option   `json:"postgresql" toml:"postgresql" yaml:"postgresql"`
+	EventBus   eventbus.Config   `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect    connectrpc.Option `json:"connect" toml:"connect" yaml:"connect"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		order.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- migrations/postgresql/schema.sql --
+-- The complete current schema of the PostgreSQL database. Each table names
+-- its owner: the bounded context or internal/pkg capability that alone maps
+-- it. A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+--
+-- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
+-- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
+-- collation takes the database's, which compares case-sensitively.
+
+-- Owner: order
+-- The Order Aggregate.
+CREATE TABLE "order" (
+  id         TEXT COLLATE "C" NOT NULL PRIMARY KEY CHECK (char_length(id) <= 36),
+  name       TEXT         NOT NULL DEFAULT '' CHECK (char_length(name) <= 64),
+  version    INTEGER      NOT NULL DEFAULT 1 CHECK (version >= 1),
+  created_at TIMESTAMPTZ  NOT NULL,
+  updated_at TIMESTAMPTZ  NOT NULL
+);
+COMMENT ON TABLE "order" IS 'Order Aggregate persistence';
+COMMENT ON COLUMN "order".id IS 'Order UUIDv7; sorts in creation order';
+COMMENT ON COLUMN "order".name IS 'Order name';
+COMMENT ON COLUMN "order".version IS 'Optimistic lock version';
+COMMENT ON COLUMN "order".created_at IS 'Creation time';
+COMMENT ON COLUMN "order".updated_at IS 'Update time';

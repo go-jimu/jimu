@@ -1,5 +1,57 @@
 # Change log
 
+## v0.4.0
+
+A service runs on MySQL or on PostgreSQL (go-jimu/jimu#51).
+
+- Added: `jimu new --database <mysql|postgresql>` creates the service on
+  that database; the default is `mysql`. A PostgreSQL service is the
+  template's `postgresql` branch: pgx with contrib's `transaction/pgx`,
+  `event/outbox/pgx`, `idempotency/pgx` and `message/inbox/pgx`, SQL on the
+  Executor of `DB.Session(ctx)`, `migrations/postgresql/schema.sql` and
+  `internal/pkg/database/postgrestest`.
+- Added: `jimu add context` and `jimu add capability` write the files of
+  the service's database.
+- Changed: `--db` is removed from `jimu add context` and `jimu add
+  capability`. A service has one transactional database, so there was nothing to pick:
+  `add` writes to `migrations/mysql/` or `migrations/postgresql/`, the one
+  the service's contrib transaction adapter runs on. A script that passes
+  `--db` gets a usage error; drop the flag.
+- Changed: `make follow` and the Follow workflow compare the skeleton with
+  both template branches: `TEMPLATE_REF` pins `master`, the MySQL variant,
+  and `TEMPLATE_REF_POSTGRESQL` pins `postgresql`.
+- Added: `schema/database-matches-adapter` (error) reports a service that
+  uses the transaction adapters of both databases, or whose
+  `migrations/mysql/` or `migrations/postgresql/` is the other database's.
+- Changed: `schema/sql-cross-owner` is an error, where it was a warning. It
+  also reads constant SQL in `internal/pkg` packages, test support packages
+  aside, and table names in double quotes. On PostgreSQL it is the check of
+  table ownership.
+- Changed: `schema/prohibited-types-and-ddl` holds a PostgreSQL schema to
+  PostgreSQL's types: no `REAL`, `DOUBLE PRECISION`, `FLOAT`, `MONEY`,
+  `TIMESTAMP` without time zone, `TIME WITH TIME ZONE`, `CHAR`, `VARCHAR`,
+  `SERIAL` or `CREATE TYPE`.
+- Changed: `sql/no-orm-autosync` also reports `CreateTable` of a contrib
+  store (outbox, idempotency, inbox; xorm, `database/sql` and pgx) outside
+  tests and test support packages.
+- Changed: `tx/no-raw-db-in-business` also reports `*pgx.Conn` and
+  `pgx.Connect`, and its diagnostic names the adapter the service uses.
+- Changed: `schema/do-ddl-and-capability-sync` checks the tables of the
+  pgx and `database/sql` stores as it does those of the xorm stores.
+- Changed: on PostgreSQL, `xorm/do-has-table-name`,
+  `schema/table-owner-exclusive` and the Data Object columns of
+  `schema/do-ddl-and-capability-sync` do not apply, since pgx declares no
+  mapping to read; a Data Object or a statement that drifted from its table
+  fails the context's integration test. `docs/rules.md` (The database)
+  lists what applies where.
+- Changed: a full `lint` run warns when the service has a database and no
+  `migrations/<db>/schema.sql`, on either database; it warned for xorm
+  alone.
+- Fixed: the schema reader takes `"name"` for an identifier, `$tag$`
+  bodies for text and `#` for an operator in `migrations/postgresql/`, a
+  column's inline `PRIMARY KEY` for the table's key, and types of several
+  words, such as `TIMESTAMP WITH TIME ZONE`, under one name.
+
 ## v0.3.7
 
 - Changed: the skeleton's `.golangci.yml` drops depguard's `test-support`

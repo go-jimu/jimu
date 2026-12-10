@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"go/token"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -95,9 +96,11 @@ type Rule struct {
 	Mechanism Mechanism
 	Cost      Cost
 	When      []project.Capability
+	Also      []project.Capability
 	Scope     Scope
 	Kind      Kind
 	GoDoc     GoDoc
+	GoDocIn   func(*project.Model) GoDoc
 	Analyzer  func(*project.Model) *analysis.Analyzer
 	Global    *Global
 }
@@ -147,37 +150,44 @@ func (r Rule) Group() string {
 	return group
 }
 
-// Active reports whether the service uses a capability the rule needs.
+// Active reports whether the service uses one capability of When, when there are any, and every capability of Also.
 func (r Rule) Active(m *project.Model) bool {
-	if len(r.When) == 0 {
-		return true
-	}
-	for _, c := range r.When {
-		if m.Has(c) {
-			return true
+	for _, c := range r.Also {
+		if !m.Has(c) {
+			return false
 		}
 	}
-	return false
+	return len(r.When) == 0 || slices.ContainsFunc(r.When, m.Has)
 }
 
-// WhenText returns the rules.md "When" cell for the rule.
+// WhenText returns the rules.md "When" cell for the rule: the capabilities of When joined by "or", then each of Also after "and".
 func (r Rule) WhenText() string {
-	if len(r.When) == 0 {
+	if len(r.When) == 0 && len(r.Also) == 0 {
 		return "always"
 	}
 	parts := make([]string, len(r.When))
 	for i, c := range r.When {
 		parts[i] = string(c)
 	}
-	return strings.Join(parts, " or ")
+	text := strings.Join(parts, " or ")
+	for _, c := range r.Also {
+		if text != "" {
+			text += " and "
+		}
+		text += string(c)
+	}
+	return text
 }
 
-// See returns where a diagnostic of the rule points for its reason: the go doc target of a contract rule, else its explain section.
-func (r Rule) See() string {
-	if r.Kind == KindContract {
-		return r.GoDoc.Command()
+// See returns where a diagnostic of the rule points for its reason in the service m: the go doc target of a contract rule, which GoDocIn picks when the service decides it, else its explain section.
+func (r Rule) See(m *project.Model) string {
+	switch {
+	case r.Kind != KindContract:
+		return "go tool jimu explain " + r.ID
+	case r.GoDocIn != nil && m != nil:
+		return r.GoDocIn(m).Command()
 	}
-	return "go tool jimu explain " + r.ID
+	return r.GoDoc.Command()
 }
 
 // Guidance leads a diagnostic from its finding to a change.

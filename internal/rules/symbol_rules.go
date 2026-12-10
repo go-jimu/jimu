@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/go-jimu/jimu/internal/project"
+	"golang.org/x/tools/go/analysis"
 )
 
 func anywhere(Source) bool { return true }
@@ -15,22 +16,40 @@ var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/transaction/xorm"},
-	Checks:    "business code reaches the database through `*jimuxorm.DB` and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB` and `*pgxpool.Pool` stay in `internal/pkg/database`",
+	GoDocIn:   func(m *project.Model) GoDoc { return GoDoc{Package: transactionAdapter(m).pkg} },
+	Checks:    "business code reaches the database through the `DB` of the contrib transaction adapter (`*jimuxorm.DB`, `*jimumysql.DB` or `*jimupgx.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/pkg/database`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
 	When:      []project.Capability{project.CapTransaction},
 	Scope:     ScopePackage,
-	Analyzer: symbolPolicy("tx/no-raw-db-in-business", "Business code joins the caller's transaction through the DB wrapper.", []symbolRow{
-		{
-			match: known("xorm.Engine", "sql.DB", "pgxpool.Pool"),
-			where: inArea(project.AreaBusiness),
-			Guidance: Guidance{
-				Design: "Statements on this handle run on the connection pool outside the use case's transaction, so their writes commit even when the transaction rolls back",
-				Change: "Inject *jimuxorm.DB and run each statement on db.Session(ctx), which joins the transaction ctx is in",
+	Analyzer: func(m *project.Model) *analysis.Analyzer {
+		return symbolPolicy("tx/no-raw-db-in-business", "Business code joins the caller's transaction through the DB wrapper.", []symbolRow{
+			{
+				match: known("xorm.Engine", "sql.DB", "pgxpool.Pool", "pgx.Conn", "pgx.Connect", "pgx.ConnectConfig"),
+				where: inArea(project.AreaBusiness),
+				Guidance: Guidance{
+					Design: "Statements on this handle run on the connection pool outside the use case's transaction, so their writes commit even when the transaction rolls back",
+					Change: "Inject *" + transactionAdapter(m).alias + ".DB and run each statement on db.Session(ctx), which joins the transaction ctx is in",
+				},
 			},
-		},
-	}),
+		})(m)
+	},
+}
+
+type adapter struct {
+	alias string
+	pkg   string
+}
+
+// transactionAdapter returns the contrib transaction adapter the service uses, by its import alias and package: the xorm one when the service uses none.
+func transactionAdapter(m *project.Model) adapter {
+	for _, alias := range []string{"jimupgx", "jimumysql", "jimuxorm"} {
+		if s, ok := project.LookupSymbol(alias + ".DB"); ok && (m.Uses(alias+".DB") || alias == "jimuxorm") {
+			return adapter{alias: alias, pkg: s.Path}
+		}
+	}
+	return adapter{}
 }
 
 var appTransactorOnly = Rule{
@@ -171,11 +190,11 @@ var noORMAutosync = Rule{
 	ID:        "sql/no-orm-autosync",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
-	Checks:    "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable` serve tests and test support packages",
+	Checks:    "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable`, and the `CreateTable` of a contrib store, serve tests and test support packages",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
-	When:      []project.Capability{project.CapXorm},
+	When:      []project.Capability{project.CapXorm, project.CapOutbox, project.CapIdempotency, project.CapInbox},
 	Scope:     ScopePackage,
 	Analyzer: symbolPolicy("sql/no-orm-autosync", "Migrations own the schema.", []symbolRow{
 		{
@@ -187,5 +206,21 @@ var noORMAutosync = Rule{
 				Change: "Put the table definition in schema.sql, with a patch for existing databases, and remove the call",
 			},
 		},
+		{
+			match: known(storeCreateTables()...),
+			where: notTestSupport,
+			Guidance: Guidance{
+				Design: "The store creates its table outside schema.sql and its reviewed patches, so the running schema drifts from the one the service declares",
+				Change: "Keep the store's table in schema.sql, with a patch for existing databases, and remove the call",
+			},
+		},
 	}),
+}
+
+func storeCreateTables() []string {
+	var names []string
+	for _, store := range project.Stores() {
+		names = append(names, store.Symbol+".CreateTable")
+	}
+	return names
 }

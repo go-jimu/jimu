@@ -1,0 +1,95 @@
+// Package infrastructure implements the [[.Name]] context's ports on
+// PostgreSQL through pgx. Data Objects are separate types, converted
+// explicitly in convert.go. Every statement runs on DB.Session(ctx), so it
+// joins the use case's transaction when there is one.
+package infrastructure
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
+)
+
+type [[.Var]]Repository struct {
+	db *jimupgx.DB
+}
+
+var _ domain.Repository = (*[[.Var]]Repository)(nil)
+
+// New[[.Aggregate]]Repository creates the PostgreSQL domain.Repository.
+func New[[.Aggregate]]Repository(db *jimupgx.DB) domain.Repository {
+	return &[[.Var]]Repository{db: db}
+}
+
+// Get loads one [[.Aggregate]] Aggregate.
+func (r *[[.Var]]Repository) Get(ctx context.Context, id string) (*domain.[[.Aggregate]], error) {
+	errs := oops.With("[[.Snake]]_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	found, err := session.Query(ctx,
+		`SELECT id, name, version, created_at, updated_at FROM "[[.Name]]" WHERE id = $1`,
+		id,
+	)
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	data, err := pgx.CollectExactlyOneRow(found, pgx.RowToAddrOfStructByName[ [[.Var]]DO])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
+	if err != nil {
+		return nil, errs.Wrap(err)
+	}
+	return [[.Var]]FromDO(data)
+}
+
+// Save inserts a new [[.Aggregate]] at version 1, or updates one whose version still matches and increments it.
+func (r *[[.Var]]Repository) Save(ctx context.Context, [[.Var]] *domain.[[.Aggregate]]) error {
+	if [[.Var]] == nil {
+		return oops.New("save [[.Words]]: nil aggregate")
+	}
+	errs := oops.With("[[.Snake]]_id", [[.Var]].ID, "version", [[.Var]].Version)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	data := [[.Var]]ToDO([[.Var]])
+	now := time.Now().UTC()
+	data.UpdatedAt = now
+
+	if [[.Var]].Version == 0 {
+		data.Version = 1
+		data.CreatedAt = now
+		inserted, err := session.Exec(ctx,
+			`INSERT INTO "[[.Name]]" (id, name, version, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`,
+			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+		)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		if inserted.RowsAffected() != 1 {
+			return errs.Wrap(sql.ErrNoRows)
+		}
+		return nil
+	}
+
+	updated, err := session.Exec(ctx,
+		`UPDATE "[[.Name]]" SET name = $1, updated_at = $2, version = version + 1 WHERE id = $3 AND version = $4`,
+		data.Name, data.UpdatedAt, [[.Var]].ID, [[.Var]].Version,
+	)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	if updated.RowsAffected() != 1 {
+		return errs.Wrap(domain.ErrConcurrentModification)
+	}
+	return nil
+}

@@ -133,7 +133,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	diags := out.diags
 	for i := range diags {
 		if r, ok := rules.Find(cfg.Registry, diags[i].Rule); ok && diags[i].See == "" {
-			diags[i].See = r.See()
+			diags[i].See = r.See(l.Model)
 		}
 	}
 	sortDiagnostics(diags)

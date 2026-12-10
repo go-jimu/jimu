@@ -1,0 +1,19 @@
+
+-- Owner: idempotency
+-- Idempotency records of requests that carry a request ID. Mirrors
+-- contrib/idempotency/pgx Store.Schema; change both together.
+CREATE TABLE idempotency_records (
+  scope       TEXT COLLATE "C" NOT NULL CHECK (char_length(scope) <= 191),
+  idem_key    TEXT COLLATE "C" NOT NULL CHECK (char_length(idem_key) <= 191),
+  fingerprint TEXT COLLATE "C" NOT NULL CHECK (char_length(fingerprint) <= 128),
+  status      SMALLINT     NOT NULL,
+  response    BYTEA,
+  owner       TEXT COLLATE "C" NOT NULL CHECK (char_length(owner) <= 191),
+  attempt     INTEGER      NOT NULL,
+  lease_until TIMESTAMPTZ  NOT NULL,
+  created_at  TIMESTAMPTZ  NOT NULL,
+  updated_at  TIMESTAMPTZ  NOT NULL,
+  expires_at  TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (scope, idem_key)
+);
+CREATE INDEX idempotency_records_expires_idx ON idempotency_records (expires_at);

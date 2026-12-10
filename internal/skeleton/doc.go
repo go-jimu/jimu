@@ -2,16 +2,26 @@
 //
 // A layer is one top-level directory of FS, laid out as package render
 // describes: files/ holds the files it creates, slots/ the text it adds to
-// slots that earlier layers' files open. Base is connect, MySQL and the
-// in-memory Domain Event dispatcher, with no bounded context and no local
+// slots that earlier layers' files open. Base is connect, the database and
+// the in-memory Domain Event dispatcher, with no bounded context and no local
 // proto; it opens these slots:
 //
 //   - go.require: require lines in go.mod.
 //   - main.import, main.option, main.module: imports, Option fields and Fx
 //     modules in cmd/server/main.go; a module lands before pkg.Lifecycle.
 //   - defaults: sections in configs/server/defaults.yml.
-//   - schema: tables in migrations/mysql/schema.sql, each opening with a
+//   - schema: tables in migrations/<database>/schema.sql, each opening with a
 //     blank line and its "-- Owner:" comment.
+//
+// A service has one transactional database, a name of project.Databases, which is the
+// variant render takes: a layer keeps the files and slot text both databases
+// share in files/ and slots/, and the rest in mysql/ and postgresql/, each
+// laid out as the layer is. The line between them is go-jimu/template's
+// scripts/variants.sh: a path bound to the database there has a copy per
+// database here, whole even when it differs by one line, and every other path
+// is shared. No template names the database. The files that open slots are
+// bound, so each database's copy opens the same slots. Database checks a
+// database name; the empty name is MySQL.
 //
 // Capabilities is the registry of the optional layers new --with chooses:
 // outbox, idempotency, messaging (which implies outbox) and tasks. Each
@@ -23,7 +33,8 @@
 // in the embed directive of FS, and a golden file per new combination.
 //
 // add capability brings a capability layer to a service that exists: it
-// renders the layer's files and each of its slots by name (Slot), and finds
+// renders the layer's files and each of its slots by name on the service's
+// database (Slot), and finds
 // the capability in a service by Capability.Package. A capability layer
 // holds two templates for it outside files/ and slots/: Guide, how a
 // bounded context uses the capability, which sees .Module, the context's
@@ -32,9 +43,9 @@
 // creates them.
 //
 // The base also carries the schema checks every service runs in make
-// integration (internal/pkg/database/mysqltest): the patches added since the
-// merge-base rebuild schema.sql, and information_schema shows only the
-// allowed physical properties.
+// integration (internal/pkg/database/mysqltest or postgrestest): the patches
+// added since the merge-base rebuild schema.sql, and the database's catalog
+// shows only the allowed physical properties.
 //
 // CodeOwners is the layer new adds with --owner: .github/CODEOWNERS naming
 // .Owner for jimu.lint.json, the Makefile, .github/ and migrations/.
@@ -48,7 +59,9 @@
 // transport's error mapping and <name>.go), then ContextLocal (the private
 // proto and a handler serving it) or ContextExternal (a handler with every
 // method of an external contract), and Buf (buf.yaml and buf.gen.yaml, each
-// only when the service has none). Table is the CREATE TABLE add appends to
-// schema.sql and writes, under the header Patch renders, into a new patch;
-// add edits main.go itself.
+// only when the service has none). Table is the CREATE TABLE of a
+// database that add appends to schema.sql and writes, under the header Patch
+// renders, into a new patch; add edits main.go itself. On PostgreSQL the
+// context's table name is quoted, since a context name such as order is a
+// reserved word.
 package skeleton

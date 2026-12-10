@@ -1,0 +1,211 @@
+added: idempotency
+get: github.com/go-jimu/contrib/idempotency/pgx@v1.0.1
+build: ./cmd/server ./internal/pkg/...
+fill: 
+-- migrations/postgresql/patches/0001_add_idempotency.sql --
+-- Intent: create the idempotency_records table, which holds the requests internal/pkg/idempotency replays to their retries.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE idempotency_records;
+CREATE TABLE idempotency_records (
+  scope       TEXT COLLATE "C" NOT NULL CHECK (char_length(scope) <= 191),
+  idem_key    TEXT COLLATE "C" NOT NULL CHECK (char_length(idem_key) <= 191),
+  fingerprint TEXT COLLATE "C" NOT NULL CHECK (char_length(fingerprint) <= 128),
+  status      SMALLINT     NOT NULL,
+  response    BYTEA,
+  owner       TEXT COLLATE "C" NOT NULL CHECK (char_length(owner) <= 191),
+  attempt     INTEGER      NOT NULL,
+  lease_until TIMESTAMPTZ  NOT NULL,
+  created_at  TIMESTAMPTZ  NOT NULL,
+  updated_at  TIMESTAMPTZ  NOT NULL,
+  expires_at  TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (scope, idem_key)
+);
+CREATE INDEX idempotency_records_expires_idx ON idempotency_records (expires_at);
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/pkg/idempotency"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger      logging.Options    `json:"logger" toml:"logger" yaml:"logger"`
+	PostgreSQL  database.Option    `json:"postgresql" toml:"postgresql" yaml:"postgresql"`
+	EventBus    eventbus.Config    `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect     connectrpc.Option  `json:"connect" toml:"connect" yaml:"connect"`
+	Idempotency idempotency.Config `json:"idempotency" toml:"idempotency" yaml:"idempotency"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		idempotency.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- configs/server/defaults.yml --
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+postgresql:
+  host: ${POSTGRESQL_HOST:localhost}
+  port: ${POSTGRESQL_PORT:5432}
+  user: ${POSTGRESQL_USER:postgres}
+  password: ${POSTGRESQL_PASSWORD:jimu}
+  database: ${POSTGRESQL_DATABASE:jimu}
+  # libpq's sslmode; verify-full checks the server's certificate and name.
+  ssl-mode: ${POSTGRESQL_SSL_MODE:prefer}
+  max-conns: 12
+  min-conns: 2
+  max-idle-time: ${POSTGRESQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${POSTGRESQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
+idempotency:
+  # Names this instance in record leases; empty means the hostname, which is
+  # the pod name in Kubernetes.
+  owner: ${IDEMPOTENCY_OWNER:}
+  # Bounds one execution of a use case; a retry may reclaim the request after
+  # it and run the use case again.
+  lease: 30s
+  # How long a completed request replays its response to retries.
+  retention: 24h
+  purge-interval: 1h
+-- migrations/postgresql/schema.sql --
+-- The complete current schema of the PostgreSQL database. Each table names
+-- its owner: the bounded context or internal/pkg capability that alone maps
+-- it. A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+--
+-- Text is TEXT with a CHECK on char_length, identifiers COLLATE "C" so they
+-- compare and sort byte for byte, and time TIMESTAMPTZ. Text without a
+-- collation takes the database's, which compares case-sensitively.
+
+-- Owner: idempotency
+-- Idempotency records of requests that carry a request ID. Mirrors
+-- contrib/idempotency/pgx Store.Schema; change both together.
+CREATE TABLE idempotency_records (
+  scope       TEXT COLLATE "C" NOT NULL CHECK (char_length(scope) <= 191),
+  idem_key    TEXT COLLATE "C" NOT NULL CHECK (char_length(idem_key) <= 191),
+  fingerprint TEXT COLLATE "C" NOT NULL CHECK (char_length(fingerprint) <= 128),
+  status      SMALLINT     NOT NULL,
+  response    BYTEA,
+  owner       TEXT COLLATE "C" NOT NULL CHECK (char_length(owner) <= 191),
+  attempt     INTEGER      NOT NULL,
+  lease_until TIMESTAMPTZ  NOT NULL,
+  created_at  TIMESTAMPTZ  NOT NULL,
+  updated_at  TIMESTAMPTZ  NOT NULL,
+  expires_at  TIMESTAMPTZ  NOT NULL,
+  PRIMARY KEY (scope, idem_key)
+);
+CREATE INDEX idempotency_records_expires_idx ON idempotency_records (expires_at);
+-- guide.md --
+# Idempotent use cases in the order context
+
+The Guard runs a use case once per request ID and replays its stored result
+to every retry. `internal/pkg/idempotency` provides `*idempotency.Guard`.
+Making a use case idempotent changes code the context already has, so every
+step here is an edit. Write the angle-bracket names for the use case at
+hand.
+
+## Change
+
+1. The contract: the request carries a `request_id` the client repeats on
+   every retry.
+2. `internal/business/order/application/application.go`: `Application` takes
+   `*idempotency.Guard` in `NewApplication` and keeps it; Fx provides it.
+3. The use case's command gains `RequestID`, and the use case replaces its
+   `a.transactor.Within` with
+
+   ```go
+   request := idempotency.Request{Scope: <scope>, Key: cmd.RequestID, Fingerprint: fingerprint}
+   snapshot, replayed, err := idempotency.DoWithin(ctx, a.guard, request,
+   	func(ctx context.Context) (<snapshot>, error) { ... })
+   ```
+
+   - `<scope>` is a constant such as `"order.<use-case>"`.
+   - `fingerprint` comes from `idempotency.Fingerprint` over a struct of the
+     fields a retry must repeat, leaving secrets out.
+   - The callback saves the Aggregate and dispatches its events, as the
+     `Within` callback did, and returns the snapshot: a small struct with
+     `json` tags, such as the Aggregate's ID, that the Guard stores.
+   - When `replayed` is true the callback did not run: build the result from
+     the snapshot, loading the Aggregate by its ID.
+4. `internal/business/order/transport/connectrpc`: the handler passes `request_id` into
+   the command, and `mapError` maps `idempotency.ErrInProgress` and
+   `idempotency.ErrLeaseLost` to `CodeAborted` and
+   `idempotency.ErrFingerprintMismatch` to `CodeInvalidArgument`.
+5. Tests: a retry with the same request returns the first result, and one
+   with other fields fails.
+
+## Rules and reading
+
+- `idempotency/snapshot-json-tags`, `idempotency/fingerprint-no-secret`,
+  `idempotency/scope-unique` and `tx/no-external-io-in-within` apply; `go
+  tool jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/idempotency` states the contract:
+  requests, leases, replays and their errors.
+
+Done when `make verify` and `make integration` pass.

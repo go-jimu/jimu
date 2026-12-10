@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"golang.org/x/mod/modfile"
 )
@@ -23,19 +24,54 @@ const (
 	placeholderTopic = ".integration.v1.Placeholder"
 )
 
-// extended are the generated files a service edits on top of new, as jimu add does: the template only adds lines to them.
-var extended = []string{
-	"cmd/server/main.go",
-	"configs/server/defaults.yml",
-	"migrations/mysql/schema.sql",
+// extended returns the generated files a service on database edits on top of new, as jimu add does: the template only adds lines to them.
+func extended(database project.Database) []string {
+	return []string{
+		"cmd/server/main.go",
+		"configs/server/defaults.yml",
+		"migrations/" + string(database) + "/schema.sql",
+	}
 }
 
-// The skeleton with every capability is the infrastructure of the go-jimu/template checkout JIMU_TEMPLATE names; make follow runs it against the commit the Makefile pins.
+// The skeleton with every capability, on the database each go-jimu/template checkout in the list JIMU_TEMPLATE names runs on, is that checkout's infrastructure; make follow runs it against the commits the Makefile pins.
 func TestSkeletonFollowsTemplate(t *testing.T) {
-	root := os.Getenv("JIMU_TEMPLATE")
-	if root == "" {
+	roots := filepath.SplitList(os.Getenv("JIMU_TEMPLATE"))
+	if len(roots) == 0 {
 		t.Skip("JIMU_TEMPLATE names no go-jimu/template checkout; run make follow")
 	}
+	for _, root := range roots {
+		database := checkoutDatabase(t, root)
+		t.Run(string(database), func(t *testing.T) {
+			follow(t, root, database)
+		})
+	}
+}
+
+// checkoutDatabase returns the database the template checkout at root runs on, as jimu add reads it from a service.
+func checkoutDatabase(t *testing.T, root string) project.Database {
+	t.Helper()
+	gomod, err := project.ReadGoMod(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "migrations"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var migrations []string
+	for _, e := range entries {
+		if e.IsDir() {
+			migrations = append(migrations, e.Name())
+		}
+	}
+	database := project.DatabaseOf(gomod, migrations)
+	if database == "" {
+		t.Fatalf("%s: no single database in go.mod or migrations/; JIMU_TEMPLATE names go-jimu/template checkouts", root)
+	}
+	return database
+}
+
+func follow(t *testing.T, root string, database project.Database) {
 	var every []string
 	for _, c := range skeleton.Capabilities {
 		every = append(every, c.Name)
@@ -44,6 +80,7 @@ func TestSkeletonFollowsTemplate(t *testing.T) {
 		Module:       templateModule,
 		Dir:          filepath.Join(t.TempDir(), "template"),
 		Capabilities: every,
+		Database:     string(database),
 		Jimu:         create.Jimu{Version: "v0.1.0"},
 	})
 	if err != nil {
@@ -66,7 +103,7 @@ func TestSkeletonFollowsTemplate(t *testing.T) {
 			for _, problem := range requirementDrift(t, f.Data, want) {
 				t.Errorf("go.mod: %s", problem)
 			}
-		case slices.Contains(extended, f.Path):
+		case slices.Contains(extended(database), f.Path):
 			if line, ok := firstMissingLine(string(f.Data), string(want)); !ok {
 				t.Errorf("%s: the template has no line %q where the skeleton writes it; carry the template's text into the skeleton", f.Path, line)
 			}

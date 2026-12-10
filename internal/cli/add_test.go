@@ -127,6 +127,7 @@ func TestAddExitCodes(t *testing.T) {
 	}{
 		"no name":             {&addFakes{}, nil, cli.ExitUsage},
 		"unknown flag":        {&addFakes{}, []string{"--force", "order"}, cli.ExitUsage},
+		"--db":                {&addFakes{}, []string{"--db", "mysql", "order"}, cli.ExitUsage},
 		"uncommitted changes": {&addFakes{changed: []string{" M go.mod"}}, []string{"order"}, cli.ExitUsage},
 		"failed build":        {&addFakes{buildErr: errors.New("undefined: x")}, []string{"order"}, cli.ExitFailure},
 	} {
@@ -224,6 +225,7 @@ func TestAddCapabilityExitCodes(t *testing.T) {
 	}{
 		"no capability":       {&addFakes{}, nil, cli.ExitUsage},
 		"unknown capability":  {&addFakes{}, []string{"cache"}, cli.ExitUsage},
+		"--db":                {&addFakes{}, []string{"tasks", "--db", "mysql"}, cli.ExitUsage},
 		"unknown context":     {&addFakes{}, []string{"tasks", "--context", "order"}, cli.ExitUsage},
 		"uncommitted changes": {&addFakes{changed: []string{" M go.mod"}}, []string{"tasks"}, cli.ExitUsage},
 		"failed build":        {&addFakes{buildErr: errors.New("undefined: x")}, []string{"tasks"}, cli.ExitFailure},

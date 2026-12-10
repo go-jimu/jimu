@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/render"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/usage"
@@ -31,7 +32,9 @@ type Request struct {
 	Module       string
 	Dir          string
 	Capabilities []string
-	Jimu         Jimu
+	// Database is the database the service runs on, a name of project.Databases; empty is the first, MySQL.
+	Database string
+	Jimu     Jimu
 	// Owner is the GitHub team (@org/team) or user (@user) CODEOWNERS names; empty writes no CODEOWNERS.
 	Owner string
 }
@@ -50,10 +53,11 @@ type Go interface {
 	Build(ctx context.Context, dir string) error
 }
 
-// Service is a planned service: its module, its directory, its resolved capabilities and every file to write there.
+// Service is a planned service: its module, its directory, its database, its resolved capabilities and every file to write there.
 type Service struct {
 	Module       string
 	Dir          string
+	Database     project.Database
 	Capabilities []string
 	Plan         plan.Plan
 }
@@ -64,6 +68,10 @@ func Plan(req Request) (Service, error) {
 		return Service{}, usage.Wrap(fmt.Errorf("%w; pass a module path such as github.com/acme/order", err))
 	}
 	capabilities, err := skeleton.Resolve(req.Capabilities)
+	if err != nil {
+		return Service{}, usage.Wrap(err)
+	}
+	database, err := skeleton.Database(req.Database)
 	if err != nil {
 		return Service{}, usage.Wrap(err)
 	}
@@ -86,7 +94,7 @@ func Plan(req Request) (Service, error) {
 	if req.Owner != "" {
 		layers = append(layers, skeleton.CodeOwners)
 	}
-	files, err := render.Render(skeleton.FS, layers, Data{Module: req.Module, Name: name, Jimu: jimu, Owner: req.Owner})
+	files, err := render.Render(skeleton.FS, layers, string(database), Data{Module: req.Module, Name: name, Jimu: jimu, Owner: req.Owner})
 	if err != nil {
 		return Service{}, err
 	}
@@ -94,7 +102,7 @@ func Plan(req Request) (Service, error) {
 	for i, f := range files {
 		p.Files[i] = plan.File{Path: f.Path, Data: f.Data}
 	}
-	return Service{Module: req.Module, Dir: dir, Capabilities: capabilities, Plan: p}, nil
+	return Service{Module: req.Module, Dir: dir, Database: database, Capabilities: capabilities, Plan: p}, nil
 }
 
 // Write writes s, runs go mod tidy and go build, and removes the directory again when any step fails.

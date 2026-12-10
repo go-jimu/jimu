@@ -1,0 +1,44 @@
+package infrastructure
+
+import (
+	"context"
+	"errors"
+
+	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
+	"[[.Module]]/internal/business/[[.Name]]/application/query"
+	"[[.Module]]/internal/business/[[.Name]]/domain"
+	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
+)
+
+type [[.Var]]QueryRepository struct {
+	db *jimupgx.DB
+}
+
+var _ query.Repository = (*[[.Var]]QueryRepository)(nil)
+
+// New[[.Aggregate]]QueryRepository creates the PostgreSQL query.Repository.
+func New[[.Aggregate]]QueryRepository(db *jimupgx.DB) query.Repository {
+	return &[[.Var]]QueryRepository{db: db}
+}
+
+// Get returns one [[.Aggregate]] read model.
+func (r *[[.Var]]QueryRepository) Get(ctx context.Context, id string) (query.[[.Aggregate]], error) {
+	errs := oops.With("[[.Snake]]_id", id)
+	session, err := r.db.Session(ctx)
+	if err != nil {
+		return query.[[.Aggregate]]{}, errs.Wrap(err)
+	}
+	found, err := session.Query(ctx, `SELECT id, name FROM "[[.Name]]" WHERE id = $1`, id)
+	if err != nil {
+		return query.[[.Aggregate]]{}, errs.Wrap(err)
+	}
+	data, err := pgx.CollectExactlyOneRow(found, pgx.RowToAddrOfStructByNameLax[ [[.Var]]DO])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return query.[[.Aggregate]]{}, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
+	if err != nil {
+		return query.[[.Aggregate]]{}, errs.Wrap(err)
+	}
+	return [[.Var]]ReadModelFromDO(data), nil
+}

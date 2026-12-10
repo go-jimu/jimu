@@ -18,6 +18,42 @@ var tableOwner = Rule{
 	Global:    artifactGlobal(checkTableOwner),
 }
 
+var databaseMatchesAdapter = Rule{
+	ID:        "schema/database-matches-adapter",
+	Kind:      KindContract,
+	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
+	Checks:    "a service has one transactional database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one of MySQL and PostgreSQL, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one",
+	Severity:  SeverityError,
+	Mechanism: MechArtifact,
+	Cost:      CostArtifacts,
+	Scope:     ScopeGlobal,
+	Global:    artifactGlobal(checkDatabaseMatchesAdapter),
+}
+
+func checkDatabaseMatchesAdapter(m *project.Model) []Finding {
+	used := m.AdapterDatabases()
+	if len(used) == 0 {
+		return nil
+	}
+	if len(used) > 1 {
+		return []Finding{fileFinding(m, "go.mod", 1, fmt.Sprintf("the service uses the transaction adapters of %s and %s", used[0].Title(), used[1].Title()), Guidance{
+			Design: "A use case commits its Aggregates and the contrib stores in one local transaction, which one database alone gives, and rules, jimu add and the schema checks read that one",
+			Change: "Keep the adapter of the database the service runs on and move the data of the other to a service of its own",
+		})}
+	}
+	var out []Finding
+	for _, s := range m.Artifacts.Schemas {
+		if d := project.DialectOf(s.Database); d == "" || d == used[0] {
+			continue
+		}
+		out = append(out, fileFinding(m, s.Path, 1, fmt.Sprintf("%s sits in migrations/%s, and the service runs on %s", s.Path, s.Database, used[0].Title()), Guidance{
+			Design: fmt.Sprintf("Rules and jimu add read the schema of a %s service from migrations/%s, so this one is held to another database's conventions and new tables land beside it", used[0].Title(), used[0]),
+			Change: fmt.Sprintf("Move the directory to migrations/%s", used[0]),
+		}))
+	}
+	return out
+}
+
 var patchHeader = Rule{
 	ID:        "schema/patch-header",
 	Kind:      KindStyle,

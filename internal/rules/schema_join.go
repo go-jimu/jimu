@@ -11,11 +11,12 @@ import (
 var tableOwnerExclusive = Rule{
 	ID:        "schema/table-owner-exclusive",
 	Kind:      KindDesign,
-	Checks:    "`TableName()` maps only tables the context owns",
+	Checks:    "`TableName()`, by which xorm finds a Data Object's table, maps only tables the context owns",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},
+	Also:      []project.Capability{project.CapXorm},
 	Scope:     ScopeGlobal,
 	Global:    joinGlobal(persistenceAnalyzer, checkTableOwnerExclusive),
 }
@@ -23,8 +24,8 @@ var tableOwnerExclusive = Rule{
 var sqlCrossOwner = Rule{
 	ID:        "schema/sql-cross-owner",
 	Kind:      KindDesign,
-	Checks:    "constant SQL in a context names only tables the context owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal)",
-	Severity:  SeverityWarning,
+	Checks:    "constant SQL in a context or an `internal/pkg` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free",
+	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
 	When:      []project.Capability{project.CapSchema},
@@ -36,7 +37,7 @@ var doDDLAndCapabilitySync = Rule{
 	ID:        "schema/do-ddl-and-capability-sync",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg/database"},
-	Checks:    "DO columns match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; each enabled store capability has its tables",
+	Checks:    "the columns of a Data Object that xorm maps with `TableName()` match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; on every database, each contrib store the service uses has its table",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -109,10 +110,10 @@ func checkSQLCrossOwner(m *project.Model, facts []any) []Finding {
 	tables := tablesByName(m)
 	var out []Finding
 	for _, p := range persistence(facts) {
-		if m.Role(p.Pkg).Area != project.AreaBusiness {
+		owner := mapper(m, p.Pkg)
+		if owner == "" || project.IsTestSupport(p.Pkg) {
 			continue
 		}
-		owner := mapper(m, p.Pkg)
 		for _, ref := range p.SQL {
 			st, ok := tables[ref.Table]
 			if !ok || st.table.Owner == "" || st.table.Owner == owner {
@@ -120,7 +121,7 @@ func checkSQLCrossOwner(m *project.Model, facts []any) []Finding {
 			}
 			out = append(out, Finding{Position: ref.Pos, Table: ref.Table, Message: Message(
 				fmt.Sprintf("constant SQL in %s names table %s, whose -- Owner: is %s", owner, ref.Table, st.table.Owner),
-				ownedGuide(owner, ref.Table, st.table.Owner))})
+				sqlOwnedGuide(m, p.Pkg, owner, ref.Table, st.table.Owner))})
 		}
 	}
 	return out
@@ -131,6 +132,17 @@ func ownedGuide(ctx, table, owner string) Guidance {
 		Design:    "This context reads or writes another context's table, so the two share a persistence model across their boundary",
 		Principle: "a context reads and writes the tables it owns and reaches other data through the owner's published contract",
 		Change:    fmt.Sprintf("Read %s through %s's contract or a Port adapter in %s, or move the -- Owner: of %s to %s when %s alone maps it", table, owner, ctx, table, ctx, ctx),
+	}
+}
+
+func sqlOwnedGuide(m *project.Model, pkg, owner, table, tableOwner string) Guidance {
+	if m.Role(pkg).Area == project.AreaBusiness {
+		return ownedGuide(owner, table, tableOwner)
+	}
+	return Guidance{
+		Design:    "This runtime package reads or writes a table another owner maps, so it reaches past that owner's module into its persistence model",
+		Principle: "a table is read and written by its owner alone, and runtime reaches a context only through what the context's module registers",
+		Change:    fmt.Sprintf("Have %s do the work on %s and register it with its module, or move the -- Owner: of %s to %s when %s alone maps it", tableOwner, table, table, owner, owner),
 	}
 }
 

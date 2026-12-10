@@ -66,6 +66,7 @@ var registry = []Rule{
 	noLogAndReturn,
 	tableOwner,
 	tableOwnerExclusive,
+	databaseMatchesAdapter,
 	sqlCrossOwner,
 	columnsByTableRole,
 	patchHeader,

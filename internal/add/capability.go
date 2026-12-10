@@ -26,7 +26,6 @@ type CapabilityRequest struct {
 	// Context is the bounded context the guide is for; empty asks for no guide.
 	Context string
 	Cmd     string
-	DB      string
 }
 
 // Capability is a planned capability: every file change, the commands that complete and verify it, and the guide for the context.
@@ -163,11 +162,15 @@ func (c Capability) plan(ctx context.Context, req CapabilityRequest, svc service
 	if err != nil {
 		return Capability{}, err
 	}
+	database, err := svc.requireDatabase()
+	if err != nil {
+		return Capability{}, err
+	}
 	defaultsPath := "configs/" + path.Base(path.Dir(ent.path)) + "/defaults.yml"
 	data := capabilityData{Module: svc.module, Name: skeleton.ServiceName(svc.module)}
 	var text layerText
 	for _, layer := range missing {
-		files, err := render.Files(skeleton.FS, layer.Name, data)
+		files, err := render.Files(skeleton.FS, layer.Name, string(database), data)
 		if err != nil {
 			return Capability{}, err
 		}
@@ -177,7 +180,7 @@ func (c Capability) plan(ctx context.Context, req CapabilityRequest, svc service
 			}
 			c.Plan.Files = append(c.Plan.Files, plan.File{Path: f.Path, Data: f.Data})
 		}
-		if err := text.read(layer.Name, data); err != nil {
+		if err := text.read(layer.Name, database, data); err != nil {
 			return Capability{}, err
 		}
 		c.Added = append(c.Added, layer.Name)
@@ -188,7 +191,7 @@ func (c Capability) plan(ctx context.Context, req CapabilityRequest, svc service
 	touched := []string{ent.path, defaultsPath, "go.mod", "go.sum"}
 	schemaPath := ""
 	if len(text.tables) > 0 {
-		if schemaPath, err = locateSchema(req.Dir, req.DB); err != nil {
+		if schemaPath, err = schemaOf(req.Dir, database); err != nil {
 			return Capability{}, err
 		}
 		touched = append(touched, schemaPath)
@@ -219,11 +222,11 @@ func (c Capability) plan(ctx context.Context, req CapabilityRequest, svc service
 	return c, nil
 }
 
-// read adds the slots of the capability layer to t.
-func (t *layerText) read(layer string, data capabilityData) error {
+// read adds the slots of the capability layer on database to t.
+func (t *layerText) read(layer string, database project.Database, data capabilityData) error {
 	slot := func(name string) (string, error) {
-		template := skeleton.Slot(layer, name)
-		if _, err := fs.Stat(skeleton.FS, template); errors.Is(err, fs.ErrNotExist) {
+		template, ok := skeleton.Slot(layer, name, database)
+		if !ok {
 			return "", nil
 		}
 		text, err := render.Text(skeleton.FS, template, data)
@@ -236,7 +239,7 @@ func (t *layerText) read(layer string, data capabilityData) error {
 	for _, line := range strings.Fields(imports) {
 		importPath, err := strconv.Unquote(line)
 		if err != nil {
-			return fmt.Errorf("%s: %s is no import path: %w", skeleton.Slot(layer, skeleton.SlotImport), line, err)
+			return fmt.Errorf("%s slot of %s: %s is no import path: %w", skeleton.SlotImport, layer, line, err)
 		}
 		t.imports = append(t.imports, importPath)
 	}

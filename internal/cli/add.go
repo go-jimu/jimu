@@ -18,8 +18,8 @@ import (
 
 const (
 	addUsage           = "Usage: jimu add context <name> [flags]\n       jimu add capability <capability> [--context <name>] [flags]"
-	addContextUsage    = "Usage: jimu add context [--aggregate <Name>] [--contract <import path> [--service <Service>]] [--cmd <entry>] [--db <database>] [--dry-run] [--json] <name>"
-	addCapabilityUsage = "Usage: jimu add capability [--context <name>] [--cmd <entry>] [--db <database>] [--dry-run] [--json] <outbox|idempotency|messaging|tasks>"
+	addContextUsage    = "Usage: jimu add context [--aggregate <Name>] [--contract <import path> [--service <Service>]] [--cmd <entry>] [--dry-run] [--json] <name>"
+	addCapabilityUsage = "Usage: jimu add capability [--context <name>] [--cmd <entry>] [--dry-run] [--json] <outbox|idempotency|messaging|tasks>"
 )
 
 type addResult struct {
@@ -55,7 +55,6 @@ func runAddContext(env Env, args []string) int {
 	flags.StringVar(&req.Contract, "contract", "", "import path of a generated contract in a required IDL module; omitted, add writes a local proto")
 	flags.StringVar(&req.Service, "service", "", "the service of --contract when its package has several")
 	flags.StringVar(&req.Cmd, "cmd", "", "the entry under cmd/ that runs the context; needed when there are several")
-	flags.StringVar(&req.DB, "db", "", "the database under migrations/ that holds the table; needed when there are several")
 	dryRun := flags.Bool("dry-run", false, "list the changes without making them")
 	asJSON := flags.Bool("json", false, "print the result and diagnostics as JSON")
 	positional, err := parseInterspersed(flags, args)

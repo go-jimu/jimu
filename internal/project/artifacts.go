@@ -288,12 +288,6 @@ func (a Artifacts) capabilities() []Capability {
 	if len(a.Schemas) > 0 {
 		caps = append(caps, CapSchema)
 	}
-	for _, s := range a.Schemas {
-		if s.MySQL() {
-			caps = append(caps, CapMySQL)
-			break
-		}
-	}
 	if a.BufYAML != "" || len(a.Protos) > 0 {
 		caps = append(caps, CapLocalContracts)
 	}

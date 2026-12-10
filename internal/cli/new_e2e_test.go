@@ -10,18 +10,21 @@ import (
 
 	"github.com/go-jimu/jimu/internal/cli"
 	"github.com/go-jimu/jimu/internal/create"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/toolchain"
 )
 
-// A new service without capabilities and one with every capability build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network).
+// A new service without capabilities and one with every capability, on each database, build, vet and pass jimu lint; set JIMU_E2E=1 to run it (network).
 func TestNewServicePassesItsOwnGates(t *testing.T) {
 	requireE2E(t)
-	for _, capabilities := range [][]string{nil, skeleton.Names()} {
-		t.Run(strings.Join(skeleton.Layers(capabilities), "+"), func(t *testing.T) {
-			t.Parallel()
-			checkService(t, newService(t, "example.com/acme/order", capabilities))
-		})
+	for _, database := range project.Databases {
+		for _, capabilities := range [][]string{nil, skeleton.Names()} {
+			t.Run(string(database)+"/"+strings.Join(skeleton.Layers(capabilities), "+"), func(t *testing.T) {
+				t.Parallel()
+				checkService(t, newService(t, "example.com/acme/order", database, capabilities))
+			})
+		}
 	}
 }
 
@@ -41,16 +44,22 @@ func jimuRepo(t *testing.T) string {
 	return repo
 }
 
-func newService(t *testing.T, module string, capabilities []string) string {
+func newService(t *testing.T, module string, database project.Database, capabilities []string) string {
 	t.Helper()
-	return newServiceIn(t, filepath.Join(t.TempDir(), filepath.Base(module)), module, capabilities)
+	return newServiceOn(t, filepath.Join(t.TempDir(), filepath.Base(module)), module, database, capabilities)
 }
 
+// newServiceIn creates the service on MySQL in dir.
 func newServiceIn(t *testing.T, dir, module string, capabilities []string) string {
+	t.Helper()
+	return newServiceOn(t, dir, module, project.MySQL, capabilities)
+}
+
+func newServiceOn(t *testing.T, dir, module string, database project.Database, capabilities []string) string {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	env := cli.Env{Stdout: &stdout, Stderr: &stderr, Go: toolchain.Go{}, Jimu: create.Jimu{Replace: jimuRepo(t)}}
-	args := []string{"new", "--dir", dir}
+	args := []string{"new", "--dir", dir, "--database", string(database)}
 	if len(capabilities) > 0 {
 		args = append(args, "--with", strings.Join(capabilities, ","))
 	}

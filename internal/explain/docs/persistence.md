@@ -8,12 +8,12 @@ current schema; a change also appends its statements to a patch, and
 ## Schema layout
 
 `lint`, `add` and `make integration` read the schema at one place, so the
-layout is fixed and has no setting. `migrations/<db>/schema.sql` holds one
-database's tables; `migrations/<db>/patches/*.sql` holds its changes, each
-headed by `Intent`, `Compatibility` and `Reversal`. A service that uses
-xorm and keeps its schema elsewhere runs no schema rule, and a full `lint`
-run says so. To adopt the layout, split the schema by database and name
-each table's `-- Owner:` and, for a table that is no aggregate, its
+layout is fixed and has no setting. `<db>` is the service's database,
+`mysql` or `postgresql`: `migrations/<db>/schema.sql` holds its tables and
+`migrations/<db>/patches/*.sql` its changes, each headed by `Intent`,
+`Compatibility` and `Reversal`. A service that keeps its schema elsewhere
+runs no schema rule, and a full `lint` run says so. To adopt the layout,
+move the schema there and name each table's `-- Owner:` and, for a table that is no aggregate, its
 `-- Role:` (`schema/columns-by-table-role`); then point the scripts and
 tests that load the schema at the new files.
 
@@ -50,7 +50,7 @@ above `CREATE TABLE`.
 
 ## schema/table-owner-exclusive
 
-A DO mapping another context's table shares one persistence model across a
+An xorm DO mapping another context's table shares one persistence model across a
 boundary. Does this context need its own copy of the facts, or the owner's
 answer? A copy is a projection table fed by the owner's events; an answer
 comes through the owner's contract from a Port adapter. When this context
@@ -58,9 +58,10 @@ alone maps the table, the `-- Owner:` moves to it.
 
 ## schema/sql-cross-owner
 
-Constant SQL naming another context's table reads across the boundary that
-`schema/table-owner-exclusive` guards for DOs, and is answered the same
-way. The scan reads the table after `FROM`, `JOIN`, `INTO` and `UPDATE` in
+Constant SQL in a context or runtime package naming another owner's table
+reads across the boundary `schema/table-owner-exclusive` guards for xorm
+DOs, and is answered the same way; on PostgreSQL, where SQL alone names
+tables, it holds table ownership by itself. The scan reads the table after `FROM`, `JOIN`, `INTO` and `UPDATE` in
 string literals, so prose such as "data from invoice" can match: record
 such a finding as an exemption.
 

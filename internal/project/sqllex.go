@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -34,14 +35,16 @@ func (t sqlToken) name() bool {
 }
 
 type sqlLexer struct {
-	src  string
-	pos  int
-	line int
-	out  []sqlToken
+	src      string
+	pos      int
+	line     int
+	out      []sqlToken
+	standard bool
 }
 
-func lexSQL(src string) ([]sqlToken, error) {
-	l := &sqlLexer{src: src, line: 1}
+// lexSQL splits src into tokens as dialect quotes: PostgreSQL reads "x" as an identifier, a backslash as itself, # as an operator and $tag$...$tag$ as text; every other dialect reads as MySQL does.
+func lexSQL(src string, dialect Database) ([]sqlToken, error) {
+	l := &sqlLexer{src: src, line: 1, standard: dialect == PostgreSQL}
 	for l.pos < len(l.src) {
 		if err := l.next(); err != nil {
 			return l.out, err
@@ -59,12 +62,16 @@ func (l *sqlLexer) next() error {
 		l.pos++
 	case c == ' ' || c == '\t' || c == '\r':
 		l.pos++
-	case strings.HasPrefix(rest, "--") && (len(rest) == 2 || rest[2] == ' ' || rest[2] == '\t' || rest[2] == '\n' || rest[2] == '\r'), c == '#':
+	case strings.HasPrefix(rest, "--") && (l.standard || len(rest) == 2 || rest[2] == ' ' || rest[2] == '\t' || rest[2] == '\n' || rest[2] == '\r'), c == '#' && !l.standard:
 		l.lineComment()
 	case strings.HasPrefix(rest, "/*"):
 		return l.blockComment()
+	case c == '"' && l.standard:
+		return l.quoted(sqlIdent, c, false)
+	case c == '$' && l.standard && dollarTag.MatchString(rest):
+		return l.dollarQuoted(dollarTag.FindString(rest))
 	case c == '\'' || c == '"':
-		return l.quoted(sqlString, c, true)
+		return l.quoted(sqlString, c, !l.standard)
 	case c == '`':
 		return l.quoted(sqlIdent, c, false)
 	case isWordByte(c):
@@ -77,6 +84,21 @@ func (l *sqlLexer) next() error {
 		l.emit(sqlPunct, string(c), l.line)
 		l.pos++
 	}
+	return nil
+}
+
+var dollarTag = regexp.MustCompile(`^\$([A-Za-z_][A-Za-z0-9_]*)?\$`)
+
+func (l *sqlLexer) dollarQuoted(tag string) error {
+	line := l.line
+	body := l.src[l.pos+len(tag):]
+	end := strings.Index(body, tag)
+	if end < 0 {
+		return fmt.Errorf("line %d: unterminated %s text", line, tag)
+	}
+	l.line += strings.Count(body[:end], "\n")
+	l.pos += 2*len(tag) + end
+	l.emit(sqlString, body[:end], line)
 	return nil
 }
 

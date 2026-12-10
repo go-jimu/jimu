@@ -47,6 +47,9 @@ func List(ctx context.Context, cfg Config) (*Listing, error) {
 	for _, c := range m.Artifacts.capabilities() {
 		m.capabilities[c] = true
 	}
+	for _, c := range m.databaseCapabilities() {
+		m.capabilities[c] = true
+	}
 	if _, old := m.ComponentsBeforeV1(); old {
 		for c := range m.capabilities {
 			if componentsCapability(c) {

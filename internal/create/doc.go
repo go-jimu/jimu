@@ -5,6 +5,10 @@
 // resolves them with skeleton.Resolve (an unknown name is a usage.ErrUsage
 // error) and reports the resolved list in Service.Capabilities.
 //
+// Request.Database names the database the service runs on, mysql or
+// postgresql, and picks each layer's part for it; empty is mysql, and any
+// other name is a usage.ErrUsage error. Service.Database reports it.
+//
 // Request.Owner, a GitHub team (@org/team) or user (@user), adds the
 // skeleton.CodeOwners layer; any other non-empty value is a usage error.
 //

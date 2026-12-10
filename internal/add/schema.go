@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/go-jimu/jimu/internal/plan"
+	"github.com/go-jimu/jimu/internal/project"
 	"github.com/go-jimu/jimu/internal/render"
 	"github.com/go-jimu/jimu/internal/skeleton"
 	"github.com/go-jimu/jimu/internal/usage"
@@ -21,24 +22,24 @@ import (
 var patchNumber = regexp.MustCompile(`^([0-9]+)_.*\.sql$`)
 
 // tableChange returns schema.sql with the context's table appended and the new patch in patches/ that creates the table.
-func tableChange(dir, schemaPath string, data Data) ([]byte, plan.File, error) {
+func tableChange(dir string, database project.Database, schemaPath string, data Data) ([]byte, plan.File, error) {
 	src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(schemaPath))) //nolint:gosec // schema.sql of the service add runs in.
 	if err != nil {
 		return nil, plan.File{}, err
 	}
-	table := regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?`?" + regexp.QuoteMeta(data.Name) + "`?\\s*\\(")
+	table := regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?[`\"]?" + regexp.QuoteMeta(data.Name) + "[`\"]?\\s*\\(")
 	if table.Match(src) {
 		return nil, plan.File{}, usage.Wrap(fmt.Errorf("%s already creates the table %s, which the context would own; pick another name", schemaPath, data.Name))
 	}
-	text, err := render.Text(skeleton.FS, skeleton.Table, data)
+	text, err := render.Text(skeleton.FS, skeleton.Table(database), data)
 	if err != nil {
 		return nil, plan.File{}, err
 	}
 	create := bytes.Index(text, []byte("CREATE TABLE"))
 	if create < 0 {
-		return nil, plan.File{}, fmt.Errorf("%s holds no CREATE TABLE for the patch", skeleton.Table)
+		return nil, plan.File{}, fmt.Errorf("%s holds no CREATE TABLE for the patch", skeleton.Table(database))
 	}
-	header, err := render.Text(skeleton.FS, skeleton.Patch, data)
+	header, err := render.Text(skeleton.FS, skeleton.Patch(database), data)
 	if err != nil {
 		return nil, plan.File{}, err
 	}
@@ -60,7 +61,7 @@ type tables struct {
 	sql        string
 }
 
-var createTable = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?`?([A-Za-z0-9_]+)`?")
+var createTable = regexp.MustCompile("(?i)CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?[`\"]?([A-Za-z0-9_]+)[`\"]?")
 
 // capabilityTables returns schema.sql with every capability's tables appended and one new patch per capability that creates them.
 func capabilityTables(dir, schemaPath string, added []tables, data capabilityData) ([]byte, []plan.File, error) {
@@ -87,7 +88,7 @@ func capabilityTables(dir, schemaPath string, added []tables, data capabilityDat
 		}
 		create := strings.Index(t.sql, "CREATE TABLE")
 		if create < 0 {
-			return nil, nil, fmt.Errorf("%s holds no CREATE TABLE for the patch", skeleton.Slot(t.capability, skeleton.SlotSchema))
+			return nil, nil, fmt.Errorf("the %s slot of %s holds no CREATE TABLE for the patch", skeleton.SlotSchema, t.capability)
 		}
 		header, err := render.Text(skeleton.FS, skeleton.CapabilityPatch(t.capability), data)
 		if err != nil {

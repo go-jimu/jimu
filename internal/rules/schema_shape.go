@@ -10,11 +10,12 @@ import (
 var prohibitedTypesAndDDL = Rule{
 	ID:        "schema/prohibited-types-and-ddl",
 	Kind:      KindStyle,
-	Checks:    "MySQL schemas use exact types and plain tables: the keyword precheck flags `FLOAT`, `DOUBLE`, `ENUM`, `SET`, `TIMESTAMP`, `DATETIME`, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW`, `EVENT`, the last five in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test",
+	Checks:    "schemas use exact types and plain tables. The keyword precheck flags, on MySQL, `FLOAT`, `DOUBLE`, `REAL`, `ENUM`, `SET`, `TIMESTAMP` and `DATETIME`; on PostgreSQL, `REAL`, `DOUBLE PRECISION`, `FLOAT`, `MONEY`, `TIMESTAMP` without time zone, `TIME WITH TIME ZONE`, `CHAR`, `VARCHAR`, `SERIAL` and `CREATE TYPE`; on both, `FOREIGN KEY`, `TRIGGER`, `PROCEDURE`, `FUNCTION`, `VIEW` and `EVENT`, the last five and `CREATE TYPE` in the patches too, where a table's comparison with `schema.sql` leaves them unseen; column types are confirmed by the integration test",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
-	When:      []project.Capability{project.CapMySQL},
+	When:      []project.Capability{project.CapMySQL, project.CapPostgreSQL},
+	Also:      []project.Capability{project.CapSchema},
 	Scope:     ScopeGlobal,
 	Global:    artifactGlobal(checkProhibitedTypesAndDDL),
 }
@@ -31,30 +32,83 @@ var columnsByTableRole = Rule{
 	Global:    artifactGlobal(checkColumnsByTableRole),
 }
 
-var replacements = map[string]string{
-	"float":     "decimal(p,s), or bigint in minor units",
-	"double":    "decimal(p,s), or bigint in minor units",
-	"real":      "decimal(p,s), or bigint in minor units",
-	"enum":      "tinyint with the states as Go constants, or varchar",
-	"set":       "a child table, or varchar holding a JSON array",
-	"timestamp": "bigint Unix milliseconds",
-	"datetime":  "bigint Unix milliseconds, or date for a calendar day",
+// vocabulary is the column types one database's schemas leave out, each with the type that takes its place.
+type vocabulary struct {
+	guide        string
+	replacements map[string]string
 }
 
-var prohibitedObjects = map[string]bool{"TRIGGER": true, "PROCEDURE": true, "FUNCTION": true, "VIEW": true, "EVENT": true}
+const (
+	mysqlNumber      = "decimal(p,s), or bigint in minor units"
+	postgresqlNumber = "NUMERIC(p,s), or BIGINT in minor units"
+	postgresqlText   = "TEXT with a CHECK on char_length"
+	postgresqlKey    = "an integer column GENERATED ALWAYS AS IDENTITY"
+)
+
+var vocabularies = map[project.Database]vocabulary{
+	project.MySQL: {
+		guide: "Columns use exact, portable types, such as decimal or bigint minor units for amounts, tinyint or varchar for states, and bigint epoch milliseconds or date for time",
+		replacements: map[string]string{
+			"float":     mysqlNumber,
+			"double":    mysqlNumber,
+			"real":      mysqlNumber,
+			"enum":      "tinyint with the states as Go constants, or varchar",
+			"set":       "a child table, or varchar holding a JSON array",
+			"timestamp": "bigint Unix milliseconds",
+			"datetime":  "bigint Unix milliseconds, or date for a calendar day",
+		},
+	},
+	project.PostgreSQL: {
+		guide: "Columns hold NUMERIC or integers for numbers, a SMALLINT code or TEXT for a choice, TIMESTAMPTZ or DATE for time, and TEXT with a CHECK on char_length for text",
+		replacements: map[string]string{
+			"float":       postgresqlNumber,
+			"double":      postgresqlNumber,
+			"real":        postgresqlNumber,
+			"money":       postgresqlNumber,
+			"timestamp":   "TIMESTAMPTZ",
+			"timetz":      "TIMESTAMPTZ, or TIME for a time of day",
+			"char":        postgresqlText,
+			"varchar":     postgresqlText,
+			"serial":      postgresqlKey,
+			"serial4":     postgresqlKey,
+			"serial8":     postgresqlKey,
+			"bigserial":   postgresqlKey,
+			"smallserial": postgresqlKey,
+		},
+	},
+}
+
+var prohibitedObjects = map[string]Guidance{
+	"TRIGGER":   behaviourGuide("TRIGGER"),
+	"PROCEDURE": behaviourGuide("PROCEDURE"),
+	"FUNCTION":  behaviourGuide("FUNCTION"),
+	"VIEW":      behaviourGuide("VIEW"),
+	"EVENT":     behaviourGuide("EVENT"),
+	"TYPE": {
+		Design: "Columns use the database's own types, and a choice is a code or text that Go constants name",
+		Change: "Drop the type and make its columns SMALLINT or TEXT",
+	},
+}
+
+func behaviourGuide(kind string) Guidance {
+	return Guidance{
+		Design: "Schemas hold tables and their indexes, and behaviour lives in Go use cases and projection tables",
+		Change: fmt.Sprintf("Move the work of the %s into a use case or an event handler that writes a projection table", kind),
+	}
+}
 
 func checkProhibitedTypesAndDDL(m *project.Model) []Finding {
-	typeGuide := "Columns use exact, portable types, such as decimal or bigint minor units for amounts, tinyint or varchar for states, and bigint epoch milliseconds or date for time"
 	var out []Finding
 	for _, s := range m.Artifacts.Schemas {
-		if !s.MySQL() {
+		words, ok := vocabularies[s.Dialect()]
+		if !ok {
 			continue
 		}
 		for _, t := range s.Tables {
 			for _, c := range t.Columns {
-				if repl, ok := replacements[c.Type]; ok {
+				if repl, ok := words.replacements[c.Type]; ok {
 					out = append(out, tableFinding(m, s, c.Line, t.Name, fmt.Sprintf("column %s.%s is %s", t.Name, c.Name, strings.ToUpper(c.Type)),
-						Guidance{Design: typeGuide, Change: fmt.Sprintf("Make %s.%s %s, in schema.sql and a patch", t.Name, c.Name, repl)}))
+						Guidance{Design: words.guide, Change: fmt.Sprintf("Make %s.%s %s, in schema.sql and a patch", t.Name, c.Name, repl)}))
 				}
 			}
 			for _, line := range t.ForeignKeys {
@@ -77,11 +131,8 @@ func checkProhibitedTypesAndDDL(m *project.Model) []Finding {
 func prohibitedObjectFindings(m *project.Model, path string, statements []project.Statement) []Finding {
 	var out []Finding
 	for _, st := range statements {
-		if prohibitedObjects[st.Kind] {
-			out = append(out, fileFinding(m, path, st.Line, fmt.Sprintf("%s has CREATE %s", path, st.Kind), Guidance{
-				Design: "Schemas hold tables and their indexes, and behaviour lives in Go use cases and projection tables",
-				Change: fmt.Sprintf("Move the work of the %s into a use case or an event handler that writes a projection table", st.Kind),
-			}))
+		if guide, ok := prohibitedObjects[st.Kind]; ok {
+			out = append(out, fileFinding(m, path, st.Line, fmt.Sprintf("%s has CREATE %s", path, st.Kind), guide))
 		}
 	}
 	return out

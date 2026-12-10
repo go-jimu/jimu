@@ -47,10 +47,11 @@ const (
 	CapXorm        Capability = "xorm"
 )
 
-// Capabilities detected from artifacts rather than imports.
+// Capabilities detected from artifacts rather than imports: CapMySQL and CapPostgreSQL name the service's database (Model.Database).
 const (
 	CapSchema         Capability = "schema"
 	CapMySQL          Capability = "MySQL"
+	CapPostgreSQL     Capability = "PostgreSQL"
 	CapLocalContracts Capability = "local contracts"
 )
 
@@ -148,6 +149,8 @@ var symbolIndex = map[string]Symbol{
 	"retry.DoValue":                         {components + "/retry", "DoValue"},
 	"fsm.MustFreeze":                        {components + "/fsm", "MustFreeze"},
 	"jimuxorm.DB":                           {contrib + "/transaction/xorm", "DB"},
+	"jimumysql.DB":                          {contrib + "/transaction/mysql", "DB"},
+	"jimupgx.DB":                            {contrib + "/transaction/pgx", "DB"},
 	"transaction.Transactor.Within":         {components + "/transaction", "Transactor.Within"},
 	"transaction.Manager.Within":            {components + "/transaction", "Manager.Within"},
 	"transaction.Manager.WithinOrJoin":      {components + "/transaction", "Manager.WithinOrJoin"},
@@ -187,8 +190,23 @@ var symbolIndex = map[string]Symbol{
 	"fx.Provide":                            {fx, "Provide"},
 	"fx.Invoke":                             {fx, "Invoke"},
 	"outboxxorm.Store":                      {contrib + "/event/outbox/xorm", "Store"},
+	"outboxxorm.Store.CreateTable":          {contrib + "/event/outbox/xorm", "Store.CreateTable"},
 	"idempotencyxorm.Store":                 {contrib + "/idempotency/xorm", "Store"},
+	"idempotencyxorm.Store.CreateTable":     {contrib + "/idempotency/xorm", "Store.CreateTable"},
 	"inboxxorm.Store":                       {contrib + "/message/inbox/xorm", "Store"},
+	"inboxxorm.Store.CreateTable":           {contrib + "/message/inbox/xorm", "Store.CreateTable"},
+	"outboxmysql.Store":                     {contrib + "/event/outbox/mysql", "Store"},
+	"outboxmysql.Store.CreateTable":         {contrib + "/event/outbox/mysql", "Store.CreateTable"},
+	"idempotencymysql.Store":                {contrib + "/idempotency/mysql", "Store"},
+	"idempotencymysql.Store.CreateTable":    {contrib + "/idempotency/mysql", "Store.CreateTable"},
+	"inboxmysql.Store":                      {contrib + "/message/inbox/mysql", "Store"},
+	"inboxmysql.Store.CreateTable":          {contrib + "/message/inbox/mysql", "Store.CreateTable"},
+	"outboxpgx.Store":                       {contrib + "/event/outbox/pgx", "Store"},
+	"outboxpgx.Store.CreateTable":           {contrib + "/event/outbox/pgx", "Store.CreateTable"},
+	"idempotencypgx.Store":                  {contrib + "/idempotency/pgx", "Store"},
+	"idempotencypgx.Store.CreateTable":      {contrib + "/idempotency/pgx", "Store.CreateTable"},
+	"inboxpgx.Store":                        {contrib + "/message/inbox/pgx", "Store"},
+	"inboxpgx.Store.CreateTable":            {contrib + "/message/inbox/pgx", "Store.CreateTable"},
 	"event.Dispatcher":                      {components + "/event", "Dispatcher"},
 	"outbox.NewHandler":                     {components + "/event/outbox", "NewHandler"},
 	"idempotency.Guard":                     {components + "/idempotency", "Guard"},
@@ -216,6 +234,9 @@ var symbolIndex = map[string]Symbol{
 	"xorm.Session.CreateTable":              {"xorm.io/xorm", "Session.CreateTable"},
 	"sql.DB":                                {"database/sql", "DB"},
 	"pgxpool.Pool":                          {"github.com/jackc/pgx/v5/pgxpool", "Pool"},
+	"pgx.Conn":                              {"github.com/jackc/pgx/v5", "Conn"},
+	"pgx.Connect":                           {"github.com/jackc/pgx/v5", "Connect"},
+	"pgx.ConnectConfig":                     {"github.com/jackc/pgx/v5", "ConnectConfig"},
 	"event.Handler":                         {components + "/event", "Handler"},
 	"outbox.Handler":                        {components + "/event/outbox", "Handler"},
 	"message.Handler":                       {components + "/message", "Handler"},
@@ -231,21 +252,34 @@ type Store struct {
 	Columns []string
 }
 
-var stores = []Store{
-	{"outboxxorm.Store", "outbox_records", []string{
+var storeTables = []struct {
+	alias   string
+	table   string
+	columns []string
+}{
+	{"outbox", "outbox_records", []string{
 		"id", "handler", "events", "event_count", "progress", "status", "attempts", "lease_owner",
 		"lease_until", "next_attempt_at", "last_error", "trace", "created_at", "updated_at",
 	}},
-	{"idempotencyxorm.Store", "idempotency_records", []string{
+	{"idempotency", "idempotency_records", []string{
 		"scope", "idem_key", "fingerprint", "status", "response", "owner", "attempt", "lease_until",
 		"created_at", "updated_at", "expires_at",
 	}},
-	{"inboxxorm.Store", "inbox_records", []string{"consumer", "message_id", "processed_at"}},
+	{"inbox", "inbox_records", []string{"consumer", "message_id", "processed_at"}},
 }
 
-// Stores returns the contrib stores with tables, each under the known symbol of its Store type.
+// storeAdapters lists the contrib adapters that implement the stores, by the suffix of their import alias.
+var storeAdapters = []string{"xorm", "mysql", "pgx"}
+
+// Stores returns the contrib stores with tables, each under the known symbol of its Store type: every adapter keeps one table of the same columns.
 func Stores() []Store {
-	return append([]Store(nil), stores...)
+	var out []Store
+	for _, adapter := range storeAdapters {
+		for _, t := range storeTables {
+			out = append(out, Store{Symbol: t.alias + adapter + ".Store", Table: t.table, Columns: t.columns})
+		}
+	}
+	return out
 }
 
 // Categorize returns the dependency categories of the package at importPath.

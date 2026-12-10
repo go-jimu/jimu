@@ -1,0 +1,205 @@
+added: idempotency
+get: github.com/go-jimu/contrib/idempotency/xorm@v1.0.1
+build: ./cmd/server ./internal/pkg/...
+fill: 
+-- migrations/mysql/patches/0001_add_idempotency.sql --
+-- Intent: create the idempotency_records table, which holds the requests internal/pkg/idempotency replays to their retries.
+-- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
+-- Reversal: DROP TABLE idempotency_records;
+CREATE TABLE `idempotency_records` (
+  scope       VARCHAR(191) NOT NULL,
+  idem_key    VARCHAR(191) NOT NULL,
+  fingerprint VARCHAR(128) NOT NULL,
+  status      TINYINT      NOT NULL,
+  response    LONGBLOB,
+  owner       VARCHAR(191) NOT NULL,
+  attempt     INT          NOT NULL,
+  lease_until BIGINT       NOT NULL,
+  created_at  BIGINT       NOT NULL,
+  updated_at  BIGINT       NOT NULL,
+  expires_at  BIGINT       NOT NULL,
+  PRIMARY KEY (scope, idem_key),
+  KEY idx_expires_at (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-- cmd/server/main.go --
+// Command server runs the service from the repository root: it loads
+// configs/server, tags logs with the trace of their ctx, and runs the
+// bounded-context modules on Fx.
+package main
+
+import (
+	"log/slog"
+	"os"
+	"time"
+
+	"example.com/acme/shop/internal/pkg"
+	"example.com/acme/shop/internal/pkg/connectrpc"
+	"example.com/acme/shop/internal/pkg/database"
+	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/pkg/idempotency"
+	"github.com/go-jimu/components/config/loader"
+	"github.com/go-jimu/components/logging"
+	otelobs "github.com/go-jimu/contrib/observe/otel"
+	"github.com/samber/oops"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+)
+
+// Option holds each component's configuration section.
+type Option struct {
+	fx.Out
+	Logger      logging.Options    `json:"logger" toml:"logger" yaml:"logger"`
+	MySQL       database.Option    `json:"mysql" toml:"mysql" yaml:"mysql"`
+	EventBus    eventbus.Config    `json:"eventbus" toml:"eventbus" yaml:"eventbus"`
+	Connect     connectrpc.Option  `json:"connect" toml:"connect" yaml:"connect"`
+	Idempotency idempotency.Config `json:"idempotency" toml:"idempotency" yaml:"idempotency"`
+}
+
+const configDirectory = "./configs/server"
+
+// application lists the shared runtime, each capability, and each bounded
+// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// Handler is bound before the runtimes start.
+func application(option Option) fx.Option {
+	return fx.Options(
+		fx.Supply(option),
+		fx.Provide(logging.New),
+		fx.WithLogger(fxLogger),
+		pkg.Module,
+		idempotency.Module,
+		pkg.Lifecycle,
+		fx.StartTimeout(15*time.Second),
+		fx.StopTimeout(30*time.Second),
+	)
+}
+
+// fxLogger logs Fx's events at Debug and its errors at Error.
+func fxLogger(logger *slog.Logger) fxevent.Logger {
+	fxLogger := &fxevent.SlogLogger{Logger: logger.With(slog.String("component", "fx"))}
+	fxLogger.UseLogLevel(slog.LevelDebug)
+	return fxLogger
+}
+
+func main() {
+	logging.Apply(logging.WithHandleFunc(otelobs.LogAttrs))
+	var option Option
+	if err := loader.Load(
+		&option,
+		loader.WithConfigurationDirectory(configDirectory, "defaults"),
+	); err != nil {
+		slog.Error("failed to load configuration", logging.Error(oops.Wrap(err)))
+		os.Exit(1)
+	}
+	app := fx.New(application(option))
+	slog.Info("starting application")
+	app.Run()
+}
+-- configs/server/defaults.yml --
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+mysql:
+  host: ${MYSQL_HOST:localhost}
+  port: ${MYSQL_PORT:3306}
+  user: ${MYSQL_USER:root}
+  password: ${MYSQL_PASSWORD:jimu}
+  database: ${MYSQL_DATABASE:jimu}
+  max-open-conns: 12
+  max-idle-conns: 12
+  max-idle-time: ${MYSQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${MYSQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
+idempotency:
+  # Names this instance in record leases; empty means the hostname, which is
+  # the pod name in Kubernetes.
+  owner: ${IDEMPOTENCY_OWNER:}
+  # Bounds one execution of a use case; a retry may reclaim the request after
+  # it and run the use case again.
+  lease: 30s
+  # How long a completed request replays its response to retries.
+  retention: 24h
+  purge-interval: 1h
+-- migrations/mysql/schema.sql --
+-- The complete current schema of the MySQL database. Each table names its
+-- owner: the bounded context or internal/pkg capability that alone maps it.
+-- A change edits this file and appends the statements that make it to a
+-- patch in patches/, headed by Intent, Compatibility and Reversal comments;
+-- make integration checks that the patches rebuild this file.
+
+-- Owner: idempotency
+-- Idempotency records of requests that carry a request ID. Mirrors
+-- contrib/idempotency/xorm Store.Schema; change both together.
+CREATE TABLE `idempotency_records` (
+  scope       VARCHAR(191) NOT NULL,
+  idem_key    VARCHAR(191) NOT NULL,
+  fingerprint VARCHAR(128) NOT NULL,
+  status      TINYINT      NOT NULL,
+  response    LONGBLOB,
+  owner       VARCHAR(191) NOT NULL,
+  attempt     INT          NOT NULL,
+  lease_until BIGINT       NOT NULL,
+  created_at  BIGINT       NOT NULL,
+  updated_at  BIGINT       NOT NULL,
+  expires_at  BIGINT       NOT NULL,
+  PRIMARY KEY (scope, idem_key),
+  KEY idx_expires_at (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-- guide.md --
+# Idempotent use cases in the order context
+
+The Guard runs a use case once per request ID and replays its stored result
+to every retry. `internal/pkg/idempotency` provides `*idempotency.Guard`.
+Making a use case idempotent changes code the context already has, so every
+step here is an edit. Write the angle-bracket names for the use case at
+hand.
+
+## Change
+
+1. The contract: the request carries a `request_id` the client repeats on
+   every retry.
+2. `internal/business/order/application/application.go`: `Application` takes
+   `*idempotency.Guard` in `NewApplication` and keeps it; Fx provides it.
+3. The use case's command gains `RequestID`, and the use case replaces its
+   `a.transactor.Within` with
+
+   ```go
+   request := idempotency.Request{Scope: <scope>, Key: cmd.RequestID, Fingerprint: fingerprint}
+   snapshot, replayed, err := idempotency.DoWithin(ctx, a.guard, request,
+   	func(ctx context.Context) (<snapshot>, error) { ... })
+   ```
+
+   - `<scope>` is a constant such as `"order.<use-case>"`.
+   - `fingerprint` comes from `idempotency.Fingerprint` over a struct of the
+     fields a retry must repeat, leaving secrets out.
+   - The callback saves the Aggregate and dispatches its events, as the
+     `Within` callback did, and returns the snapshot: a small struct with
+     `json` tags, such as the Aggregate's ID, that the Guard stores.
+   - When `replayed` is true the callback did not run: build the result from
+     the snapshot, loading the Aggregate by its ID.
+4. `internal/business/order/transport/connectrpc`: the handler passes `request_id` into
+   the command, and `mapError` maps `idempotency.ErrInProgress` and
+   `idempotency.ErrLeaseLost` to `CodeAborted` and
+   `idempotency.ErrFingerprintMismatch` to `CodeInvalidArgument`.
+5. Tests: a retry with the same request returns the first result, and one
+   with other fields fails.
+
+## Rules and reading
+
+- `idempotency/snapshot-json-tags`, `idempotency/fingerprint-no-secret`,
+  `idempotency/scope-unique` and `tx/no-external-io-in-within` apply; `go
+  tool jimu explain <rule>` explains each.
+- `go doc github.com/go-jimu/components/idempotency` states the contract:
+  requests, leases, replays and their errors.
+
+Done when `make verify` and `make integration` pass.

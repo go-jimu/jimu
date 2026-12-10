@@ -1,0 +1,27 @@
+logger:
+  level: info
+  output: console
+eventbus:
+  # The best-effort Event Handlers.
+  buffer-size: 1024
+  workers: 4
+  handler-timeout: 10s
+[[slot "defaults"]]postgresql:
+  host: ${POSTGRESQL_HOST:localhost}
+  port: ${POSTGRESQL_PORT:5432}
+  user: ${POSTGRESQL_USER:postgres}
+  password: ${POSTGRESQL_PASSWORD:jimu}
+  database: ${POSTGRESQL_DATABASE:jimu}
+  # libpq's sslmode; verify-full checks the server's certificate and name.
+  ssl-mode: ${POSTGRESQL_SSL_MODE:prefer}
+  max-conns: 12
+  min-conns: 2
+  max-idle-time: ${POSTGRESQL_MAX_IDLE_TIME:5m}
+  max-lifetime: ${POSTGRESQL_MAX_LIFETIME:30m}
+connect:
+  # Serves every contract; the gateway's routes decide which leave the
+  # deployment.
+  addr: "${CONNECT_ADDR::8080}"
+  # On shutdown the server reports NOT_SERVING for readiness and keeps serving this
+  # long before closing, so load balancers stop routing first.
+  shutdown-delay: ${CONNECT_SHUTDOWN_DELAY:5s}
