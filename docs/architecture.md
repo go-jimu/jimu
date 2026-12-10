@@ -372,9 +372,24 @@ flowchart LR
     r --> crit["[critical] retraction<br/>health/retracted-deps:<br/>every full run fails"]
     r --> other["other retraction<br/>health/retracted-deps when the change touches go.mod,<br/>health/stale-deps warns otherwise"]
     r --> dep["Deprecated<br/>health/stale-deps warns"]
+    j["jimu<br/>releases"] --> proxy
+    r --> newer["newer jimu release<br/>health/stale-deps warns"]
 ```
 
 - The rationale and a `go get` command come with the finding.
+- A release of jimu reaches a service through the same query: when
+  `go.mod` pins a jimu older than the newest release of its major,
+  `health/stale-deps` warns with that version, `go get` and `go tool jimu
+  lint ./...`. The finding names jimu's own command and no `make` target,
+  since a service `new` did not generate has its own. A newer jimu has the
+  current rules, so `lint` passing on it is what the upgrade has to show;
+  a newer components or contrib module changes what runs, which `lint`
+  cannot judge, so those warn on a retraction or deprecation alone
+  (go-jimu/jimu#46).
+- A finding about jimu itself, a newer release or a retraction, ends with
+  `See go tool jimu explain upgrading-jimu`, a section of `workflow`, in
+  place of the rule's go doc target: no component's go doc says how a
+  service moves to another jimu. `rules.Finding.See` carries it.
 - Both rules share one proxy query per run; partial runs never touch the
   network.
 - A proxy jimu cannot ask is an environment problem, like the missing

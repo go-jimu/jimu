@@ -31,6 +31,7 @@ func TestWrite(t *testing.T) {
 		{"a style rule prints the style section", "wiring/no-init", []string{"Kind:      style", "go tool jimu explain style", "## wiring/no-init"}},
 		{"a contract rule prints its go doc target and no section", "outbox/handler-name-unique", []string{"Kind:      contract", "Contract:  go doc github.com/go-jimu/components/event/outbox"}},
 		{"a topic prints the document opening and its section", "ports", []string{"go tool jimu explain contexts", "## Ports"}},
+		{"a workflow section prints by its name", "upgrading-jimu", []string{"## Upgrading jimu", "go get github.com/go-jimu/jimu@<version>"}},
 		{"a document prints whole", "workflow", []string{"make verify", "jimu@latest new", "go tool jimu add", "go tool jimu lint ./...", "jimu.lint.json"}},
 	}
 	for _, tt := range tests {

@@ -24,6 +24,7 @@ require (
 	github.com/go-jimu/critical v0.1.0
 	github.com/go-jimu/deprecated v0.1.0
 	github.com/go-jimu/fine v0.1.0
+	github.com/go-jimu/jimu v0.1.0
 	github.com/go-jimu/plain v0.1.0
 )
 `
@@ -84,7 +85,7 @@ func findings(res *lint.Result) map[string]lint.Diagnostic {
 	out := map[string]lint.Diagnostic{}
 	for _, d := range res.Diagnostics {
 		subject, _, _ := strings.Cut(d.Message, ":")
-		for _, m := range []string{"critical", "deprecated", "fine", "plain"} {
+		for _, m := range []string{"critical", "deprecated", "fine", "jimu", "plain"} {
 			if strings.Contains(subject, "go-jimu/"+m+" ") {
 				out[m] = d
 			}
@@ -105,9 +106,9 @@ func TestRetractedAndDeprecatedModules(t *testing.T) {
 		changes *lint.Changes
 		want    map[string]string
 	}{
-		{"go.mod unchanged", &lint.Changes{Files: []string{"internal/business/a/domain/a.go"}}, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale}},
-		{"changes unknown", nil, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale}},
-		{"go.mod changed", &lint.Changes{Files: []string{"go.mod"}}, map[string]string{"critical": retracted, "plain": retracted, "deprecated": stale}},
+		{"go.mod unchanged", &lint.Changes{Files: []string{"internal/business/a/domain/a.go"}}, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale, "jimu": stale}},
+		{"changes unknown", nil, map[string]string{"critical": retracted, "plain": stale, "deprecated": stale, "jimu": stale}},
+		{"go.mod changed", &lint.Changes{Files: []string{"go.mod"}}, map[string]string{"critical": retracted, "plain": retracted, "deprecated": stale, "jimu": stale}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,6 +140,17 @@ func TestRetractionFindingsCarryTheRationaleAndTheFix(t *testing.T) {
 	}
 	if dep := got["deprecated"]; !strings.Contains(dep.Message, "Merged into github.com/go-jimu/fine") {
 		t.Errorf("deprecated finding %q lacks the notice", dep.Message)
+	}
+	for _, want := range []string{"v0.1.0", "v0.1.1 is released", "go get github.com/go-jimu/jimu@v0.1.1", "go tool jimu lint ./..."} {
+		if !strings.Contains(got["jimu"].Message, want) {
+			t.Errorf("newer jimu finding %q lacks %q", got["jimu"].Message, want)
+		}
+	}
+	if see := got["jimu"].See; see != "go tool jimu explain upgrading-jimu" {
+		t.Errorf("newer jimu finding points at %q, want the explain section on upgrading jimu", see)
+	}
+	if see := crit.See; !strings.HasPrefix(see, "go doc ") {
+		t.Errorf("a component's finding points at %q, want the rule's go doc target", see)
 	}
 	for m, d := range got {
 		if !guidingShape.MatchString(d.Message) {

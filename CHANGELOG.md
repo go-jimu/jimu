@@ -1,5 +1,16 @@
 # Change log
 
+## v0.3.5
+
+- Added: `health/stale-deps` warns when `go.mod` pins a jimu older than its
+  newest release, and gives the version, `go get` and `go tool jimu lint
+  ./...`. A release had reached a service only when someone looked for
+  one. A full run reports it; components and contrib are as they were
+  (go-jimu/jimu#46).
+- Added: `explain upgrading-jimu` says how a service moves to another jimu.
+  A `health` finding about jimu itself, a newer release or a retraction,
+  points at it, where it had pointed at the go doc of components.
+
 ## v0.3.4
 
 - Changed: `docs/principles.md` (Service layout) records why a service has

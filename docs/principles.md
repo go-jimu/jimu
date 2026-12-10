@@ -214,7 +214,9 @@ behaviour and makes it more available.
   → `See go doc <package> <Symbol>`, pointing at the component's own go doc
   rather than an `explain` section. Where a component's go doc does not yet
   state a contract a rule enforces, the component's go doc gets it; jimu
-  does not carry the text instead.
+  does not carry the text instead. A `health` finding about jimu itself
+  points at `go tool jimu explain upgrading-jimu`, since jimu is no
+  component.
 - A style diagnostic reads found → the convention and its reason → the
   change → `go tool jimu explain <rule>`.
 - `explain` teaches design through a handful of principle documents, one
