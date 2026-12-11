@@ -1,0 +1,51 @@
+want: infrastructure names billingv1connect\.InvoiceServiceHandler, the serving side of an RPC contract\. The code calls the handler of a contract as a Go value
+
+diff --git a/internal/business/order/application/billing.go b/internal/business/order/application/billing.go
+new file mode 100644
+index 0000000..eb02a9a
+--- /dev/null
++++ b/internal/business/order/application/billing.go
+@@ -0,0 +1,9 @@
++package application
++
++import "context"
++
++// BillingPort reads the invoices billing keeps for Orders.
++type BillingPort interface {
++	// Total returns the invoice's total in the smallest currency unit.
++	Total(ctx context.Context, invoiceID string) (int64, error)
++}
+diff --git a/internal/business/order/infrastructure/billing.go b/internal/business/order/infrastructure/billing.go
+new file mode 100644
+index 0000000..87c65bc
+--- /dev/null
++++ b/internal/business/order/infrastructure/billing.go
+@@ -0,0 +1,28 @@
++package infrastructure
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/application"
++	"example.com/idl/gen/billing/v1/billingv1connect"
++	commonv1 "example.com/idl/gen/common/v1"
++	"github.com/samber/oops"
++)
++
++type billing struct {
++	handler billingv1connect.InvoiceServiceHandler
++}
++
++// NewBilling creates the application.BillingPort over the handler billing serves in this process.
++func NewBilling(handler billingv1connect.InvoiceServiceHandler) application.BillingPort {
++	return billing{handler: handler}
++}
++
++// Total returns the invoice's total units.
++func (b billing) Total(ctx context.Context, invoiceID string) (int64, error) {
++	invoice, err := b.handler.Get(ctx, &commonv1.Ref{Id: invoiceID})
++	if err != nil {
++		return 0, oops.With("invoice_id", invoiceID).Wrap(err)
++	}
++	return invoice.GetTotal().GetUnits(), nil
++}

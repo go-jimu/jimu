@@ -36,6 +36,11 @@ func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.M
 }
 ```
 
+In one process the adapter's client takes
+`connect.NewClient(connectinprocess.New(server.Registry()))`, which reaches
+the owner's registered handler without the listener; across processes it
+takes a `connecthttp` transport, and the adapter stays as it is.
+
 ## arch/context-isolation
 
 An import of another context's package borrows its model. Does this context
@@ -60,6 +65,14 @@ client module split one authority by use case. Which authority do
 these Ports reach? Merge them into one Port named after it, with a method
 per capability, implemented by one adapter; a Domain-owned Port and an
 Application Port may still reach the same authority.
+
+## ddd/rpc-through-client
+
+A generated `...Handler` interface held outside the transport that
+implements it and the root package that registers it is a contract called
+as a Go value. Does the caller need the contract, or the code behind it? The
+contract: depend on the generated `...Client` in a Port adapter (see
+`ports`).
 
 ## proto/layout-and-no-internal
 

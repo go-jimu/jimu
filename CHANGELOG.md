@@ -27,6 +27,13 @@ go-jimu/jimu#58).
   origin lacks, such as the operation and the entity's ID. `jimu explain
   err/oops-at-origin` tells a shared helper to leave those keys to its
   callers, as the innermost wrap wins on one key (go-jimu/jimu#59).
+- Added: `ddd/rpc-through-client`: a context calls an RPC contract through
+  the `...Client` connect generates, and the generated `...Handler`
+  interface stays in the transport that implements it and the root package
+  that registers it. `jimu explain ports` gives the shape for two contexts
+  of one process: the client takes
+  `connect.NewClient(connectinprocess.New(server.Registry()))`
+  (go-jimu/jimu#57).
 - Changed: `arch/pkg-runtime-modules` is `arch/runtime-modules`, and
   `arch/entrypoint-and-pkg-isolation` is
   `arch/entrypoint-and-runtime-isolation`; an exemption in `jimu.lint.json`

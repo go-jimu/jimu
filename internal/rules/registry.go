@@ -59,6 +59,7 @@ var registry = []Rule{
 	cqrsQueryReadOnly,
 	transportThinAdapter,
 	portNoLifecycleMethods,
+	rpcThroughClient,
 	noWrapperForAdoptedContracts,
 	onePortPerAuthority,
 	oopsAtOrigin,

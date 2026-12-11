@@ -2,8 +2,7 @@
 
 Every change starts from generated structure, ends with `make verify`
 passing, and settles judgment calls with `go tool jimu explain` before code
-is written. jimu is pinned in the service's `go.mod`, so these commands and
-rules are the same for every agent, developer and CI run of the service.
+is written.
 
 ## Scaffold
 
@@ -15,7 +14,7 @@ rules are the same for every agent, developer and CI run of the service.
 - A capability the service grew into needing: `go tool jimu add capability
   <outbox|idempotency|messaging|tasks> --context <name>`. It adds the
   capability to the service when it is missing and prints a guide to using
-  it in that context; run it again to read the guide again.
+  it in that context.
 - Event handlers, message handlers, tasks and further use cases are written
   by hand, following that guide.
 
@@ -48,9 +47,7 @@ the generators cannot make have a topic; read it before deciding:
 
 `go tool jimu lint ./...` from the module root is a full run; given other
 paths it is a partial run, which skips cross-package rules and exemption
-checks. A diagnostic is a design signal. It reads from what was found to the
-abstraction that is missing or misplaced, the DDD principle behind the rule,
-and the design change that resolves it:
+checks. A diagnostic is a design signal:
 
 ```text
 <rule> [<severity>]: <file>:<line>:<column>: <found>. <design>: <principle>. <change>. See go tool jimu explain <rule>.
@@ -60,9 +57,7 @@ That is a design rule. A contract rule guards the correct use of a go-jimu
 component and reads `<found>. <runtime consequence>. <change>. See go doc
 <package> <Symbol>.`: the component's go doc states the contract. A style
 rule guards a house convention and reads `<found>. <convention and its
-reason>. <change>.`, explained in `go tool jimu explain style`. Make the
-change, then run lint again. `go tool jimu explain <rule>` teaches the
-design behind a design rule and the question that leads to it.
+reason>. <change>.`, explained in `go tool jimu explain style`.
 An `error` fails lint and a `warning` informs; fix both in the change that
 introduced them. On a service with many findings, such as the first run on
 existing code, `--summary` prints one line per rule and directory with its

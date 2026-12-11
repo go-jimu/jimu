@@ -38,7 +38,15 @@ sub-package:
 
 - private and public contracts: the owner's transport serves them and its
   root package registers the handlers; other contexts call them from
-  infrastructure;
+  infrastructure through the generated client. Two contexts of one
+  process meet through the contract as two services do: the client takes
+  connect's in-process transport over the server's registry
+  (`connectinprocess.New(server.Registry())`) in place of an HTTP one, so
+  the call runs the interceptors and returns the Connect codes of a call
+  over the listener, and splitting the contexts into two processes later
+  changes the transport alone. A Go interface as a second kind of contract
+  between contexts, the common shape of a modular monolith, would give
+  every boundary rule two forms to read (go-jimu/jimu#57);
 - integration contracts: the owner publishes them from infrastructure;
   other contexts consume them in transport and may read them in
   infrastructure;
