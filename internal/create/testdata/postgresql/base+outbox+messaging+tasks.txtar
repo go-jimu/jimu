@@ -171,13 +171,13 @@ import (
 	"os"
 	"time"
 
-	"example.com/acme/order/internal/jimu"
-	"example.com/acme/order/internal/jimu/connectrpc"
-	"example.com/acme/order/internal/jimu/database"
-	"example.com/acme/order/internal/jimu/eventbus"
-	"example.com/acme/order/internal/jimu/messagebus"
-	"example.com/acme/order/internal/jimu/outbox"
-	"example.com/acme/order/internal/jimu/task"
+	"example.com/acme/order/internal/pkg/runtime"
+	"example.com/acme/order/internal/pkg/runtime/connectrpc"
+	"example.com/acme/order/internal/pkg/runtime/database"
+	"example.com/acme/order/internal/pkg/runtime/eventbus"
+	"example.com/acme/order/internal/pkg/runtime/messagebus"
+	"example.com/acme/order/internal/pkg/runtime/outbox"
+	"example.com/acme/order/internal/pkg/runtime/task"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -202,18 +202,18 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
+// context, with runtime.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		jimu.Module,
+		runtime.Module,
 		outbox.Module,
 		messagebus.Module,
 		task.Module,
-		jimu.Lifecycle,
+		runtime.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -407,7 +407,7 @@ tool (
 	github.com/go-jimu/jimu
 	google.golang.org/protobuf/cmd/protoc-gen-go
 )
--- internal/jimu/connectrpc/connectrpc.go --
+-- internal/pkg/runtime/connectrpc/connectrpc.go --
 // Package connectrpc owns the process's one ConnectRPC listener: it serves
 // every registered contract over Connect, gRPC, and gRPC-Web, plus
 // grpc.health.v1.Health.
@@ -423,7 +423,7 @@ tool (
 // traceparent, since the gateway owns the trust boundary; health checks are
 // not traced. The Carrier runs inside the span.
 //
-// jimu.Lifecycle runs the server through Serving, so it stops taking requests
+// runtime.Lifecycle runs the server through Serving, so it stops taking requests
 // before the runtimes behind it shut down, and a server that stops on its own
 // ends the process.
 package connectrpc
@@ -442,7 +442,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/grpchealth/v2"
 	"connectrpc.com/otelconnect"
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/lifecycle"
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
@@ -508,7 +508,7 @@ type Server interface {
 }
 
 // ServeOut provides the server as Server to bounded contexts and as Serving to
-// jimu.Lifecycle.
+// runtime.Lifecycle.
 type ServeOut struct {
 	fx.Out
 
@@ -721,7 +721,7 @@ func (s *server) Address() string {
 	}
 	return s.address
 }
--- internal/jimu/connectrpc/connectrpc_test.go --
+-- internal/pkg/runtime/connectrpc/connectrpc_test.go --
 package connectrpc_test
 
 import (
@@ -740,7 +740,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/grpchealth/v2"
-	sharedconnectrpc "example.com/acme/order/internal/jimu/connectrpc"
+	sharedconnectrpc "example.com/acme/order/internal/pkg/runtime/connectrpc"
 	"github.com/go-jimu/components/lifecycle"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -1114,7 +1114,7 @@ func TestServerShutdownAfterFailedBind(t *testing.T) {
 		t.Fatal("Shutdown() waited out the shutdown delay")
 	}
 }
--- internal/jimu/connectrpc/interceptor.go --
+-- internal/pkg/runtime/connectrpc/interceptor.go --
 package connectrpc
 
 import (
@@ -1229,7 +1229,7 @@ func failureLevel(code connect.Code) slog.Level {
 		return slog.LevelError
 	}
 }
--- internal/jimu/connectrpc/interceptor_test.go --
+-- internal/pkg/runtime/connectrpc/interceptor_test.go --
 package connectrpc_test
 
 import (
@@ -1241,7 +1241,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
-	sharedconnectrpc "example.com/acme/order/internal/jimu/connectrpc"
+	sharedconnectrpc "example.com/acme/order/internal/pkg/runtime/connectrpc"
 	"github.com/samber/oops"
 )
 
@@ -1361,23 +1361,23 @@ func TestCarrierLogsTheCauseBehindAConnectError(t *testing.T) {
 		}
 	}
 }
--- internal/jimu/connectrpc/module.go --
+-- internal/pkg/runtime/connectrpc/module.go --
 package connectrpc
 
 import "go.uber.org/fx"
 
-// Module provides the ConnectRPC server; jimu.Module runs it in jimu.Lifecycle.
+// Module provides the ConnectRPC server; runtime.Module runs it in runtime.Lifecycle.
 var Module = fx.Module(
 	"internal.connectrpc",
 	fx.Provide(NewServer),
 )
--- internal/jimu/connectrpc/option_test.go --
+-- internal/pkg/runtime/connectrpc/option_test.go --
 package connectrpc_test
 
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/connectrpc"
+	"example.com/acme/order/internal/pkg/runtime/connectrpc"
 )
 
 func TestOptionValidate(t *testing.T) {
@@ -1404,7 +1404,7 @@ func TestOptionValidate(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/database/database.go --
+-- internal/pkg/runtime/database/database.go --
 // Package database opens the business PostgreSQL database: the shared pgx
 // connection pool, traced, and the go-jimu transaction DB and Manager over it.
 //
@@ -1658,7 +1658,7 @@ func NewDB(pool *pgxpool.Pool) (*jimupgx.DB, error) {
 func NewTransactor(db *jimupgx.DB) transaction.Transactor {
 	return db.Manager()
 }
--- internal/jimu/database/module.go --
+-- internal/pkg/runtime/database/module.go --
 package database
 
 import "go.uber.org/fx"
@@ -1670,13 +1670,13 @@ var Module = fx.Module(
 	fx.Provide(NewDB),
 	fx.Provide(NewTransactor),
 )
--- internal/jimu/database/option_test.go --
+-- internal/pkg/runtime/database/option_test.go --
 package database_test
 
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/database"
+	"example.com/acme/order/internal/pkg/runtime/database"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -1748,7 +1748,7 @@ func TestOptionConnString(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/database/postgrestest/change.go --
+-- internal/pkg/runtime/database/postgrestest/change.go --
 //go:build integration
 
 package postgrestest
@@ -1885,7 +1885,7 @@ func hasStatements(script string) bool {
 	}
 	return false
 }
--- internal/jimu/database/postgrestest/check.go --
+-- internal/pkg/runtime/database/postgrestest/check.go --
 //go:build integration
 
 package postgrestest
@@ -2062,7 +2062,7 @@ func lineDiff(want, got string) string {
 	}
 	return diff.String()
 }
--- internal/jimu/database/postgrestest/describe.go --
+-- internal/pkg/runtime/database/postgrestest/describe.go --
 //go:build integration
 
 package postgrestest
@@ -2149,7 +2149,7 @@ func queryRows(t *testing.T, pool *pgxpool.Pool, statement string, args ...any) 
 	}
 	return result
 }
--- internal/jimu/database/postgrestest/postgrestest.go --
+-- internal/pkg/runtime/database/postgrestest/postgrestest.go --
 //go:build integration
 
 // Package postgrestest starts PostgreSQL in Docker for integration tests, with
@@ -2182,7 +2182,7 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 	_, file, _, _ := runtime.Caller(0)
-	schema := filepath.Join(filepath.Dir(file), "../../../../migrations/postgresql/schema.sql")
+	schema := filepath.Join(filepath.Dir(file), "../../../../../migrations/postgresql/schema.sql")
 	container, err := postgres.Run(ctx, image,
 		postgres.WithDatabase("jimu"),
 		postgres.WithUsername("jimu"),
@@ -2205,7 +2205,7 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
--- internal/jimu/database/postgrestest/postgrestest_integration_test.go --
+-- internal/pkg/runtime/database/postgrestest/postgrestest_integration_test.go --
 //go:build integration
 
 package postgrestest_test
@@ -2213,7 +2213,7 @@ package postgrestest_test
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/database/postgrestest"
+	"example.com/acme/order/internal/pkg/runtime/database/postgrestest"
 )
 
 // NewPool serves a PostgreSQL with migrations/postgresql/schema.sql loaded.
@@ -2223,7 +2223,7 @@ func TestPostgreSQLLoadsTheSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 }
--- internal/jimu/database/postgrestest/schema_integration_test.go --
+-- internal/pkg/runtime/database/postgrestest/schema_integration_test.go --
 //go:build integration
 
 package postgrestest_test
@@ -2236,11 +2236,11 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/acme/order/internal/jimu/database/postgrestest"
+	"example.com/acme/order/internal/pkg/runtime/database/postgrestest"
 )
 
 // migrations is the directory of the database the schema checks cover.
-const migrations = "../../../../migrations/postgresql"
+const migrations = "../../../../../migrations/postgresql"
 
 // schema.sql equals the schema at the merge-base with SCHEMA_BASE (origin/HEAD by default, skipped without one) plus the patches added since, and keeps the physical conventions that the fixtures break.
 func TestPostgreSQLSchema(t *testing.T) {
@@ -2313,7 +2313,7 @@ func read(t *testing.T, elem ...string) string {
 	}
 	return string(data)
 }
--- internal/jimu/database/postgrestest/server.go --
+-- internal/pkg/runtime/database/postgrestest/server.go --
 //go:build integration
 
 package postgrestest
@@ -2396,20 +2396,20 @@ func (s *Server) open(t *testing.T, database string) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
--- internal/jimu/database/postgrestest/testdata/replay/add_email.sql --
+-- internal/pkg/runtime/database/postgrestest/testdata/replay/add_email.sql --
 -- Intent: accounts carry an email address.
 -- Compatibility: the column has a default, so running code keeps working.
 -- Reversal: ALTER TABLE account DROP COLUMN email;
 ALTER TABLE account ADD COLUMN email TEXT NOT NULL DEFAULT '' CHECK (char_length(email) <= 48);
 COMMENT ON COLUMN account.email IS 'Email address';
--- internal/jimu/database/postgrestest/testdata/replay/base.sql --
+-- internal/pkg/runtime/database/postgrestest/testdata/replay/base.sql --
 -- schema.sql at the merge-base: account without email.
 CREATE TABLE account (
   id UUID NOT NULL PRIMARY KEY
 );
 COMMENT ON TABLE account IS 'Account';
 COMMENT ON COLUMN account.id IS 'Account UUIDv7';
--- internal/jimu/database/postgrestest/testdata/replay/consistent.sql --
+-- internal/pkg/runtime/database/postgrestest/testdata/replay/consistent.sql --
 -- schema.sql that the patch builds.
 CREATE TABLE account (
   id    UUID NOT NULL PRIMARY KEY,
@@ -2418,7 +2418,7 @@ CREATE TABLE account (
 COMMENT ON TABLE account IS 'Account';
 COMMENT ON COLUMN account.id IS 'Account UUIDv7';
 COMMENT ON COLUMN account.email IS 'Email address';
--- internal/jimu/database/postgrestest/testdata/replay/inconsistent.sql --
+-- internal/pkg/runtime/database/postgrestest/testdata/replay/inconsistent.sql --
 -- schema.sql that widened email without a patch saying so.
 CREATE TABLE account (
   id    UUID NOT NULL PRIMARY KEY,
@@ -2427,7 +2427,7 @@ CREATE TABLE account (
 COMMENT ON TABLE account IS 'Account';
 COMMENT ON COLUMN account.id IS 'Account UUIDv7';
 COMMENT ON COLUMN account.email IS 'Email address';
--- internal/jimu/database/postgrestest/testdata/violations.sql --
+-- internal/pkg/runtime/database/postgrestest/testdata/violations.sql --
 -- One of each physical property the schema check rejects.
 CREATE UNLOGGED TABLE legacy (
   id INTEGER NOT NULL PRIMARY KEY
@@ -2466,7 +2466,7 @@ CREATE TRIGGER payment_touch BEFORE INSERT ON payment FOR EACH ROW EXECUTE FUNCT
 CREATE VIEW payment_total AS SELECT account_id, SUM(amount) AS total FROM payment GROUP BY account_id;
 
 CREATE PROCEDURE payment_purge() LANGUAGE sql AS $$ DELETE FROM payment WHERE state = 'paid' $$;
--- internal/jimu/database/session_integration_test.go --
+-- internal/pkg/runtime/database/session_integration_test.go --
 //go:build integration
 
 package database
@@ -2563,7 +2563,7 @@ func TestPostgreSQLSessionSettings(t *testing.T) {
 		t.Error("a transaction idle past idle-in-transaction-timeout still runs statements")
 	}
 }
--- internal/jimu/database/tracing.go --
+-- internal/pkg/runtime/database/tracing.go --
 package database
 
 import (
@@ -2580,7 +2580,7 @@ func tracer(tracerProvider trace.TracerProvider) *otelpgx.Tracer {
 		otelpgx.WithDisableConnectionDetailsInAttributes(),
 	)
 }
--- internal/jimu/database/tracing_integration_test.go --
+-- internal/pkg/runtime/database/tracing_integration_test.go --
 //go:build integration
 
 package database
@@ -2701,7 +2701,7 @@ func TestPostgreSQLTracesStatementsUnderCallerSpan(t *testing.T) {
 		}
 	}
 }
--- internal/jimu/eventbus/eventbus.go --
+-- internal/pkg/runtime/eventbus/eventbus.go --
 // Package eventbus builds the best-effort Domain Event dispatcher and picks the
 // event.Dispatcher use cases dispatch to: the Outbox when the outbox
 // capability is composed, which records events for must-run Event Handlers in
@@ -2716,7 +2716,7 @@ import (
 	"log/slog"
 	"time"
 
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/inmem"
 	"github.com/go-jimu/components/event/outbox"
@@ -2799,7 +2799,7 @@ func NewDispatcher(in DispatcherIn) event.Dispatcher {
 	}
 	return in.BestEffort
 }
--- internal/jimu/eventbus/eventbus_test.go --
+-- internal/pkg/runtime/eventbus/eventbus_test.go --
 package eventbus_test
 
 import (
@@ -2812,8 +2812,8 @@ import (
 	"testing"
 	"time"
 
-	"example.com/acme/order/internal/jimu/eventbus"
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime/eventbus"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/inmem"
 	"github.com/go-jimu/components/logging"
@@ -3013,25 +3013,25 @@ func startBestEffort(t *testing.T, dispatcher *inmem.Dispatcher) {
 		}
 	})
 }
--- internal/jimu/eventbus/module.go --
+-- internal/pkg/runtime/eventbus/module.go --
 package eventbus
 
 import "go.uber.org/fx"
 
 // Module provides the best-effort and must-run Domain Event dispatchers;
-// jimu.Module runs the best-effort one in jimu.Lifecycle.
+// runtime.Module runs the best-effort one in runtime.Lifecycle.
 var Module = fx.Module(
 	"internal.eventbus",
 	fx.Provide(NewBestEffort),
 	fx.Provide(NewDispatcher),
 )
--- internal/jimu/eventbus/option_test.go --
+-- internal/pkg/runtime/eventbus/option_test.go --
 package eventbus_test
 
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/eventbus"
+	"example.com/acme/order/internal/pkg/runtime/eventbus"
 )
 
 func validConfig() eventbus.Config {
@@ -3048,8 +3048,8 @@ func TestConfigValidate(t *testing.T) {
 		t.Fatal("Validate() error = nil for a zero handler-timeout")
 	}
 }
--- internal/jimu/hostname.go --
-package jimu
+-- internal/pkg/runtime/hostname.go --
+package runtime
 
 import (
 	"log/slog"
@@ -3068,8 +3068,8 @@ func Hostname(logger *slog.Logger) string {
 	}
 	return name
 }
--- internal/jimu/lifecycle.go --
-package jimu
+-- internal/pkg/runtime/lifecycle.go --
+package runtime
 
 import (
 	"cmp"
@@ -3176,8 +3176,8 @@ var Lifecycle = fx.Module(
 		return nil
 	}),
 )
--- internal/jimu/lifecycle_test.go --
-package jimu_test
+-- internal/pkg/runtime/lifecycle_test.go --
+package runtime_test
 
 import (
 	"context"
@@ -3189,27 +3189,27 @@ import (
 	"testing"
 	"time"
 
-	"example.com/acme/order/internal/jimu"
+	"example.com/acme/order/internal/pkg/runtime"
 	"github.com/go-jimu/components/lifecycle"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 )
 
-// runtime records its start and shutdown in a shared journal, and exits on its own when told to.
-type runtime struct {
+// fakeRuntime records its start and shutdown in a shared journal, and exits on its own when told to.
+type fakeRuntime struct {
 	name    string
 	journal *journal
 	exited  chan struct{}
 	exitErr error
 }
 
-func (r *runtime) Start(context.Context) error {
+func (r *fakeRuntime) Start(context.Context) error {
 	r.journal.add("start " + r.name)
 	r.exited = make(chan struct{})
 	return nil
 }
 
-func (r *runtime) Shutdown(context.Context) error {
+func (r *fakeRuntime) Shutdown(context.Context) error {
 	r.journal.add("shutdown " + r.name)
 	select {
 	case <-r.exited:
@@ -3219,16 +3219,16 @@ func (r *runtime) Shutdown(context.Context) error {
 	return nil
 }
 
-func (r *runtime) Exited() <-chan struct{} { return r.exited }
-func (r *runtime) ExitErr() error          { return r.exitErr }
+func (r *fakeRuntime) Exited() <-chan struct{} { return r.exited }
+func (r *fakeRuntime) ExitErr() error          { return r.exitErr }
 
 // exit stops the runtime on its own, as a failed accept loop does.
-func (r *runtime) exit(err error) {
+func (r *fakeRuntime) exit(err error) {
 	r.exitErr = err
 	close(r.exited)
 }
 
-var _ lifecycle.Exiter = (*runtime)(nil)
+var _ lifecycle.Exiter = (*fakeRuntime)(nil)
 
 type journal struct {
 	mu      sync.Mutex
@@ -3247,27 +3247,27 @@ func (j *journal) snapshot() []string {
 	return slices.Clone(j.entries)
 }
 
-// newLifecycle runs jimu.Lifecycle over fake runtimes contributed out of stage order.
-func newLifecycle(t *testing.T) (*fxtest.App, map[string]*runtime, *journal) {
+// newLifecycle runs runtime.Lifecycle over fake runtimes contributed out of stage order.
+func newLifecycle(t *testing.T) (*fxtest.App, map[string]*fakeRuntime, *journal) {
 	t.Helper()
 	record := new(journal)
-	stages := map[string]jimu.Stage{
-		"server":     jimu.StageServe,
-		"worker":     jimu.StageConsume,
-		"consumer":   jimu.StageConsume,
-		"relay":      jimu.StageRelay,
-		"dispatcher": jimu.StageDispatch,
+	stages := map[string]runtime.Stage{
+		"server":     runtime.StageServe,
+		"worker":     runtime.StageConsume,
+		"consumer":   runtime.StageConsume,
+		"relay":      runtime.StageRelay,
+		"dispatcher": runtime.StageDispatch,
 	}
-	runtimes := map[string]*runtime{}
+	runtimes := map[string]*fakeRuntime{}
 	options := []fx.Option{fx.Supply(slog.New(slog.NewTextHandler(io.Discard, nil)))}
 	for name, stage := range stages {
-		r := &runtime{name: name, journal: record}
+		r := &fakeRuntime{name: name, journal: record}
 		runtimes[name] = r
-		options = append(options, jimu.Contribute(func() jimu.Runtime {
-			return jimu.Runtime{Name: name, Stage: stage, Service: r}
+		options = append(options, runtime.Contribute(func() runtime.Runtime {
+			return runtime.Runtime{Name: name, Stage: stage, Service: r}
 		}))
 	}
-	app := fxtest.New(t, append(options, jimu.Lifecycle)...)
+	app := fxtest.New(t, append(options, runtime.Lifecycle)...)
 	return app, runtimes, record
 }
 
@@ -3307,7 +3307,7 @@ func TestLifecycleShutsDownWhenARuntimeExits(t *testing.T) {
 		t.Fatalf("runtime order = %q, want the dispatcher shut down", entries)
 	}
 }
--- internal/jimu/messagebus/inbox.go --
+-- internal/pkg/runtime/messagebus/inbox.go --
 package messagebus
 
 import (
@@ -3377,11 +3377,11 @@ func NewInbox(
 		inbox.WithObserver(observer),
 	)
 }
--- internal/jimu/messagebus/kafka.go --
+-- internal/pkg/runtime/messagebus/kafka.go --
 // Package messagebus provides the shared runtime of Integration Messages: the
 // Kafka publisher and consumer on one client, and the Inbox.
 //
-// Module runs the consumer in jimu.Lifecycle; the client closes in its Fx
+// Module runs the consumer in runtime.Lifecycle; the client closes in its Fx
 // stop hook afterwards, once the Relay, whose must-run Event Handlers publish
 // through it, has shut down. Closing it leaves the consumer group, so a
 // rolling deploy reassigns partitions at once.
@@ -3403,7 +3403,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/lifecycle"
 	"github.com/go-jimu/components/logging"
 	"github.com/go-jimu/components/message"
@@ -3532,7 +3532,7 @@ func positiveDuration(name, value string) (time.Duration, error) {
 }
 
 // KafkaOut provides the provider-neutral message ports, the payload registry,
-// and Consuming for jimu.Lifecycle.
+// and Consuming for runtime.Lifecycle.
 type KafkaOut struct {
 	fx.Out
 
@@ -3672,7 +3672,7 @@ type chainingSubscriber struct {
 func (s chainingSubscriber) Subscribe(handler message.Handler) error {
 	return s.subscriber.Subscribe(message.Chain(handler, s.middleware...))
 }
--- internal/jimu/messagebus/kafka_test.go --
+-- internal/pkg/runtime/messagebus/kafka_test.go --
 package messagebus
 
 import (
@@ -3792,13 +3792,13 @@ func TestFailurePolicy(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/messagebus/module.go --
+-- internal/pkg/runtime/messagebus/module.go --
 package messagebus
 
 import (
 	"log/slog"
 
-	"example.com/acme/order/internal/jimu"
+	"example.com/acme/order/internal/pkg/runtime"
 	"github.com/go-jimu/components/message/inbox"
 	"go.uber.org/fx"
 )
@@ -3809,20 +3809,20 @@ var Module = fx.Module(
 	"internal.messagebus",
 	fx.Provide(NewKafka),
 	fx.Provide(NewInbox),
-	jimu.Contribute(func(consuming Consuming) jimu.Runtime {
-		return jimu.Runtime{Name: "messagebus.kafka", Stage: jimu.StageConsume, Service: consuming.Service}
+	runtime.Contribute(func(consuming Consuming) runtime.Runtime {
+		return runtime.Runtime{Name: "messagebus.kafka", Stage: runtime.StageConsume, Service: consuming.Service}
 	}),
-	jimu.Contribute(func(messages *inbox.Inbox, logger *slog.Logger) jimu.Runtime {
-		return jimu.Background("inbox", jimu.StageMaintain, messages, logger)
+	runtime.Contribute(func(messages *inbox.Inbox, logger *slog.Logger) runtime.Runtime {
+		return runtime.Background("inbox", runtime.StageMaintain, messages, logger)
 	}),
 )
--- internal/jimu/messagebus/option_test.go --
+-- internal/pkg/runtime/messagebus/option_test.go --
 package messagebus_test
 
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/messagebus"
+	"example.com/acme/order/internal/pkg/runtime/messagebus"
 )
 
 func TestOptionValidate(t *testing.T) {
@@ -3882,7 +3882,7 @@ func TestOptionValidate(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/messagebus/schema_integration_test.go --
+-- internal/pkg/runtime/messagebus/schema_integration_test.go --
 //go:build integration
 
 package messagebus_test
@@ -3891,7 +3891,7 @@ import (
 	"context"
 	"testing"
 
-	"example.com/acme/order/internal/jimu/database/postgrestest"
+	"example.com/acme/order/internal/pkg/runtime/database/postgrestest"
 	inboxpgx "github.com/go-jimu/contrib/message/inbox/pgx"
 	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
 )
@@ -3917,7 +3917,7 @@ func TestPostgreSQLInboxSchemaMatchesStore(t *testing.T) {
 		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", inboxpgx.DefaultTable, got, want)
 	}
 }
--- internal/jimu/messagebus/tracing_test.go --
+-- internal/pkg/runtime/messagebus/tracing_test.go --
 package messagebus
 
 import (
@@ -3965,17 +3965,17 @@ func TestRecordWithoutTraceLeavesHandlerContext(t *testing.T) {
 		t.Fatal("handler ctx changed for a record without trace context")
 	}
 }
--- internal/jimu/module.go --
-// Package jimu composes the process's shared runtime: Module provides what every
-// service has, each capability package under internal/jimu provides its own
+-- internal/pkg/runtime/module.go --
+// Package runtime composes the process's shared runtime: Module provides what every
+// service has, each capability package under internal/pkg/runtime provides its own
 // Module, and Lifecycle runs the runtimes they contribute.
-package jimu
+package runtime
 
 import (
-	"example.com/acme/order/internal/jimu/connectrpc"
-	"example.com/acme/order/internal/jimu/database"
-	"example.com/acme/order/internal/jimu/eventbus"
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime/connectrpc"
+	"example.com/acme/order/internal/pkg/runtime/database"
+	"example.com/acme/order/internal/pkg/runtime/eventbus"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/event/inmem"
 	"go.uber.org/fx"
 )
@@ -3984,7 +3984,7 @@ import (
 // ConnectRPC server, the database with its Transactor, and the Domain Event
 // dispatchers) and runs the event bus and the server in Lifecycle.
 var Module = fx.Module(
-	"internal.jimu",
+	"internal.runtime",
 	telemetry.Module,
 	connectrpc.Module,
 	database.Module,
@@ -3996,14 +3996,14 @@ var Module = fx.Module(
 		return Runtime{Name: "connectrpc", Stage: StageServe, Service: serving.Service}
 	}),
 )
--- internal/jimu/outbox/option_test.go --
+-- internal/pkg/runtime/outbox/option_test.go --
 package outbox_test
 
 import (
 	"strings"
 	"testing"
 
-	"example.com/acme/order/internal/jimu/outbox"
+	"example.com/acme/order/internal/pkg/runtime/outbox"
 )
 
 func validConfig() outbox.Config {
@@ -4038,7 +4038,7 @@ func TestConfigValidate(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/outbox/outbox.go --
+-- internal/pkg/runtime/outbox/outbox.go --
 // Package outbox is the outbox capability: the Outbox on the business
 // database, which records a use case's events for must-run Event Handlers in
 // its transaction, and the Relay that runs them after commit until they
@@ -4051,8 +4051,8 @@ import (
 	"log/slog"
 	"time"
 
-	"example.com/acme/order/internal/jimu"
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/event/inmem"
 	eventoutbox "github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/observe"
@@ -4143,7 +4143,7 @@ func NewOutbox(
 	}
 	owner := config.Owner
 	if owner == "" {
-		owner = jimu.Hostname(logger)
+		owner = runtime.Hostname(logger)
 	}
 	o, err := eventoutbox.New(store, registry,
 		eventoutbox.WithLogger(logger.With(slog.String("component", "outbox"))),
@@ -4172,11 +4172,11 @@ var Module = fx.Module(
 	"internal.outbox",
 	fx.Provide(eventoutbox.NewRegistry),
 	fx.Provide(NewOutbox),
-	jimu.Contribute(func(relay *eventoutbox.Outbox, logger *slog.Logger) jimu.Runtime {
-		return jimu.Background("outbox", jimu.StageRelay, relay, logger)
+	runtime.Contribute(func(relay *eventoutbox.Outbox, logger *slog.Logger) runtime.Runtime {
+		return runtime.Background("outbox", runtime.StageRelay, relay, logger)
 	}),
 )
--- internal/jimu/outbox/schema_integration_test.go --
+-- internal/pkg/runtime/outbox/schema_integration_test.go --
 //go:build integration
 
 package outbox_test
@@ -4185,7 +4185,7 @@ import (
 	"context"
 	"testing"
 
-	"example.com/acme/order/internal/jimu/database/postgrestest"
+	"example.com/acme/order/internal/pkg/runtime/database/postgrestest"
 	outboxpgx "github.com/go-jimu/contrib/event/outbox/pgx"
 	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
 )
@@ -4211,7 +4211,7 @@ func TestPostgreSQLOutboxSchemaMatchesStore(t *testing.T) {
 		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", outboxpgx.DefaultTable, got, want)
 	}
 }
--- internal/jimu/task/task.go --
+-- internal/pkg/runtime/task/task.go --
 // Package task provides the shared runtime of internal tasks on asynq and
 // Redis: the task.Enqueuer that Application code enqueues through, the
 // task.Registrar and schema registry that bounded contexts bind Task Handlers
@@ -4222,7 +4222,7 @@ func TestPostgreSQLOutboxSchemaMatchesStore(t *testing.T) {
 // through the ctx's logger, and turns a panic into an error; see "Middleware"
 // in package task.
 //
-// Module runs the worker in jimu.Lifecycle; the client closes in its Fx
+// Module runs the worker in runtime.Lifecycle; the client closes in its Fx
 // stop hook afterwards, once the Relay, whose must-run Event Handlers enqueue
 // through it, has shut down.
 package task
@@ -4232,8 +4232,8 @@ import (
 	"log/slog"
 	"time"
 
-	"example.com/acme/order/internal/jimu"
-	"example.com/acme/order/internal/jimu/telemetry"
+	"example.com/acme/order/internal/pkg/runtime"
+	"example.com/acme/order/internal/pkg/runtime/telemetry"
 	"github.com/go-jimu/components/lifecycle"
 	"github.com/go-jimu/components/logging"
 	"github.com/go-jimu/components/observe"
@@ -4361,17 +4361,17 @@ func (r chainingRegistrar) Register(handler task.Handler) error {
 var Module = fx.Module(
 	"internal.task",
 	fx.Provide(NewTask),
-	jimu.Contribute(func(working Working) jimu.Runtime {
-		return jimu.Runtime{Name: "task", Stage: jimu.StageConsume, Service: working.Service}
+	runtime.Contribute(func(working Working) runtime.Runtime {
+		return runtime.Runtime{Name: "task", Stage: runtime.StageConsume, Service: working.Service}
 	}),
 )
--- internal/jimu/task/task_test.go --
+-- internal/pkg/runtime/task/task_test.go --
 package task_test
 
 import (
 	"testing"
 
-	"example.com/acme/order/internal/jimu/task"
+	"example.com/acme/order/internal/pkg/runtime/task"
 )
 
 func TestConfigValidate(t *testing.T) {
@@ -4399,7 +4399,7 @@ func TestConfigValidate(t *testing.T) {
 		})
 	}
 }
--- internal/jimu/telemetry/module.go --
+-- internal/pkg/runtime/telemetry/module.go --
 package telemetry
 
 import "go.uber.org/fx"
@@ -4411,7 +4411,7 @@ var Module = fx.Module(
 	fx.Provide(NewTracerProvider),
 	fx.Provide(NewObserver),
 )
--- internal/jimu/telemetry/telemetry.go --
+-- internal/pkg/runtime/telemetry/telemetry.go --
 // Package telemetry starts OpenTelemetry tracing for the process: W3C trace
 // context propagation, and a TracerProvider that always creates trace and
 // span IDs but exports spans only when an OTLP endpoint is configured. The
@@ -4494,7 +4494,7 @@ func exporting() bool {
 }
 -- migrations/postgresql/schema.sql --
 -- The complete current schema of the PostgreSQL database. Each table names
--- its owner: the bounded context or internal/jimu capability that alone maps
+-- its owner: the bounded context or internal/pkg/runtime capability that alone maps
 -- it. A change edits this file and appends the statements that make it to a
 -- patch in patches/, headed by Intent, Compatibility and Reversal comments;
 -- make integration checks that the patches rebuild this file.

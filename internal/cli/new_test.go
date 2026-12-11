@@ -47,7 +47,7 @@ func TestNewDryRunListsEveryFileAndWritesNothing(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Fatalf("exit = %d, stderr = %s", code, stderr)
 	}
-	for _, file := range []string{"go.mod", "cmd/server/main.go", "internal/jimu/module.go", "Makefile"} {
+	for _, file := range []string{"go.mod", "cmd/server/main.go", "internal/pkg/runtime/module.go", "Makefile"} {
 		if !strings.Contains(stdout, "  "+file+"\n") {
 			t.Errorf("stdout lacks %s:\n%s", file, stdout)
 		}
@@ -182,12 +182,12 @@ func TestNewWithMessagingAddsOutbox(t *testing.T) {
 	if !slices.Equal(result.Capabilities, []string{"outbox", "messaging"}) {
 		t.Errorf("capabilities = %q, want [outbox messaging]", result.Capabilities)
 	}
-	for _, file := range []string{"internal/jimu/outbox/outbox.go", "internal/jimu/messagebus/kafka.go"} {
+	for _, file := range []string{"internal/pkg/runtime/outbox/outbox.go", "internal/pkg/runtime/messagebus/kafka.go"} {
 		if !slices.Contains(result.Files, file) {
 			t.Errorf("files lack %s", file)
 		}
 	}
-	for _, file := range []string{"internal/jimu/idempotency/idempotency.go", "internal/jimu/task/task.go"} {
+	for _, file := range []string{"internal/pkg/runtime/idempotency/idempotency.go", "internal/pkg/runtime/task/task.go"} {
 		if slices.Contains(result.Files, file) {
 			t.Errorf("files hold %s, a capability not chosen", file)
 		}
@@ -228,12 +228,12 @@ func TestNewOnPostgreSQLRendersThatDatabase(t *testing.T) {
 	if result.Database != "postgresql" {
 		t.Errorf("database = %q, want postgresql", result.Database)
 	}
-	for _, file := range []string{"migrations/postgresql/schema.sql", "internal/jimu/database/postgrestest/postgrestest.go", "internal/jimu/module.go"} {
+	for _, file := range []string{"migrations/postgresql/schema.sql", "internal/pkg/runtime/database/postgrestest/postgrestest.go", "internal/pkg/runtime/module.go"} {
 		if !slices.Contains(result.Files, file) {
 			t.Errorf("files lack %s", file)
 		}
 	}
-	for _, file := range []string{"migrations/mysql/schema.sql", "internal/jimu/database/mysqltest/mysqltest.go"} {
+	for _, file := range []string{"migrations/mysql/schema.sql", "internal/pkg/runtime/database/mysqltest/mysqltest.go"} {
 		if slices.Contains(result.Files, file) {
 			t.Errorf("files hold %s, a MySQL file", file)
 		}

@@ -5,7 +5,7 @@ index b0b70ed..c063288 100644
 --- a/internal/business/order/infrastructure/repository.go
 +++ b/internal/business/order/infrastructure/repository.go
 @@ -13,10 +13,12 @@ import (
- 	"example.com/acme/shop/internal/jimu/database"
+ 	"example.com/acme/shop/internal/pkg/runtime/database"
  	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
  	"github.com/samber/oops"
 +	"xorm.io/xorm"

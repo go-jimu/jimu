@@ -63,13 +63,13 @@ func fieldSite(name, field string) valueSite {
 func moduleFieldSite(rel, name, field string) valueSite {
 	return valueSite{symbol: func(m *project.Model) project.Symbol {
 		return project.Symbol{Path: m.Module + "/" + rel, Name: name}
-	}, label: "jimu." + name + "." + field, field: field}
+	}, label: "runtime." + name + "." + field, field: field}
 }
 
 func moduleCallSite(rel, name string, arg int) valueSite {
 	return valueSite{symbol: func(m *project.Model) project.Symbol {
 		return project.Symbol{Path: m.Module + "/" + rel, Name: name}
-	}, label: "jimu." + name, arg: arg}
+	}, label: "runtime." + name, arg: arg}
 }
 
 func mustSymbol(name string) project.Symbol {

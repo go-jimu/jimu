@@ -9,7 +9,7 @@ index 7b3daa1..9d04c58 100644
  		order.Module,
  		billing.Module,
 +		billing.Transport,
- 		jimu.Lifecycle,
+ 		runtime.Lifecycle,
  		fx.StartTimeout(15*time.Second),
  		fx.StopTimeout(30*time.Second),
 diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go

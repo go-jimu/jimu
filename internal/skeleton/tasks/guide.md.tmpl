@@ -1,7 +1,7 @@
 # Tasks in the [[.Name]] context
 
 A task is work the context hands to a worker: it runs after the request,
-is retried, and may run more than once. `internal/jimu/task` is the runtime
+is retried, and may run more than once. `internal/pkg/runtime/task` is the runtime
 and provides `task.Enqueuer`, `task.Registrar` and `*task.SchemaRegistry`.
 The context defines the task, enqueues it and handles it. Write the
 angle-bracket names for the task at hand.

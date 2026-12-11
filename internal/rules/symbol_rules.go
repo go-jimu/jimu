@@ -17,7 +17,7 @@ var noRawDBInBusiness = Rule{
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/transaction/xorm"},
 	GoDocIn:   func(m *project.Model) GoDoc { return GoDoc{Package: transactionAdapter(m).pkg} },
-	Checks:    "business code reaches the database through the `DB` of the contrib transaction adapter (`*jimuxorm.DB`, `*jimumysql.DB` or `*jimupgx.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/jimu/database`",
+	Checks:    "business code reaches the database through the `DB` of the contrib transaction adapter (`*jimuxorm.DB`, `*jimumysql.DB` or `*jimupgx.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/pkg/runtime/database`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -123,7 +123,7 @@ var publisherPlacement = Rule{
 var noExecInfoInDomain = Rule{
 	ID:        "task/no-exec-info-in-domain",
 	Kind:      KindDesign,
-	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/jimu`; business decisions take their inputs from the task payload; domain leaves `components/task` to application (`arch/domain-denylist`)",
+	Checks:    "`task.ExecutionInfoFromContext` feeds diagnostics in transport and `internal/pkg/runtime`; business decisions take their inputs from the task payload; domain leaves `components/task` to application (`arch/domain-denylist`)",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -189,7 +189,7 @@ var transportThinAdapter = Rule{
 var noORMAutosync = Rule{
 	ID:        "sql/no-orm-autosync",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "./internal/jimu/database"},
+	GoDoc:     GoDoc{Package: "./internal/pkg/runtime/database"},
 	Checks:    "the schema comes from `migrations/<db>/schema.sql` and its patches; xorm `Sync`, `Sync2`, `SyncWithOptions`, `CreateTables` and `CreateTable`, and the `CreateTable` of a contrib store, serve tests and test support packages",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,

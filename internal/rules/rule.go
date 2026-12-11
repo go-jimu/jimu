@@ -58,7 +58,7 @@ const (
 	KindStyle    Kind = "style"
 )
 
-// GoDoc is a contract rule's go doc target: a package (an import path, or a module-relative path such as ./internal/jimu for a package the skeleton generates) and an optional symbol.
+// GoDoc is a contract rule's go doc target: a package (an import path, or a module-relative path such as ./internal/pkg/runtime for a package the skeleton generates) and an optional symbol.
 type GoDoc struct {
 	Package string
 	Symbol  string

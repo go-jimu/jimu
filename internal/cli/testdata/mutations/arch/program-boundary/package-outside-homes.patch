@@ -1,0 +1,25 @@
+want: internal/payments runs in the service from cmd/server and sits outside its contexts and internal/pkg\. The service runs a package that sits in none of its homes
+
+diff --git a/internal/payments/payments.go b/internal/payments/payments.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/payments/payments.go
+@@ -0,0 +1,5 @@
++// Package payments calls the payment provider.
++package payments
++
++// Refund is the provider's record of a refund.
++type Refund struct{ ID string }
+diff --git a/internal/business/order/infrastructure/refund.go b/internal/business/order/infrastructure/refund.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/business/order/infrastructure/refund.go
+@@ -0,0 +1,6 @@
++package infrastructure
++
++import "example.com/acme/shop/internal/payments"
++
++// refundID is the provider's ID of a refund.
++func refundID(r payments.Refund) string { return r.ID }

@@ -1,4 +1,4 @@
-want: application/query imports example\.com/acme/shop/internal/jimu/database\. The use case depends on a runtime implementation
+want: application/query imports example\.com/acme/shop/internal/pkg/runtime/database\. The use case depends on a runtime implementation
 
 diff --git a/internal/business/order/application/query/dto.go b/internal/business/order/application/query/dto.go
 index 9ab043c..b991994 100644
@@ -7,7 +7,7 @@ index 9ab043c..b991994 100644
 @@ -1,7 +1,10 @@
  package query
  
-+import "example.com/acme/shop/internal/jimu/database"
++import "example.com/acme/shop/internal/pkg/runtime/database"
 +
  // Order is the read model of one Order.
  type Order struct {

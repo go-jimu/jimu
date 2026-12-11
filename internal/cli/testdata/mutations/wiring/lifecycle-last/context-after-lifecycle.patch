@@ -1,4 +1,4 @@
-want: jimu\.Lifecycle comes before billing\.Module
+want: runtime\.Lifecycle comes before billing\.Module
 
 diff --git a/cmd/server/main.go b/cmd/server/main.go
 index 7b3daa1..4f63026 100644
@@ -9,7 +9,7 @@ index 7b3daa1..4f63026 100644
  		task.Module,
  		order.Module,
 -		billing.Module,
- 		jimu.Lifecycle,
+ 		runtime.Lifecycle,
 +		billing.Module,
  		fx.StartTimeout(15*time.Second),
  		fx.StopTimeout(30*time.Second),

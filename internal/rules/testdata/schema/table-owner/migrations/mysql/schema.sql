@@ -18,7 +18,7 @@ CREATE TABLE `invoice` ( -- want "table invoice in migrations/mysql/schema.sql h
 ) ENGINE=InnoDB COMMENT='Invoices';
 
 -- Owner: billing
-CREATE TABLE `payment` ( -- want "table payment names owner billing, which is neither a bounded context nor an internal/jimu package"
+CREATE TABLE `payment` ( -- want "table payment names owner billing, which is neither a bounded context nor an internal/pkg/runtime package"
   `id` varchar(36) NOT NULL COMMENT 'ID'
 ) ENGINE=InnoDB COMMENT='Payments';
 

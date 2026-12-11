@@ -1,5 +1,68 @@
 # Change log
 
+## v0.6.0
+
+`internal/pkg` holds what the service's packages reuse, as the name means
+in Go: the runtime in `internal/pkg/runtime`, the clients of other systems
+that several contexts share in `internal/pkg/clients`, and components such
+as a clock in packages of their own. Rules read what code does before
+where it imports from, and a package outside the service's homes belongs
+to another program of the module or is reported (go-jimu/jimu#61).
+
+- Changed: the runtime moves from `internal/jimu` to `internal/pkg/runtime`,
+  and its root package is `runtime` (`runtime.Module`, `runtime.Lifecycle`,
+  `runtime.Contribute`). `jimu new` and `jimu add` write there, and every
+  rule that named the runtime reads it there. An existing service moves
+  the directory, renames the root package and its imports, and goes one
+  directory further up in the relative paths its test support packages
+  hold, such as the path to `migrations/` in `mysqltest`. This takes back
+  the directory v0.5.0 chose: a name of its own kept the runtime apart,
+  and narrowed `internal/pkg` to code domain may import, which left a
+  client several contexts share without a home.
+- Changed: `arch/pkg-generic` is `arch/pkg-shared`. A package of
+  `internal/pkg` outside `runtime` and `clients` may use what outer layers
+  may, such as `net/http`, and a context's layer that imports it is held,
+  in a full run, to what the package imports: domain importing a helper
+  built on `http.Client` is reported at that import. It still imports no
+  context, runtime module, client or contract, and its types keep names
+  every domain leaves free. A finding about fx there now says to move the
+  fx declaration to a runtime module and leave the package where it is.
+- Added: `arch/pkg-shared` reports a function of a runtime module, a client
+  or a context's infrastructure or transport that returns an interface a
+  shared component declares. Such an interface is called inside `Within`
+  because its implementations do no IO; one that needs a provider, such
+  as a distributed lock, is a Port each context declares. v0.5.0 advised
+  the reported form (the interface in `internal/pkg`, the implementation
+  in the runtime), so a service that followed it restates the capability
+  as a Port or records an exemption.
+- Added: `arch/clients-library`: `internal/pkg/clients/<system>` holds a
+  client of another system as a library in that system's language, which
+  imports no context and no runtime module; the runtime provides its one
+  instance and each context maps its types behind a Port.
+  `arch/clients-shared` (warning) reports a client a single context
+  imports, which belongs in that context's `infrastructure`.
+- Added: `arch/program-boundary`: an entry under `cmd` that composes no
+  context and no runtime module is another program, whose code sits
+  outside the service's homes and shares with the service a wire contract
+  alone. A package outside the contexts and `internal/pkg` that the
+  service runs is reported; before, any `internal/<name>` passed as long
+  as no context imported it. A context's infrastructure and transport may
+  import such a wire contract, so `arch/layer-direction` leaves that
+  import to this rule.
+- Changed: `arch/domain-denylist`, `arch/core-no-contrib-or-sdk` and the
+  other import rules read what a file uses of `net/http` and `log/slog`.
+  The values (`http.Header`, `http.Cookie`, `http.Request`,
+  `http.Response`, the status and method constants; `slog.Value`,
+  `slog.Attr`, `slog.LogValuer` and their constructors) are free in domain,
+  application and shared components, and a diagnostic names the symbol
+  that does IO, such as `http.Client`. The two rules now need types.
+- Changed: `docs/principles.md` places code by three questions (which
+  program runs it, whether it is business, and which part of
+  `internal/pkg` holds it otherwise) and says which conditions a rule
+  holds and which the design decides; `explain workflow` carries the
+  questions, and `explain` shows the form of a shared component, a client
+  and another program.
+
 ## v0.5.0
 
 A service keeps its runtime in `internal/jimu`, and `internal/pkg` holds

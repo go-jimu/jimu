@@ -1,9 +1,9 @@
 added: outbox
 get: github.com/go-jimu/contrib/event/outbox/xorm@v1.0.2
-build: ./cmd/server ./internal/jimu/...
+build: ./cmd/server ./internal/pkg/runtime/...
 fill: 
 -- migrations/mysql/patches/0001_add_outbox.sql --
--- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/jimu/outbox.
+-- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/pkg/runtime/outbox.
 -- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
 -- Reversal: DROP TABLE outbox_records;
 CREATE TABLE `outbox_records` (
@@ -41,11 +41,11 @@ import (
 	"os"
 	"time"
 
-	"example.com/acme/shop/internal/jimu"
-	"example.com/acme/shop/internal/jimu/connectrpc"
-	"example.com/acme/shop/internal/jimu/database"
-	"example.com/acme/shop/internal/jimu/eventbus"
-	"example.com/acme/shop/internal/jimu/outbox"
+	"example.com/acme/shop/internal/pkg/runtime"
+	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
+	"example.com/acme/shop/internal/pkg/runtime/database"
+	"example.com/acme/shop/internal/pkg/runtime/eventbus"
+	"example.com/acme/shop/internal/pkg/runtime/outbox"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -67,16 +67,16 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
+// context, with runtime.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		jimu.Module,
+		runtime.Module,
 		outbox.Module,
-		jimu.Lifecycle,
+		runtime.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -146,7 +146,7 @@ outbox:
   retention: 168h
 -- migrations/mysql/schema.sql --
 -- The complete current schema of the MySQL database. Each table names its
--- owner: the bounded context or internal/jimu capability that alone maps it.
+-- owner: the bounded context or internal/pkg/runtime capability that alone maps it.
 -- A change edits this file and appends the statements that make it to a
 -- patch in patches/, headed by Intent, Compatibility and Reversal comments;
 -- make integration checks that the patches rebuild this file.
@@ -183,7 +183,7 @@ CREATE TABLE `outbox_records` (
 
 The outbox runs a must-run Event Handler for every Domain Event recorded
 with the Aggregate's commit, after the commit and until it succeeds. With
-`internal/jimu/outbox` in the service, the `event.Dispatcher` every use case
+`internal/pkg/runtime/outbox` in the service, the `event.Dispatcher` every use case
 already dispatches to is the Outbox, so use cases stay as they are. The
 context adds the handlers. Write the angle-bracket names for the handler at
 hand.

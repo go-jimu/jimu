@@ -48,11 +48,11 @@ const (
 func coreGuidance(_ Source, t Target) Guidance {
 	g := Guidance{
 		Design:    "The use case or handler depends on a provider, so the contract between them is missing",
-		Principle: "application and transport depend on contracts, and infrastructure and internal/jimu adapt providers to them",
-		Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/jimu or infrastructure supply the adapter",
+		Principle: "application and transport depend on contracts, and infrastructure and internal/pkg/runtime adapt providers to them",
+		Change:    "Depend on the components interface the provider implements (such as transaction.Transactor or message.Publisher), or on an Application Port the use case declares, and let internal/pkg/runtime or infrastructure supply the adapter",
 	}
 	if t.Is(project.CatKafka, project.CatTaskQueue) {
-		g.Change = "Depend on the components interface the client implements (message.Publisher and message.Bind for Kafka, task.Enqueuer and task.Bind for the task queue), and let a runtime module in internal/jimu supply the adapter"
+		g.Change = "Depend on the components interface the client implements (message.Publisher and message.Bind for Kafka, task.Enqueuer and task.Bind for the task queue), and let a runtime module in internal/pkg/runtime supply the adapter"
 	}
 	return g
 }
@@ -60,10 +60,10 @@ func coreGuidance(_ Source, t Target) Guidance {
 var coreNoContribOrSDK = Rule{
 	ID:        "arch/core-no-contrib-or-sdk",
 	Kind:      KindDesign,
-	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/jimu`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/jimu` alone (`arch/provider-placement`, which also reports a database driver's blank import); application leaves `net/http`, `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
+	Checks:    "application and transport depend on components contracts: `go-jimu/contrib`, `database/sql`, database, cache and broker clients belong to infrastructure and `internal/pkg/runtime`, and Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included) to `internal/pkg/runtime` alone (`arch/provider-placement`, which also reports a database driver's blank import); application leaves `net/http`, apart from its values (`arch/domain-denylist` lists them), `components/message` (except `message/inbox`) and `event/outbox/publish` to infrastructure",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
-	Cost:      CostSyntax,
+	Cost:      CostTypes,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/core-no-contrib-or-sdk", "Application and transport stay on component contracts.", []importRow{
 		{
@@ -101,17 +101,6 @@ var runtimeOnly = func(s Source) bool {
 	return outside(inArea(project.AreaRuntime))(s) && !inLayer(project.LayerApplication, project.LayerTransport)(s)
 }
 
-// exceptPkg returns rows with internal/pkg left out of their sources, which arch/pkg-generic reports.
-func exceptPkg(rows []importRow) []importRow {
-	out := make([]importRow, len(rows))
-	for i, r := range rows {
-		from := r.from
-		r.from = func(s Source) bool { return s.Role.Area != project.AreaPkg && from(s) }
-		out[i] = r
-	}
-	return out
-}
-
 // exceptTestSupport returns rows with test support packages (`*test`) left out of their sources.
 func exceptTestSupport(rows []importRow) []importRow {
 	out := make([]importRow, len(rows))
@@ -126,28 +115,28 @@ func exceptTestSupport(rows []importRow) []importRow {
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/jimu`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/jimu` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/jimu` only; database drivers in `internal/jimu/database`; `internal/pkg` is left to `arch/pkg-generic`; test support packages (`*test`) are exempt",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg/runtime`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg/runtime` and `cmd` (`arch/pkg-shared` reports it in the rest of `internal/pkg`); Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg/runtime` only; database drivers in `internal/pkg/runtime/database`; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptPkg(exceptTestSupport([]importRow{
+	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptTestSupport([]importRow{
 		{
 			from: runtimeOnly,
 			to:   toCategory(project.CatKafka),
 			Guidance: Guidance{
-				Design:    "Kafka is reached outside internal/jimu, so a second adapter for the broker is forming",
+				Design:    "Kafka is reached outside internal/pkg/runtime, so a second adapter for the broker is forming",
 				Principle: placementPrinciple,
-				Change:    "Publish through message.Publisher and consume through message.Bind, which a runtime module in internal/jimu adapts to Kafka",
+				Change:    "Publish through message.Publisher and consume through message.Bind, which a runtime module in internal/pkg/runtime adapts to Kafka",
 			},
 		},
 		{
 			from: runtimeOnly,
 			to:   toCategory(project.CatTaskQueue),
 			Guidance: Guidance{
-				Design:    "The task queue is reached outside internal/jimu, so a second adapter for it is forming",
+				Design:    "The task queue is reached outside internal/pkg/runtime, so a second adapter for it is forming",
 				Principle: placementPrinciple,
-				Change:    "Enqueue through task.Enqueuer and handle through task.Bind, which a runtime module in internal/jimu adapts to the queue",
+				Change:    "Enqueue through task.Enqueuer and handle through task.Bind, which a runtime module in internal/pkg/runtime adapts to the queue",
 			},
 		},
 		{
@@ -156,9 +145,9 @@ var providerPlacement = Rule{
 			},
 			to: func(_ Source, t Target) bool { return blankDriver(t) },
 			Guidance: Guidance{
-				Design:    "A database driver registers itself outside internal/jimu/database, so a second place opens the database",
-				Principle: placementPrinciple + "; internal/jimu/database opens the database the service runs on",
-				Change:    "Let internal/jimu/database import the driver and provide the connection every repository shares",
+				Design:    "A database driver registers itself outside internal/pkg/runtime/database, so a second place opens the database",
+				Principle: placementPrinciple + "; internal/pkg/runtime/database opens the database the service runs on",
+				Change:    "Let internal/pkg/runtime/database import the driver and provide the connection every repository shares",
 			},
 		},
 		{
@@ -168,8 +157,8 @@ var providerPlacement = Rule{
 			to: toCategory(project.CatDatabase, project.CatCache),
 			Guidance: Guidance{
 				Design:    "A storage client is used outside the repositories and runtime modules that adapt it, so a second adapter for the store is forming",
-				Principle: placementPrinciple + "; storage is adapted in infrastructure repositories and internal/jimu",
-				Change:    "Configure and open the client in the internal/jimu runtime module of the store, such as internal/jimu/database, and reach its data through a domain repository or query port that an infrastructure repository implements",
+				Principle: placementPrinciple + "; storage is adapted in infrastructure repositories and internal/pkg/runtime",
+				Change:    "Configure and open the client in the internal/pkg/runtime runtime module of the store, such as internal/pkg/runtime/database, and reach its data through a domain repository or query port that an infrastructure repository implements",
 			},
 		},
 		{
@@ -182,15 +171,15 @@ var providerPlacement = Rule{
 			},
 		},
 		{
-			from: outside(anyOf(inLayer(project.LayerRoot), inArea(project.AreaRuntime, project.AreaCmd))),
+			from: outside(anyOf(inLayer(project.LayerRoot), inArea(project.AreaRuntime, project.AreaCmd, project.AreaPkg, project.AreaClients))),
 			to:   toCategory(project.CatDI),
 			Guidance: Guidance{
 				Design:    "Code outside the composition root wires itself",
-				Principle: "the context root package, internal/jimu and cmd compose the service",
+				Principle: "the context root package, internal/pkg/runtime and cmd compose the service",
 				Change:    "Keep the constructor a plain function and provide it from the context module with fx.Provide",
 			},
 		},
-	})), nil),
+	}), nil),
 }
 
 // servesRPC reports whether s is the transport or root package of the context that owns the contract of t, or of any context when the service has no context of that name and so serves or calls a contract another module defines.

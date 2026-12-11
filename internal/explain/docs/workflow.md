@@ -20,17 +20,33 @@ is written.
 
 ## Where code goes
 
-Code outside a use case's own layers has one of three homes, decided before
-it is written:
+Code outside a use case's own layers is placed by three questions, in this
+order, before it is written:
 
-- A business concept, a rule or a value with a business name: the context
-  that owns it, under `internal/business/<ctx>`.
-- Code that runs, connects or adapts a provider (a client, a server, a
-  logger, anything fx starts): a module of `internal/jimu`.
-- Generic code that domain or application calls, such as a clock a test
-  replaces or decimal arithmetic: a package of `internal/pkg`, which the
-  service creates when it first has such code. `go tool jimu explain
-  arch/pkg-generic` gives the test for generic and the code.
+1. Does the service process run it? Code of another program of the module,
+   such as an agent a sandbox runs, gets its own entry under `cmd` and its
+   own directory under `internal`, and shares a wire contract with the
+   service (`go tool jimu explain arch/program-boundary`).
+2. Does it carry a business name or make a business decision? It belongs
+   to the context that owns it, under `internal/business/<ctx>`. A concept
+   several contexts have is declared in each, and a process that spans
+   contexts is a context of its own.
+3. Otherwise it is shared and decides nothing for the business, and lives
+   in `internal/pkg`:
+   - what the process starts or composes (a server, a database, a logger,
+     anything with a lifecycle): a module of `internal/pkg/runtime`;
+   - a client of another system that has its own model, used by the
+     adapters of several contexts: `internal/pkg/clients/<system>`
+     (`go tool jimu explain arch/clients-library`); one a single context
+     uses stays in that context's `infrastructure`;
+   - any other component, such as a clock a test replaces, decimal
+     arithmetic or helpers two transports share: a package of its own
+     under `internal/pkg`, which the service creates when it first has
+     such code (`go tool jimu explain arch/pkg-shared`).
+
+Lint holds code to the place it was put in. Whether the place is right
+(is this business, which context owns the relationship to another system)
+is decided in the design, before the code.
 
 ## Done
 

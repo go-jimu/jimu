@@ -21,7 +21,7 @@ var tableOwner = Rule{
 var databaseMatchesAdapter = Rule{
 	ID:        "schema/database-matches-adapter",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "./internal/jimu/database"},
+	GoDoc:     GoDoc{Package: "./internal/pkg/runtime/database"},
 	Checks:    "a service has one transactional database: its contrib transaction adapters (`transaction/xorm` and `transaction/mysql` on MySQL, `transaction/pgx` on PostgreSQL) run on one of MySQL and PostgreSQL, and `migrations/mysql/` or `migrations/postgresql/` is the directory of that one",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
@@ -72,7 +72,7 @@ var (
 	ownerGuide = Guidance{
 		Design:    "The table lacks a known owner, so the context whose model it stores is unnamed",
 		Principle: schemaPrinciple,
-		Change:    "Write `-- Owner: <name>` in the comment block above CREATE TABLE, naming the context under internal/business or the package under internal/jimu that maps the table",
+		Change:    "Write `-- Owner: <name>` in the comment block above CREATE TABLE, naming the context under internal/business or the package under internal/pkg/runtime that maps the table",
 	}
 	patchGuide = Guidance{
 		Design: "Each go-jimu patch records its Intent, Compatibility and Reversal, so a reviewer sees which expand or contract step it takes and how to undo it",
@@ -102,7 +102,7 @@ func checkTableOwner(m *project.Model) []Finding {
 			case t.Owner == "":
 				out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("table %s has an empty -- Owner: line", t.Name), ownerGuide))
 			case !isOwner(m, t.Owner):
-				out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("table %s names owner %s, which is neither a bounded context nor an internal/jimu package", t.Name, t.Owner), ownerGuide))
+				out = append(out, tableFinding(m, s, t.Line, t.Name, fmt.Sprintf("table %s names owner %s, which is neither a bounded context nor an internal/pkg/runtime package", t.Name, t.Owner), ownerGuide))
 			}
 		}
 	}

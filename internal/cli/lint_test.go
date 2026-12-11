@@ -58,7 +58,7 @@ func TestLintFullRunPrintsDiagnosticsAndSummary(t *testing.T) {
 		t.Fatalf("exit %d, want %d (error diagnostics fail); stderr:\n%s", code, cli.ExitFailure, stderr)
 	}
 	for _, want := range []string{
-		"arch/domain-denylist [error]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http). The domain model describes how a capability is reached instead of what the business needs, so a port is missing: domain expresses business capabilities and rules in its own language.",
+		"arch/domain-denylist [error]: internal/business/order/domain/order.go:3:8: internal/business/order/domain imports net/http (net/http) and uses http.Client. The domain model describes how a capability is reached instead of what the business needs, so a port is missing: domain expresses business capabilities and rules in its own language.",
 		"See go tool jimu explain arch/domain-denylist.",
 		"full run: ",
 		"0 exemptions applied.",

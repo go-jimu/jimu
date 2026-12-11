@@ -1,3 +1,3 @@
--- Intent: create the idempotency_records table, which holds the requests internal/jimu/idempotency replays to their retries.
+-- Intent: create the idempotency_records table, which holds the requests internal/pkg/runtime/idempotency replays to their retries.
 -- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
 -- Reversal: DROP TABLE idempotency_records;

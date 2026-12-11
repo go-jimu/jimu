@@ -1,9 +1,9 @@
 want: log or error context key dsn names sensitive data
 
-diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
+diff --git a/internal/pkg/runtime/database/database.go b/internal/pkg/runtime/database/database.go
 index 6ed728b..51c9ba9 100644
---- a/internal/jimu/database/database.go
-+++ b/internal/jimu/database/database.go
+--- a/internal/pkg/runtime/database/database.go
++++ b/internal/pkg/runtime/database/database.go
 @@ -176,6 +176,7 @@ func NewMySQLDriver(
  				slog.String("host", option.Host),
  				slog.Int("port", option.Port),

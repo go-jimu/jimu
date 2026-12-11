@@ -1,4 +1,4 @@
-want: order/infrastructure imports github\.com/hibiken/asynq\. The task queue is reached outside internal/jimu
+want: order/infrastructure imports github\.com/hibiken/asynq\. The task queue is reached outside internal/pkg/runtime
 
 diff --git a/internal/business/order/infrastructure/reminder.go b/internal/business/order/infrastructure/reminder.go
 new file mode 100644

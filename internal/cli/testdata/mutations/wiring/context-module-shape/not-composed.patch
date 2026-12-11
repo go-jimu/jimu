@@ -10,13 +10,13 @@ index 7b3daa1..a76253c 100644
  
 -	"example.com/acme/shop/internal/business/billing"
  	"example.com/acme/shop/internal/business/order"
- 	"example.com/acme/shop/internal/jimu"
- 	"example.com/acme/shop/internal/jimu/connectrpc"
+ 	"example.com/acme/shop/internal/pkg/runtime"
+ 	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
 @@ -56,7 +55,6 @@ func application(option Option) fx.Option {
  		messagebus.Module,
  		task.Module,
  		order.Module,
 -		billing.Module,
- 		jimu.Lifecycle,
+ 		runtime.Lifecycle,
  		fx.StartTimeout(15*time.Second),
  		fx.StopTimeout(30*time.Second),

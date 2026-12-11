@@ -2,7 +2,7 @@
 
 The outbox runs a must-run Event Handler for every Domain Event recorded
 with the Aggregate's commit, after the commit and until it succeeds. With
-`internal/jimu/outbox` in the service, the `event.Dispatcher` every use case
+`internal/pkg/runtime/outbox` in the service, the `event.Dispatcher` every use case
 already dispatches to is the Outbox, so use cases stay as they are. The
 context adds the handlers. Write the angle-bracket names for the handler at
 hand.

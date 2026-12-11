@@ -1,9 +1,9 @@
-want: internal/jimu logs an error as a plain attribute
+want: internal/pkg/runtime logs an error as a plain attribute
 
-diff --git a/internal/jimu/hostname.go b/internal/jimu/hostname.go
+diff --git a/internal/pkg/runtime/hostname.go b/internal/pkg/runtime/hostname.go
 index 9ddfa2a..16cd5bd 100644
---- a/internal/jimu/hostname.go
-+++ b/internal/jimu/hostname.go
+--- a/internal/pkg/runtime/hostname.go
++++ b/internal/pkg/runtime/hostname.go
 @@ -3,8 +3,6 @@ package jimu
  import (
  	"log/slog"

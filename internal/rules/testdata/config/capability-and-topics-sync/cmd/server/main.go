@@ -3,11 +3,11 @@ package main
 
 import (
 	"example.com/svc/internal/business/notification"
-	"example.com/svc/internal/jimu/cache"
-	"example.com/svc/internal/jimu/messagebus"
-	"example.com/svc/internal/jimu/metrics"
-	"example.com/svc/internal/jimu/outbox"
-	"example.com/svc/internal/jimu/task"
+	"example.com/svc/internal/pkg/runtime/cache"
+	"example.com/svc/internal/pkg/runtime/messagebus"
+	"example.com/svc/internal/pkg/runtime/metrics"
+	"example.com/svc/internal/pkg/runtime/outbox"
+	"example.com/svc/internal/pkg/runtime/task"
 	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
@@ -29,7 +29,7 @@ var modules = []any{
 	outbox.Module,     // allowed
 	messagebus.Module, // allowed
 	task.Module,
-	metrics.Module, // want "metrics.Module runs in cmd/server and Option has no field of a type from example.com/svc/internal/jimu/metrics"
+	metrics.Module, // want "metrics.Module runs in cmd/server and Option has no field of a type from example.com/svc/internal/pkg/runtime/metrics"
 }
 
 func main() {}

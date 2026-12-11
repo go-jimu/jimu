@@ -1,4 +1,4 @@
-want: order/infrastructure imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/jimu
+want: order/infrastructure imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/pkg/runtime
 
 diff --git a/internal/business/order/infrastructure/announcer.go b/internal/business/order/infrastructure/announcer.go
 new file mode 100644

@@ -1,0 +1,25 @@
+want: internal/pkg/clients/payments is imported by the context order alone\. A client one context uses sits where every context shares it
+
+diff --git a/internal/pkg/clients/payments/payments.go b/internal/pkg/clients/payments/payments.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/clients/payments/payments.go
+@@ -0,0 +1,5 @@
++// Package payments is the client of the payment provider.
++package payments
++
++// Refund is the provider's record of a refund.
++type Refund struct{ ID string }
+diff --git a/internal/business/order/infrastructure/refund.go b/internal/business/order/infrastructure/refund.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/business/order/infrastructure/refund.go
+@@ -0,0 +1,6 @@
++package infrastructure
++
++import "example.com/acme/shop/internal/pkg/clients/payments"
++
++// refundID is the provider's ID of a refund.
++func refundID(r payments.Refund) string { return r.ID }

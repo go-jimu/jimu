@@ -12,6 +12,7 @@ const (
 	AreaExternal Area = "external"
 	AreaBusiness Area = "business"
 	AreaRuntime  Area = "runtime"
+	AreaClients  Area = "clients"
 	AreaPkg      Area = "pkg"
 	AreaCmd      Area = "cmd"
 	AreaGen      Area = "gen"
@@ -36,9 +37,12 @@ const (
 const BusinessDir = "internal/business"
 
 // RuntimeDir is the module-relative directory that holds the runtime modules.
-const RuntimeDir = "internal/jimu"
+const RuntimeDir = "internal/pkg/runtime"
 
-// PkgDir is the module-relative directory that holds code every layer imports.
+// ClientsDir is the module-relative directory that holds the clients of other systems several contexts share.
+const ClientsDir = "internal/pkg/clients"
+
+// PkgDir is the module-relative directory that holds the components the service reuses; a package there outside RuntimeDir and ClientsDir has the area AreaPkg.
 const PkgDir = "internal/pkg"
 
 // ContextDir returns the module-relative directory of the bounded context name.
@@ -69,6 +73,8 @@ func Classify(module, importPath string) Role {
 		return Role{Area: AreaGen, Sub: rest}
 	case rel == RuntimeDir || strings.HasPrefix(rel, RuntimeDir+"/"):
 		return Role{Area: AreaRuntime, Sub: strings.TrimPrefix(strings.TrimPrefix(rel, RuntimeDir), "/")}
+	case rel == ClientsDir || strings.HasPrefix(rel, ClientsDir+"/"):
+		return Role{Area: AreaClients, Sub: strings.TrimPrefix(strings.TrimPrefix(rel, ClientsDir), "/")}
 	case rel == PkgDir || strings.HasPrefix(rel, PkgDir+"/"):
 		return Role{Area: AreaPkg, Sub: strings.TrimPrefix(strings.TrimPrefix(rel, PkgDir), "/")}
 	case rel == BusinessDir || strings.HasPrefix(rel, BusinessDir+"/"):

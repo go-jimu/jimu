@@ -23,8 +23,17 @@ type Source struct {
 }
 
 // Target is the imported side of an import edge, classified by the project model; Blank marks an import for its side effects, such as a database driver registering itself.
+//
+// Uses names the first symbol the importing file uses of a package that
+// holds values beside code that does IO (project.HoldsValues) when that
+// symbol is no value; a file that uses its values alone imports a Target
+// without Categories. Via is the path of imports inside internal/pkg that
+// leads to the Target when the source reaches it through a shared
+// component.
 type Target struct {
 	Path       string
+	Uses       string
+	Via        []string
 	Recognised bool
 	Blank      bool
 	Role       project.Role
@@ -62,8 +71,14 @@ type packageRow struct {
 
 func (r importRow) message(s Source, t Target) string {
 	found := s.Rel + " imports " + t.Path
-	if r.found != nil {
+	switch {
+	case len(t.Via) > 0:
+		found = s.Rel + " imports " + strings.Join(t.Via, ", which imports ") + ", which imports " + t.Path
+	case r.found != nil:
 		found = r.found(s, t)
+	}
+	if t.Uses != "" {
+		found += " and uses " + t.Uses
 	}
 	g := r.Guidance
 	if r.guide != nil {
@@ -72,7 +87,11 @@ func (r importRow) message(s Source, t Target) string {
 	return Message(found, g)
 }
 
+// policies holds the rows of each import policy by rule ID, for the rules that apply them to what a package reaches through another.
+var policies = map[string][]importRow{}
+
 func importPolicy(id, doc string, rows []importRow, pkgRows []packageRow) func(*project.Model) *analysis.Analyzer {
+	policies[id] = rows
 	return func(m *project.Model) *analysis.Analyzer {
 		return &analysis.Analyzer{
 			Name:             analyzerName(id),
@@ -99,6 +118,7 @@ func runImportPolicy(pass *analysis.Pass, m *project.Model, rows []importRow, pk
 			}
 			t := target(m, path)
 			t.Blank = spec.Name != nil && spec.Name.Name == "_"
+			t = withUses(t, pass, []*ast.File{f.File})
 			checkImport(pass, spec, f.Source, t, rows)
 		}
 	}
@@ -133,6 +153,39 @@ func target(m *project.Model, path string) Target {
 		t.Foreign = c.Conventional() && !m.HasContext(c.Context)
 	}
 	return t
+}
+
+// withUses returns t as the files use it: without Categories when they use the values alone of a package that holds values beside code that does IO, and with Uses naming the first other symbol otherwise.
+func withUses(t Target, pass *analysis.Pass, files []*ast.File) Target {
+	if !project.HoldsValues(t.Path) || pass.TypesInfo == nil || t.Blank {
+		return t
+	}
+	if t.Uses = behaviourOf(pass, files, t.Path); t.Uses == "" {
+		t.Categories = nil
+	}
+	return t
+}
+
+// behaviourOf returns the first symbol of the package at path that files use and that is no value, as "pkg.Name", or "" when they use its values alone.
+func behaviourOf(pass *analysis.Pass, files []*ast.File, path string) string {
+	found := ""
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok || found != "" {
+				return found == ""
+			}
+			obj := pass.TypesInfo.Uses[id]
+			if obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != path {
+				return true
+			}
+			if s, ok := symbolOf(obj); ok && !project.IsValue(s) {
+				found = obj.Pkg().Name() + "." + s.Name
+			}
+			return true
+		})
+	}
+	return found
 }
 
 func inside(root, file string) bool {

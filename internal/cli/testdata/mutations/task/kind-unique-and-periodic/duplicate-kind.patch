@@ -156,7 +156,7 @@ index 197ddd8..d3a0f43 100644
  	"example.com/acme/shop/internal/business/order/application/query"
  	"example.com/acme/shop/internal/business/order/infrastructure"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
 +	"github.com/go-jimu/components/event/outbox"
  	"go.uber.org/fx"
  )

@@ -1,10 +1,10 @@
-want: internal/jimu/connectrpc imports example\.com/idl/gen/billing/v1/billingv1connect, an RPC contract from another module\. Shared runtime serves or calls an RPC contract
+want: internal/pkg/runtime/connectrpc imports example\.com/idl/gen/billing/v1/billingv1connect, an RPC contract from another module\. Shared runtime serves or calls an RPC contract
 
-diff --git a/internal/jimu/connectrpc/billing.go b/internal/jimu/connectrpc/billing.go
+diff --git a/internal/pkg/runtime/connectrpc/billing.go b/internal/pkg/runtime/connectrpc/billing.go
 new file mode 100644
 index 0000000..d9ac09b
 --- /dev/null
-+++ b/internal/jimu/connectrpc/billing.go
++++ b/internal/pkg/runtime/connectrpc/billing.go
 @@ -0,0 +1,14 @@
 +package connectrpc
 +

@@ -1,7 +1,7 @@
 # Idempotent use cases in the [[.Name]] context
 
 The Guard runs a use case once per request ID and replays its stored result
-to every retry. `internal/jimu/idempotency` provides `*idempotency.Guard`.
+to every retry. `internal/pkg/runtime/idempotency` provides `*idempotency.Guard`.
 Making a use case idempotent changes code the context already has, so every
 step here is an edit. Write the angle-bracket names for the use case at
 hand.

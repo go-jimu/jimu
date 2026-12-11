@@ -2,8 +2,9 @@
 
 Each context under `internal/business/<ctx>` has domain, application,
 infrastructure and transport, composed by the `fx.Module` of its root
-package; `internal/jimu` is the runtime every context shares, and
-`internal/pkg` holds generic code every layer imports. Dependencies
+package. `internal/pkg` holds what the contexts reuse: the runtime every
+context shares in `runtime`, the clients of other systems in `clients`,
+and components such as a clock in packages of their own. Dependencies
 point inward: domain states the business, application orchestrates over
 ports, infrastructure and transport adapt providers and protocols.
 Components contracts such as `transaction.Transactor` are the runtime
@@ -15,11 +16,16 @@ packages below a layer are named after what they own.
 An import against the inward direction shows a concept or port in the wrong
 layer. Which layer owns what the import reaches for? A business concept
 becomes a domain type, a capability a port that infrastructure implements.
-A context importing a package outside the contexts, `internal/jimu` and
-`internal/pkg` shares code that lacks an owner: a business concept moves
-into its context, runtime into `internal/jimu`, generic code such as a
-clock into `internal/pkg`.
-Application importing `internal/jimu` for a value, such as the caller a
+A context importing a package outside the contexts and `internal/pkg`
+shares code that lacks an owner: a business concept moves into its
+context, what the process starts into `internal/pkg/runtime`, a component
+such as a clock into `internal/pkg`. Infrastructure and transport also
+import the wire contract of another program of the module
+(`arch/program-boundary`).
+Application importing a client under `internal/pkg/clients` speaks that
+system's language in a use case: declare an Application Port and map the
+client's types in its adapter (see `arch/clients-library`).
+Application importing `internal/pkg/runtime` for a value, such as the caller a
 runtime module put in the context, reads what transport should pass:
 transport reads it and the command carries the context's own type:
 
@@ -31,11 +37,31 @@ err := h.app.CancelOrder(ctx, application.CancelOrder{OrderID: id, By: domain.Cu
 
 ## arch/domain-denylist
 
-Domain importing a driver, client, logger, contract or `internal/jimu`
+Domain importing a driver, client, logger, contract or `internal/pkg/runtime`
 describes how something happens instead of what the business needs. Which
 capability is the import standing in for? Name it as a domain port (see
 `ports`), translate contracts at the edge, and turn log lines into domain
 errors or events.
+The rule reads what a file uses of `net/http` and `log/slog`, which hold
+values beside the code that does IO. A domain whose business is HTTP, or a
+value that prints itself redacted, uses the values and is free:
+
+```go
+// domain: values of net/http and log/slog
+func Route(h http.Header, method string) int {
+	if method == http.MethodGet && h.Get("X-Tenant") != "" {
+		return http.StatusOK
+	}
+	return http.StatusForbidden
+}
+
+func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+```
+
+`http.Client`, `http.Handler`, `slog.Info` and the rest of the two packages
+do the IO, and the file that uses one is reported with its name. The call
+itself belongs behind a Port: the domain decides with the values, and an
+adapter in infrastructure sends the request.
 
 ## arch/core-no-contrib-or-sdk
 
@@ -55,7 +81,7 @@ adapter forming. Which existing adapter should this code go through?
 ## arch/entrypoint-and-runtime-isolation
 
 `cmd` or any package outside a context reaching into a layer package, or
-`internal/jimu` importing a context, puts context-specific code into shared
+`internal/pkg/runtime` importing a context, puts context-specific code into shared
 wiring. Which context owns it? Export
 it from that context's module, which registers it with the runtime. A
 message contract from another module, such as the identity contract its
@@ -63,17 +89,17 @@ issuer publishes, is the runtime's to use; an RPC contract from another
 module belongs to the context that serves it from transport or calls it
 through a Port adapter in infrastructure.
 
-## arch/pkg-generic
+## arch/pkg-shared
 
-`internal/pkg` holds generic code: every layer imports it, and it imports
-what domain may. Code is generic when it could be published as an
-open-source module unchanged: its names lie outside every context's
-ubiquitous language, it holds neither business values nor a company's
-defaults, and only an engineer would ask to change it. Is this generic, or
-a business concept under a general name? A clock and decimal arithmetic are
-generic. `Money`, with its rounding and currencies, is a domain type that
-wraps the arithmetic, one per context that has the concept, as each context
-declares its own `Actor`:
+`internal/pkg` holds what the service's packages reuse and decides nothing
+for the business. `runtime` and `clients` have sections of their own; this
+rule is about the other packages, which the service names: a clock the
+tests replace, decimal arithmetic, response helpers two transports share.
+Is this a shared component, or a business concept under a general name? A
+component's names lie outside every context's ubiquitous language and only
+an engineer would ask to change it. `Money`, with its rounding and
+currencies, is a domain type that wraps the arithmetic, one per context
+that has the concept, as each context declares its own `Actor`:
 
 ```go
 // internal/pkg/decimal
@@ -89,10 +115,28 @@ type Money struct {
 }
 ```
 
-Domain and application depend on such a package directly, and
-`internal/jimu` provides the value the process shares. An interface
-declared here is generic code rather than a Port, so a call on it may sit
-inside `Within`:
+A layer that imports a component is held to what the component imports, so
+which layers may use one follows from its imports and from nothing else.
+Domain and application import a clock or `decimal`; a helper built on
+`http.Client` serves transport and infrastructure, and a domain or
+application package that imports it is reported at that import, as if it
+imported `net/http`:
+
+```go
+// internal/pkg/httpx imports net/http and uses http.Client
+// internal/business/order/application
+import "example.com/shop/internal/pkg/httpx" // reported: application reaches net/http through it
+```
+
+Which layer needs the capability? Outer layers import the helper as it is.
+A use case that needs it declares an Application Port, and an adapter in
+infrastructure calls the helper.
+
+A component is a library: it exports a constructor and a module of
+`internal/pkg/runtime` provides the value the process has one of. A
+finding about fx moves that one declaration and leaves the package where
+it is. An interface declared here is a component rather than a Port, so a
+call on it may sit inside `Within`:
 
 ```go
 // internal/pkg/clock
@@ -105,12 +149,113 @@ type Application struct {
 	clock clock.Clock
 }
 
-// internal/jimu/jimu.go
+// internal/pkg/runtime/module.go
 fx.Provide(clock.NewSystem)
 ```
 
-A package that adapts a provider, logs, or uses fx moves to
-`internal/jimu`; a business concept moves into the context that owns it.
+That holds while the implementations stand beside the interface. A
+function of a runtime module, a client or an adapter that returns such an
+interface puts a provider behind it, and a call inside a transaction would
+then wait on another system. Does the capability need a provider, as a
+distributed lock or a sequence from a store does? Then it is a Port: each
+context that needs it declares it in its own terms, and its adapter uses
+the runtime module or the client:
+
+```go
+// internal/business/order/application
+type ReservationPort interface {
+	Hold(ctx context.Context, order domain.OrderID) (release func(), err error)
+}
+
+// internal/business/order/infrastructure
+type reservations struct{ redis *redis.Client }
+
+func NewReservations(c *redis.Client) application.ReservationPort { return reservations{redis: c} }
+```
+
+## arch/clients-library
+
+`internal/pkg/clients/<system>` holds a client of another system that has a
+model of its own, such as a payment provider or a code host, which the
+adapters of several contexts use. It speaks that system's language: wire
+types, signing, token exchange, calls. Whose words are these, the system's
+or a context's? The system's stay here, a name such as the provider's
+`Refund` included; a context's own type and every decision, such as when
+to refund, stay in the context. Each context declares its Port and maps
+the client's types in infrastructure, as it would map a generated
+contract:
+
+```go
+// internal/pkg/clients/payments: the provider's language
+type Client struct{ /* credential, http.Client */ }
+
+func New(o Option) *Client
+func (c *Client) Refund(ctx context.Context, r RefundRequest) (Refund, error)
+
+// internal/pkg/runtime/module.go: the one instance, with the credential
+fx.Provide(payments.New)
+
+// internal/business/billing/application
+type PaymentPort interface {
+	Refund(ctx context.Context, invoice domain.InvoiceID, amount domain.Money) error
+}
+
+// internal/business/billing/infrastructure: the translation
+type paymentAdapter struct{ client *payments.Client }
+
+func (a paymentAdapter) Refund(ctx context.Context, invoice domain.InvoiceID, amount domain.Money) error {
+	_, err := a.client.Refund(ctx, payments.RefundRequest{Reference: invoice.String(), Cents: amount.Cents()})
+	return oops.Wrap(err)
+}
+```
+
+A client imports libraries, shared components and other clients. A
+database, cache or broker client stays with the runtime module that opens
+it: what passes through those is the service's own, where a system reached
+from here has its own model.
+
+## arch/clients-shared
+
+A client under `internal/pkg/clients` that one context imports is that
+context's adapter to the system, sitting where every context shares it.
+Who owns the relationship to the system? When one context does and the
+others go through it, the client lives in that context's infrastructure,
+beside the adapter that uses it. When each context has its own dealings
+with the system, each declares its Port and the client stays shared; the
+finding goes away with the second context's adapter. Lint reads who
+imports the client, and the design decides who owns the relationship, so
+this rule is a warning.
+
+## arch/program-boundary
+
+A module holds one service and may hold other programs, each an entry
+under `cmd` with the code it runs: an agent the service uploads to a
+sandbox, a command-line client. An entry that composes a context or a
+runtime module is the service's. Which program runs this package? A
+package outside the contexts and `internal/pkg` that the service runs has
+none of the service's homes, and moves into one: `explain workflow` lists
+them. A package another program runs lives under a name of its own beside
+`internal/business`, and uses what it needs, since it has no layers:
+
+```text
+cmd/server            the service
+cmd/agent             another program
+internal/agent        its code: net, os/exec, net/http as it needs
+internal/agent/protocol   the wire contract both programs import
+```
+
+The two programs share the wire contract alone: a package of types and
+constants that imports what domain may. The service reads it from a Port
+adapter in infrastructure, a transport handler or a runtime module, and
+the other program imports libraries, shared components and clients,
+leaving the contexts and the runtime to the service. In the design the
+other program is another Bounded Context and the wire contract its
+Published Language.
+
+Code whose core is IO, such as the connection handling of a proxy, has no
+domain model for the layers to guard. It is written as such a program, or
+as an adapter, and a context keeps the decisions: which route, which
+tenant, which limit.
 
 ## arch/no-generic-package-names
 
@@ -165,7 +310,7 @@ order, err := h.app.PayOrder(ctx, cmd)
 
 `Start`, `Close` or `Shutdown` on a port leaks an adapter's runtime into a
 business capability. Who owns the connection behind the port? The runtime:
-register it in `internal/jimu` with `jimu.Contribute`, as the generated
+register it in `internal/pkg/runtime` with `runtime.Contribute`, as the generated
 runtime modules do, or with an fx hook. A handle
 a port method returns, such as a subscription, may have `Close`.
 

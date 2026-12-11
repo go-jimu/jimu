@@ -55,4 +55,4 @@ A decision that reads the attempt number or task ID behaves differently on
 a retry or a replay. Which business fact is the decision waiting for? Put
 it in the task payload or the aggregate's state, and read
 `task.ExecutionInfoFromContext` for logs and traces in transport and
-`internal/jimu`.
+`internal/pkg/runtime`.

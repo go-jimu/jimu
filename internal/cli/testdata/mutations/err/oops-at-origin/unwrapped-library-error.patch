@@ -1,9 +1,9 @@
 want: Validate returns the error time\.ParseDuration returns without oops
 
-diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
+diff --git a/internal/pkg/runtime/database/database.go b/internal/pkg/runtime/database/database.go
 index 6ed728b..abbab65 100644
---- a/internal/jimu/database/database.go
-+++ b/internal/jimu/database/database.go
+--- a/internal/pkg/runtime/database/database.go
++++ b/internal/pkg/runtime/database/database.go
 @@ -85,9 +85,7 @@ func (o Option) Validate() error {
  			Wrap(err)
  	}

@@ -106,7 +106,7 @@ func PlanCapability(ctx context.Context, req CapabilityRequest, tools Tools) (Ca
 	}
 	var missing []skeleton.Capability
 	for _, name := range resolved {
-		if layer, _ := skeleton.Lookup(name); !exists(req.Dir, "internal/jimu/"+layer.Package) {
+		if layer, _ := skeleton.Lookup(name); !exists(req.Dir, "internal/pkg/runtime/"+layer.Package) {
 			missing = append(missing, layer)
 		}
 	}
@@ -218,7 +218,7 @@ func (c Capability) plan(ctx context.Context, req CapabilityRequest, svc service
 	}
 	c.Plan.Preserve = []string{"go.mod", "go.sum"}
 	c.Get = gets(svc, text.requires)
-	c.Build = []string{"./" + path.Dir(ent.path), "./internal/jimu/..."}
+	c.Build = []string{"./" + path.Dir(ent.path), "./internal/pkg/runtime/..."}
 	return c, nil
 }
 

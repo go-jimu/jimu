@@ -9,7 +9,7 @@ index 8bb392f..c4b3e09 100644
  	"example.com/acme/shop/internal/business/billing/infrastructure"
  	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
 +	"example.com/acme/shop/internal/business/billing/transport/messagehandler"
- 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
  	"example.com/idl/gen/billing/v1/billingv1connect"
 +	"github.com/go-jimu/components/message"
  	"go.uber.org/fx"

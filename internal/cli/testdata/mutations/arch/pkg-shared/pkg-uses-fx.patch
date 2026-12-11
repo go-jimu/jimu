@@ -1,0 +1,21 @@
+want: internal/pkg/clock imports go\.uber\.org/fx\. A library wires itself.*move the fx declaration into a module of internal/pkg/runtime
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,13 @@
++// Package clock is where the service reads the time.
++package clock
++
++import (
++	"time"
++
++	"go.uber.org/fx"
++)
++
++// Module provides the clock from the package that declares it.
++var Module = fx.Module("pkg.clock", fx.Provide(func() func() time.Time {
++	return func() time.Time { return time.Now().UTC() }
++}))

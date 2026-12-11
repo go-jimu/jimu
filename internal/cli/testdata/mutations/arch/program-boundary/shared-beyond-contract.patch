@@ -1,0 +1,44 @@
+want: internal/agent/wire, which cmd/server and cmd/agent both run, imports net/http and uses http\.DefaultClient\. Two programs share code that does more than describe what passes between them
+
+diff --git a/cmd/agent/main.go b/cmd/agent/main.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/cmd/agent/main.go
+@@ -0,0 +1,6 @@
++// Command agent runs beside the workloads the service starts.
++package main
++
++import "example.com/acme/shop/internal/agent/wire"
++
++func main() { wire.Send("http://localhost") }
+diff --git a/internal/agent/wire/wire.go b/internal/agent/wire/wire.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/agent/wire/wire.go
+@@ -0,0 +1,12 @@
++// Package wire sends requests between the service and its agent.
++package wire
++
++import "net/http"
++
++// Send posts a request.
++func Send(url string) {
++	resp, err := http.DefaultClient.Get(url)
++	if err == nil {
++		_ = resp.Body.Close()
++	}
++}
+diff --git a/internal/business/order/infrastructure/agent.go b/internal/business/order/infrastructure/agent.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/business/order/infrastructure/agent.go
+@@ -0,0 +1,6 @@
++package infrastructure
++
++import "example.com/acme/shop/internal/agent/wire"
++
++// notifyAgent tells the agent an order changed.
++func notifyAgent(url string) { wire.Send(url) }

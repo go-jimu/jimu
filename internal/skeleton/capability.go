@@ -18,7 +18,7 @@ var ErrUnknownCapability = errors.New("unknown capability")
 // Capability is an optional layer on the base, named after its layer directory.
 type Capability struct {
 	Name string
-	// Package is the directory under internal/jimu the layer creates, whose presence means the service has the capability.
+	// Package is the directory under internal/pkg/runtime the layer creates, whose presence means the service has the capability.
 	Package string
 	Implies []string
 }

@@ -1,9 +1,9 @@
 want: log or error context key dsn names sensitive data
 
-diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
+diff --git a/internal/pkg/runtime/database/database.go b/internal/pkg/runtime/database/database.go
 index 6ed728b..8710526 100644
---- a/internal/jimu/database/database.go
-+++ b/internal/jimu/database/database.go
+--- a/internal/pkg/runtime/database/database.go
++++ b/internal/pkg/runtime/database/database.go
 @@ -126,9 +126,7 @@ func NewMySQLDriver(
  	}
  	pool, err := otelsql.Open("mysql", dsn, tracing(tracerProvider)...)

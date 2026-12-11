@@ -1,0 +1,15 @@
+want: internal/pkg/clients/payments imports example\.com/acme/shop/internal/pkg/runtime/telemetry\. A client of another system depends on the service that uses it
+
+diff --git a/internal/pkg/clients/payments/payments.go b/internal/pkg/clients/payments/payments.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/clients/payments/payments.go
+@@ -0,0 +1,7 @@
++// Package payments is the client of the payment provider.
++package payments
++
++import "example.com/acme/shop/internal/pkg/runtime/telemetry"
++
++// Propagator carries the trace a call belongs to.
++var Propagator = telemetry.Propagator

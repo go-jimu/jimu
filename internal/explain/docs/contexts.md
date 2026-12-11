@@ -39,7 +39,7 @@ func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.M
 The adapter's client is provided where the calling context is composed.
 With both contexts in one process it takes the in-process transport, which
 reaches the owner's registered handler, interceptors included, without the
-listener; `server` is `connectrpc.Server` of `internal/jimu`:
+listener; `server` is `connectrpc.Server` of `internal/pkg/runtime`:
 
 ```go
 fx.Provide(func(server connectrpc.Server) billingv1connect.BillingServiceClient {

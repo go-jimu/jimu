@@ -50,7 +50,7 @@ func TestReadDescribesTheServiceWithoutNamingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pkg := range []string{"task", "outbox"} {
-		if err := os.MkdirAll(filepath.Join(dir, "internal", "jimu", pkg), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, "internal", "pkg", "runtime", pkg), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -9,16 +9,16 @@ index 7b3daa1..29ede12 100644
  	"example.com/acme/shop/internal/business/billing"
  	"example.com/acme/shop/internal/business/order"
 +	orderinfrastructure "example.com/acme/shop/internal/business/order/infrastructure"
- 	"example.com/acme/shop/internal/jimu"
- 	"example.com/acme/shop/internal/jimu/connectrpc"
- 	"example.com/acme/shop/internal/jimu/database"
+ 	"example.com/acme/shop/internal/pkg/runtime"
+ 	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
+ 	"example.com/acme/shop/internal/pkg/runtime/database"
 @@ -56,6 +57,7 @@ func application(option Option) fx.Option {
  		messagebus.Module,
  		task.Module,
  		order.Module,
 +		fx.Provide(orderinfrastructure.NewOrderRepository),
  		billing.Module,
- 		jimu.Lifecycle,
+ 		runtime.Lifecycle,
  		fx.StartTimeout(15*time.Second),
 diff --git a/internal/business/order/order.go b/internal/business/order/order.go
 index 197ddd8..b786c36 100644
