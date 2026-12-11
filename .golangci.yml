@@ -36,6 +36,11 @@ linters:
         linters:
           - gosec
         text: G304
+      # census runs the jimu binaries it built on the services its caller names.
+      - path: internal/census/
+        linters:
+          - gosec
+        text: G204|G304
 
 formatters:
   enable:

@@ -51,6 +51,14 @@ else
 		JIMU_TEMPLATE="$$dir/mysql:$$dir/postgresql" go test -count=1 -run TestSkeletonFollowsTemplate ./internal/create/
 endif
 
+# census runs the released jimu BASE and the working tree over each service
+# checkout in SERVICES and prints, per service, the findings that appeared and
+# went and its exemptions. It runs before a release; it needs the network for
+# BASE, so verify leaves it out.
+.PHONY: census
+census:
+	@go run ./internal/census -base "$(BASE)" $(abspath $(SERVICES))
+
 # verify is the definition of done for a change.
 .PHONY: verify
 verify: test vet lint

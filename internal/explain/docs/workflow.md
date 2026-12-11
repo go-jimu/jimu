@@ -15,8 +15,6 @@ is written.
   <outbox|idempotency|messaging|tasks> --context <name>`. It adds the
   capability to the service when it is missing and prints a guide to using
   it in that context.
-- Event handlers, message handlers, tasks and further use cases are written
-  by hand, following that guide.
 
 ## Done
 
@@ -66,10 +64,6 @@ error remains, 1 on errors, 2 on a usage or environment problem.
 
 ## Upgrading jimu
 
-A full run of `go tool
-jimu lint ./...` asks the module proxy and warns (`health/stale-deps`) when
-jimu has a newer release, naming the version.
-
 - Upgrade in a change of its own: `go get github.com/go-jimu/jimu@<version>`,
   then `go tool jimu lint ./...`.
 - The newer rules may report what the older ones missed, and an exemption
@@ -80,8 +74,10 @@ jimu has a newer release, naming the version.
 
 ## Feedback
 
-When jimu is wrong, falls short or helps, say so: `go tool jimu feedback
-<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue.
+A finding you accept, fix. One you take for wrong is a `problem`; one whose
+conforming form you are still looking for is a `question`. Send either, an
+`idea` or `praise` with `go tool jimu feedback <kind>`, also when you record
+an exemption or reshape code to quiet a rule.
 
 ## Exemptions
 

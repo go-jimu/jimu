@@ -41,14 +41,31 @@ type Section struct {
 	Prompt string
 }
 
+const (
+	leadPrompt = "<why the code has this shape: an earlier finding of another rule, a guide or generated code it followed; `nothing` when it was your first form>"
+	pastPrompt = "<what the service does today: the code you changed to quiet the finding, the entry in `jimu.lint.json`, or `blocked`>"
+)
+
 // Kinds lists every kind of feedback in the order jimu feedback lists them.
 var Kinds = []Kind{
 	{
-		Name: "problem", Summary: "A problem is something jimu did wrong or made hard: a lint finding on correct code, a violation no rule reports, generated code that fails, a message or document that misleads.",
+		Name: "problem", Summary: "A problem is something jimu did wrong or made hard: a lint finding on correct code, a violation no rule reports, generated code that fails, a message or document that misleads. A finding you accept whose conforming form you could not find is a question.",
 		Sections: []Section{
 			{"What happened", "<the command you ran, the rule ID for a lint finding, and what jimu printed>"},
 			{"What you expected", "<what jimu should have done, and why>"},
+			{"What led here", leadPrompt},
+			{"How you got past it", pastPrompt},
 			{"Reproduce", "<the smallest steps from `jimu new`, in generic names>"},
+		},
+	},
+	{
+		Name: "question", Summary: "A question is a finding you accept whose conforming form you could not find: the rule is right, and its message and `go tool jimu explain <rule>` leave open how to write your case.",
+		Sections: []Section{
+			{"What you are building", "<the case in generic names: which contexts, which layer, what the code has to do>"},
+			{"The finding", "<the rule ID and what jimu printed>"},
+			{"What you tried", "<each form you wrote and what jimu, the compiler or the design said to it>"},
+			{"What led here", leadPrompt},
+			{"How you got past it", pastPrompt},
 		},
 	},
 	{

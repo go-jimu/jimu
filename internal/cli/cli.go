@@ -46,7 +46,7 @@ var commands = []command{
 	{name: "new", summary: "Create a service from the embedded skeleton.", run: runNew},
 	{name: "add", summary: "Add a bounded context or a capability to the service.", run: runAdd},
 	{name: "lint", summary: "Check the service against the go-jimu conventions.", run: runLint},
-	{name: "feedback", summary: "Print how to send a problem, an idea or praise to go-jimu/jimu.", run: runFeedback},
+	{name: "feedback", summary: "Print how to send a problem, a question, an idea or praise to go-jimu/jimu.", run: runFeedback},
 	{name: "explain", summary: "Explain a rule, a rule group, a design document or a topic.", run: runExplain},
 }
 

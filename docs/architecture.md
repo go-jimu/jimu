@@ -50,7 +50,7 @@ flowchart LR
 | `go tool jimu add context <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu add capability <capability> [--context <name>]` | Add `outbox`, `idempotency`, `messaging` or `tasks` to a service that lacks it, and with `--context` print how that context uses it |
 | `go tool jimu lint ./...` | Check the service against the rules |
-| `go tool jimu feedback [problem \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
+| `go tool jimu feedback [problem \| question \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
 | `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
 
 Upgrading jimu is a dependency PR in the service:
@@ -60,7 +60,8 @@ Upgrading jimu is a dependency PR in the service:
 
 All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
 `render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
-`project`, `explain` (with the embedded documents), `feedback` and `usage`.
+`project`, `explain` (with the embedded documents), `feedback` and `usage`,
+and `census`, a program of its own that `make census` runs.
 `contract`
 loads an external contract for `add --contract` with `go list`
 (`go/packages`). `usage` marks the errors every command exits 2 on; every
@@ -413,8 +414,24 @@ too easily and a reviewer sees too rarely.
 
 ## Feedback
 
-`feedback` closes the loop from a service back to jimu: a problem, an idea
-or praise becomes an issue on go-jimu/jimu.
+`feedback` closes the loop from a service back to jimu: a problem, a
+question, an idea or praise becomes an issue on go-jimu/jimu.
+
+- The kind follows what the caller makes of a finding. A finding it
+  accepts, it fixes. A finding it takes for wrong is a `problem`. A finding
+  it accepts without knowing the form that satisfies the rule is a
+  `question`: the first three issues from a service each ended by asking
+  `explain` for the recommended form, and each had to call itself a false
+  positive to be filed (go-jimu/jimu#57, #58, #59). A question is answered
+  in `explain` or the skeleton, a problem in a rule, so they are counted
+  apart.
+- A `problem` and a `question` also ask how the caller got past the
+  finding and what led to the code it reports. A service that restates an
+  interface, moves code or records an exemption to quiet a rule leaves no
+  trace otherwise, and the rule that pushed it there is seldom the one that
+  reports: in #58 `arch/layer-direction` kept application from a clock, the
+  service restated it as an interface, and `tx/no-external-io-in-within`
+  reported that.
 
 - jimu prints and the caller sends. The caller is mostly an agent, which
   has `gh` and the person's consent to ask for; jimu has neither, takes no
@@ -432,6 +449,29 @@ or praise becomes an issue on go-jimu/jimu.
   issue once the person it works for agrees.
 - Without a kind it lists the kinds. `--json` gives the kind, repository,
   title, body and guide as one object.
+
+### Census
+
+Feedback carries what a caller chose to say. `make census` reads the rest
+from the services themselves: it runs the released jimu `BASE` and the
+working tree over each service in `SERVICES`, and prints per service the
+findings that appeared and those that went, by rule, and the entries of
+its `jimu.lint.json` with their reasons.
+
+- It answers what an issue cannot: whether a change fixed the service that
+  reported it, what a new rule reports on code written without it, and
+  which findings a service lives with. An exemption's `reason` is feedback
+  the service already wrote.
+- It runs before a release, over the template and every service at hand.
+  A finding that appeared is expected, the service's next upgrade, or a
+  defect of the change; the pull request says which. One service is one
+  style, so a rule drawn from one service is held against the others
+  before it is released.
+- The services are local checkouts and the report stays on the machine:
+  `SERVICES` is given on the command line, and nothing of it enters the
+  repository or the pull request beyond counts by rule.
+- After a release the template moves to it in a change of its own, so the
+  code the skeleton follows is held to the current rules.
 
 ## Dependency health
 
@@ -528,6 +568,7 @@ real MySQL or PostgreSQL through its catalog in the skeleton's integration tests
 | Golden | `new` output for every capability combination on each database, stored as txtar |
 | End to end | on each database, `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
 | add | on each database, `new` with every capability → `add context` (local proto) and `add context --contract` against a test IDL module → the same checks; `add context` exit codes on a service that does not build and on an unsupported contract; `new` without capabilities → `add capability` for each capability → the same checks; a golden file per context and per capability on each database pins what `add` writes and the guide |
+| Census | `make census BASE=<version> SERVICES="<dir> ..."`: the findings of the working tree against those of a released jimu on real services, before a release ([Census](#census)) |
 | Follow | `make follow`: the skeleton with every capability on each database against the template commits `TEMPLATE_REF` (MySQL) and `TEMPLATE_REF_POSTGRESQL` pin, on every pull request; daily against the template's `master` and `postgresql` branches |
 | Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL or PostgreSQL (testcontainers) on each branch, and `make vulncheck` |
 

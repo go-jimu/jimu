@@ -25,6 +25,11 @@ go-jimu/jimu#58).
   a context's ubiquitous language. `docs/principles.md` restates why
   contexts share no kernel, and where a business fact, an identifier and a
   value object such as Money go.
+- Added: `jimu feedback question`, for a finding the caller accepts whose
+  conforming form it could not find; it is answered in `explain` or the
+  skeleton, where a `problem` is answered in a rule. A `problem` and a
+  `question` also ask what led to the reported code and how the service got
+  past the finding, so a reshaped interface or an exemption reaches jimu.
 - Changed: `err/oops-at-origin` checks one thing: a library's error
   becomes an `oops` error where the module first takes it over. It leaves
   every later `oops.Wrap`, since `oops` merges the context of each wrap and

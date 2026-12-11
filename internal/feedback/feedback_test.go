@@ -88,7 +88,7 @@ func TestReadOutsideAServiceKnowsJimuAlone(t *testing.T) {
 
 func TestLookupRefusesAnUnknownKind(t *testing.T) {
 	_, err := feedback.Lookup("bug")
-	if !errors.Is(err, usage.ErrUsage) || !strings.Contains(err.Error(), "choose from problem, idea, praise") {
+	if !errors.Is(err, usage.ErrUsage) || !strings.Contains(err.Error(), "choose from problem, question, idea, praise") {
 		t.Fatalf("error = %v, want a usage error that lists the kinds", err)
 	}
 }
