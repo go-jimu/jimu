@@ -69,17 +69,18 @@ var entrypointAndRuntimeIsolation = Rule{
 	}, nil),
 }
 
-const pkgPrinciple = "internal/pkg holds layer-neutral code, free of business meaning and of providers, which every layer imports"
+const pkgPrinciple = "internal/pkg holds generic code, which a service of any other business could use unchanged and every layer imports"
 
-var pkgLayerNeutral = Rule{
-	ID:        "arch/pkg-layer-neutral",
+var pkgGeneric = Rule{
+	ID:        "arch/pkg-generic",
 	Kind:      KindDesign,
-	Checks:    "`internal/pkg` holds code every layer imports, so it imports what domain may: its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; the contexts, `internal/jimu`, `cmd`, contracts, `go-jimu/contrib`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, broker or OTel SDKs belong elsewhere; `arch/provider-placement` reports fx and the storage, cache, Kafka and task queue clients; a test support package (`*test`) is exempt",
+	Checks:    "`internal/pkg` holds generic code, which every layer imports. It imports what domain may: its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; the contexts, `internal/jimu`, `cmd`, contracts, `go-jimu/contrib`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, broker or OTel SDKs belong elsewhere, and `arch/provider-placement` reports fx and the storage, cache, Kafka and task queue clients. A full run also holds its exported types to names that every context's `domain` leaves free, since a name a domain declares belongs to that context's ubiquitous language; a test support package (`*test`) is exempt",
 	Severity:  SeverityError,
-	Mechanism: MechImport,
-	Cost:      CostSyntax,
-	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/pkg-layer-neutral", "internal/pkg imports what domain may.", exceptTestSupport([]importRow{
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	Scope:     ScopeGlobal,
+	Global:    &Global{Run: runPkgNamesOutsideDomain},
+	Analyzer: withTypeNames(importPolicy("arch/pkg-generic", "internal/pkg holds generic code.", exceptTestSupport([]importRow{
 		{
 			from: inArea(project.AreaPkg),
 			to: func(_ Source, t Target) bool {
@@ -106,7 +107,7 @@ var pkgLayerNeutral = Rule{
 				Change:    "Move the package into internal/jimu, where the runtime adapts providers, and leave in internal/pkg the interface and the code that stand on value and algorithm libraries alone",
 			},
 		},
-	}), nil),
+	}), nil)),
 }
 
 var testCodeIsolation = Rule{

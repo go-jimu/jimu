@@ -1,0 +1,16 @@
+want: internal/pkg/sales declares Order, a name the domain of order declares too\. The name belongs to a context's ubiquitous language
+
+diff --git a/internal/pkg/sales/sales.go b/internal/pkg/sales/sales.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/pkg/sales/sales.go
+@@ -0,0 +1,8 @@
++// Package sales holds what several contexts read of an order.
++package sales
++
++// Order is the order every context reads.
++type Order struct {
++	ID     string
++	Status string
++}

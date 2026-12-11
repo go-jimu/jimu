@@ -3,7 +3,7 @@
 Each context under `internal/business/<ctx>` has domain, application,
 infrastructure and transport, composed by the `fx.Module` of its root
 package; `internal/jimu` is the runtime every context shares, and
-`internal/pkg` holds layer-neutral code every layer imports. Dependencies
+`internal/pkg` holds generic code every layer imports. Dependencies
 point inward: domain states the business, application orchestrates over
 ports, infrastructure and transport adapt providers and protocols.
 Components contracts such as `transaction.Transactor` are the runtime
@@ -17,8 +17,8 @@ layer. Which layer owns what the import reaches for? A business concept
 becomes a domain type, a capability a port that infrastructure implements.
 A context importing a package outside the contexts, `internal/jimu` and
 `internal/pkg` shares code that lacks an owner: a business concept moves
-into its context, runtime into `internal/jimu`, layer-neutral code such as
-a clock into `internal/pkg`.
+into its context, runtime into `internal/jimu`, generic code into
+`internal/pkg`.
 Application importing `internal/jimu` for a value, such as the caller a
 runtime module put in the context, reads what transport should pass:
 transport reads it and the command carries the context's own type.
@@ -54,14 +54,18 @@ issuer publishes, is the runtime's to use; an RPC contract from another
 module belongs to the context that serves it from transport or calls it
 through a Port adapter in infrastructure.
 
-## arch/pkg-layer-neutral
+## arch/pkg-generic
 
-`internal/pkg` is free of business meaning and of providers, so every layer
-imports it and it imports what domain may. Does the package run or adapt
-something, or state a business concept? Runtime moves to `internal/jimu`,
-the concept to its context. A runtime module provides its values
-(`fx.Provide(clock.NewSystem)`); an interface declared here is layer-neutral
-code rather than a Port.
+`internal/pkg` holds generic code: every layer imports it, and it imports
+what domain may. Code is generic when it could be published as an
+open-source module unchanged: its names lie outside every context's
+ubiquitous language, it holds neither business values nor a company's
+defaults, and only an engineer would ask to change it. Is this generic, or
+a business concept under a general name? Decimal arithmetic is generic;
+`Money`, with its rounding and currencies, is a domain type wrapping it, one
+per context, like each context's own `Actor`. `internal/jimu` provides its
+values (`fx.Provide(clock.NewSystem)`); an interface here is generic code
+rather than a Port.
 
 ## arch/no-generic-package-names
 

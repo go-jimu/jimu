@@ -20,8 +20,7 @@ is written.
 
 ## Done
 
-A change is done when `make verify` passes: code generation, tests, vet
-and `go tool jimu lint ./...`. When SQL, the schema or a repository
+A change is done when `make verify` passes. When SQL, the schema or a repository
 changed, `make integration` passes too.
 
 ## Judgment calls
@@ -54,10 +53,9 @@ checks. A diagnostic is a design signal:
 ```
 
 That is a design rule. A contract rule guards the correct use of a go-jimu
-component and reads `<found>. <runtime consequence>. <change>. See go doc
-<package> <Symbol>.`: the component's go doc states the contract. A style
-rule guards a house convention and reads `<found>. <convention and its
-reason>. <change>.`, explained in `go tool jimu explain style`.
+component and ends in `See go doc <package> <Symbol>`, where the component
+states its contract; a style rule guards a house convention, explained in
+`go tool jimu explain style`.
 An `error` fails lint and a `warning` informs; fix both in the change that
 introduced them. On a service with many findings, such as the first run on
 existing code, `--summary` prints one line per rule and directory with its
@@ -68,7 +66,7 @@ error remains, 1 on errors, 2 on a usage or environment problem.
 
 ## Upgrading jimu
 
-The pin in `go.mod` moves when someone moves it. A full run of `go tool
+A full run of `go tool
 jimu lint ./...` asks the module proxy and warns (`health/stale-deps`) when
 jimu has a newer release, naming the version.
 
@@ -83,8 +81,7 @@ jimu has a newer release, naming the version.
 ## Feedback
 
 When jimu is wrong, falls short or helps, say so: `go tool jimu feedback
-<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue,
-with the title, the body to fill in and the `gh` commands.
+<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue.
 
 ## Exemptions
 

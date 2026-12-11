@@ -3,7 +3,7 @@
 ## v0.5.0
 
 A service keeps its runtime in `internal/jimu`, and `internal/pkg` holds
-layer-neutral code every layer imports (go-jimu/template#67,
+generic code every layer imports (go-jimu/template#67,
 go-jimu/jimu#58).
 
 - Changed: the runtime moves from `internal/pkg` to `internal/jimu`, and its
@@ -15,11 +15,16 @@ go-jimu/jimu#58).
 - Changed: `internal/pkg` holds code free of business meaning and of
   providers, such as a clock the tests replace. Every layer imports it,
   domain and application included, so an interface declared there is
-  layer-neutral code rather than a Port, and
+  generic code rather than a Port, and
   `tx/no-external-io-in-within` leaves a call on it inside `Within`.
-- Added: `arch/pkg-layer-neutral`: `internal/pkg` imports what domain may,
-  and leaves the contexts, `internal/jimu`, contracts, loggers and clients
-  to the packages that own them.
+- Added: `arch/pkg-generic`: `internal/pkg` holds generic code, which
+  could be published as an open-source module unchanged. It imports what
+  domain may, leaving the contexts, `internal/jimu`, contracts, loggers and
+  clients to the packages that own them, and a full run reports an exported
+  type there that carries the name of a domain type: that name belongs to
+  a context's ubiquitous language. `docs/principles.md` restates why
+  contexts share no kernel, and where a business fact, an identifier and a
+  value object such as Money go.
 - Changed: `err/oops-at-origin` checks one thing: a library's error
   becomes an `oops` error where the module first takes it over. It leaves
   every later `oops.Wrap`, since `oops` merges the context of each wrap and

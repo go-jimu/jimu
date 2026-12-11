@@ -87,7 +87,7 @@ func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 			out = append(out, Finding{Position: mf.Package, Message: Message(rel+" exports no Module", Guidance{
 				Design:    "The package sits in the shared runtime without a module, so its runtime role is unclear and every entry leaves it out",
 				Principle: runtimeModulePrinciple,
-				Change:    "Export a Module that provides the package's runtime and compose it from jimu.Module or the entry, or move layer-neutral code to internal/pkg and a business concept to the context that owns it",
+				Change:    "Export a Module that provides the package's runtime and compose it from jimu.Module or the entry, or move generic code to internal/pkg and a business concept to the context that owns it",
 			})})
 		case hasEntry && !composed[path]:
 			out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{

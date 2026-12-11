@@ -23,7 +23,7 @@ func (t *Terminator) Terminate(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		_ = t.clock.Now() // allowed: a clock of internal/pkg is layer-neutral code, read after the gate
+		_ = t.clock.Now() // allowed: a clock of internal/pkg is generic code, read after the gate
 		return t.orders.Save(ctx, order)
 	})
 }

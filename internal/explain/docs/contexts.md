@@ -38,8 +38,7 @@ func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.M
 
 In one process the adapter's client takes
 `connect.NewClient(connectinprocess.New(server.Registry()))`, which reaches
-the owner's registered handler without the listener; across processes it
-takes a `connecthttp` transport, and the adapter stays as it is.
+the owner's handler without the listener.
 
 ## arch/context-isolation
 
@@ -47,7 +46,10 @@ An import of another context's package borrows its model. Does this context
 need an answer from the other, or a reaction to something that happened
 there? An answer is a Port with its adapter in infrastructure, a reaction is
 an integration message, and a shared value type is modelled in each context.
-A task contract stays with its owner.
+A task contract stays with its owner. A fact several contexts change
+together, such as a set of providers, is published in its owner's contract
+and mapped by each caller's adapter, which rejects an unknown value; another
+context's ID crosses as an opaque value.
 
 ## arch/contract-visibility
 
@@ -71,8 +73,7 @@ Application Port may still reach the same authority.
 A generated `...Handler` interface held outside the transport that
 implements it and the root package that registers it is a contract called
 as a Go value. Does the caller need the contract, or the code behind it? The
-contract: depend on the generated `...Client` in a Port adapter (see
-`ports`).
+contract: its adapter depends on the generated `...Client`.
 
 ## proto/layout-and-no-internal
 

@@ -153,7 +153,7 @@ var layerDirection = Rule{
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; layer-neutral code, such as a clock, moves to internal/pkg, which every layer imports, and the command carries what transport read from a runtime module",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; generic code, such as a clock, moves to internal/pkg, which every layer imports, and the command carries what transport read from a runtime module",
 			},
 		},
 		{
@@ -181,8 +181,8 @@ var layerDirection = Rule{
 			},
 			Guidance: Guidance{
 				Design:    "The context depends on code outside every context, internal/jimu and internal/pkg, so a concept the contexts share is missing an owner",
-				Principle: "contexts share runtime through internal/jimu, layer-neutral code through internal/pkg and business concepts through contracts, and each owns the rest of its code",
-				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/jimu, and layer-neutral code, such as a clock, into internal/pkg",
+				Principle: "contexts share runtime through internal/jimu, generic code through internal/pkg and business concepts through contracts, and each owns the rest of its code",
+				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/jimu, and generic code, such as a clock, into internal/pkg",
 			},
 		},
 	}, nil),
@@ -212,7 +212,7 @@ var domainDenylist = Rule{
 		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaRuntime)), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; layer-neutral code, such as a clock, moves to internal/pkg, which domain imports",
+			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; generic code, such as a clock, moves to internal/pkg, which domain imports",
 		}},
 		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool { return toContract(s, t) && !otherTask(s, t) }, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",

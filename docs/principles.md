@@ -145,31 +145,59 @@ What lint expects of a service, independent of the directories `new` and
   neither runtime nor business, the rules kept application from it, and
   the service restated it as an Application interface that the transaction
   rules took for a Port to another system (go-jimu/jimu#58).
-- **Layer-neutral code: `internal/pkg`.** It holds code with no business
-  meaning and no provider behind it, which every layer imports, domain and
-  application included: a clock the tests replace, an algorithm several
-  contexts use. So that domain may import it, it imports what domain may:
-  value and algorithm libraries and its own packages, and none of the
-  contexts, `internal/jimu`, contracts, loggers, clients, drivers or fx. A
-  runtime module provides what the process needs one of, such as
+- **Generic code: `internal/pkg`.** It holds generic code, which every
+  layer imports, domain and application included: a clock the tests
+  replace, decimal arithmetic. Code is generic when it could be published
+  as an open-source module unchanged. Four tests say the same thing: its
+  names lie outside every context's ubiquitous language; it holds neither
+  business values nor a company's defaults; only an engineer would ask to
+  change it; and a service of another business could use it as it is. So
+  that domain may import it, it imports what domain may: value and
+  algorithm libraries and its own packages, and none of the contexts,
+  `internal/jimu`, contracts, loggers, clients, drivers or fx. A runtime
+  module provides what the process needs one of, such as
   `fx.Provide(clock.NewSystem)`. An interface declared here is no Port: a
   Port names another context or system and lives in `domain` or
-  `application`. A business concept stays out of it and belongs to the
-  context that owns it (other contexts reach it through that context's
-  contract); a format shared across services belongs to a contract in the
-  IDL repository. There is no shared kernel between contexts, for two
-  reasons. Agents write the code, and a place for what two contexts both
-  use becomes where every such thing goes, so the boundary between
-  contexts wears away from there. And a value small enough to share is
-  small enough to repeat: two contexts each holding a two-field type
-  repeat code, and not a business meaning they must change together
-  (go-jimu/jimu#31). The import rule keeps providers and the runtime out of
-  `internal/pkg`; no check tells a business concept from a tool, so this
-  document states the line and the review of a service holds it. A value
-  the runtime puts in the context, such as the caller behind
-  `PersonFrom(ctx)`, stays with the runtime module that puts it there:
-  transport reads it and passes it in the command, so a use case's
-  signature shows its inputs.
+  `application`. It stays small and free of dependencies, because a
+  context split into its own service takes a copy of it.
+- **No shared kernel.** A business concept belongs to the context that
+  owns it. Shared Kernel answers a problem this convention does not have
+  and costs what it expects to need: it spares two teams the translation
+  between their models, while a service has one team and its contexts
+  already translate at a contract, in one process too; and it is the first
+  thing to undo when a context becomes a service. Agents write the code,
+  and they merge by name: in a service of three contexts, five of the six
+  type names that two domains both declared (`Actor`, `Permission`,
+  `Party` among them) named different models, each with the fields and
+  methods its context needs. The same name is not the same model, which is
+  what a Bounded Context means, so each context declares its own type and
+  the repetition is the translation at its boundary. This replaces the
+  earlier reason, that a value small enough to share is small enough to
+  repeat: size is the wrong measure, since large generic code is shared
+  and a one-line business rule is not (go-jimu/jimu#31).
+  - A value object with a business name stays in each context that has
+    the concept, and wraps the generic part: `internal/pkg` holds decimal
+    arithmetic, and a context's `Money` adds the rounding, the currencies
+    and the sign its business allows. Admitting `Money` by name would be
+    the precedent for `Actor`.
+  - A business fact several contexts must change together, such as a set
+    of supported providers, has one owner: the upstream context publishes
+    it in its contract, and a downstream adapter maps it into its own type
+    and fails on a value it does not know. A set no context owns gets an
+    owner named, or stays repeated.
+  - An identifier of another context's Aggregate, such as a user ID,
+    crosses as an opaque value of the owner's contract, and each context
+    wraps it in its own type.
+  - A value the runtime puts in the context, such as the caller behind
+    `PersonFrom(ctx)`, stays with the runtime module that puts it there:
+    transport reads it and passes it in the command, so a use case's
+    signature shows its inputs.
+  - `arch/pkg-generic` holds the first test: a type of `internal/pkg`
+    named as a domain type is reported. The other tests
+    have no check that reads them, so this document states them and the
+    review of a service holds them. A list of the packages `internal/pkg`
+    may hold would make each new one a reviewed act; it is left out while
+    the name check shows whether agents need it.
 - **The database.** A service has one transactional database, MySQL or
   PostgreSQL: a use case commits its Aggregates, the outbox, the
   idempotency records and the inbox in one local transaction, which one

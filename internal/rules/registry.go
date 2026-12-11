@@ -15,7 +15,7 @@ var registry = []Rule{
 	contractVisibility,
 	entrypointAndRuntimeIsolation,
 	runtimeModules,
-	pkgLayerNeutral,
+	pkgGeneric,
 	noGenericPackageNames,
 	testCodeIsolation,
 	noRawDBInBusiness,
