@@ -36,13 +36,45 @@ func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.M
 }
 ```
 
+The adapter's client is provided where the calling context is composed.
+With both contexts in one process it takes the in-process transport, which
+reaches the owner's registered handler, interceptors included, without the
+listener; `server` is `connectrpc.Server` of `internal/jimu`:
+
+```go
+fx.Provide(func(server connectrpc.Server) billingv1connect.BillingServiceClient {
+	return billingv1connect.NewBillingServiceClient(
+		connect.NewClient(connectinprocess.New(server.Registry())))
+})
+```
+
+When the owner becomes its own service, this function takes a `connecthttp`
+transport to its address, and the Port and its adapter stay as they are.
+
 ## arch/context-isolation
 
 An import of another context's package borrows its model. Does this context
 need an answer from the other, or a reaction to something that happened
-there? An answer is a Port with its adapter in infrastructure, a reaction is
-an integration message, and a shared value type is modelled in each context.
-A task contract stays with its owner.
+there? An answer is a Port with its adapter in infrastructure (see `ports`),
+a reaction is an integration message, and a shared value type is modelled in
+each context.
+A task contract stays with its owner. A fact several contexts change
+together, such as a set of providers, is published in its owner's contract
+and mapped by each caller's adapter, which rejects an unknown value; another
+context's ID crosses as an opaque value each context wraps in its own type.
+
+```go
+// infrastructure adapter of the calling context
+func providerOf(p catalogv1.Provider) (domain.Provider, error) {
+	switch p {
+	case catalogv1.Provider_PROVIDER_ALPHA:
+		return domain.ProviderAlpha, nil
+	case catalogv1.Provider_PROVIDER_BETA:
+		return domain.ProviderBeta, nil
+	}
+	return 0, oops.With("provider", p.String()).Wrap(domain.ErrUnknownProvider)
+}
+```
 
 ## arch/contract-visibility
 
@@ -60,6 +92,20 @@ client module split one authority by use case. Which authority do
 these Ports reach? Merge them into one Port named after it, with a method
 per capability, implemented by one adapter; a Domain-owned Port and an
 Application Port may still reach the same authority.
+
+## ddd/rpc-through-client
+
+A generated `...Handler` interface held outside the transport that
+implements it and the root package that registers it is a contract called
+as a Go value. Does the caller need the contract, or the code behind it? The
+contract: a Port adapter in infrastructure depends on the generated
+`...Client`, in one process too (the code is in `go tool jimu explain
+ports`).
+
+```go
+type Handler struct{ users userv1connect.UserServiceHandler } // reported
+type users struct{ client userv1connect.UserServiceClient }   // the adapter
+```
 
 ## proto/layout-and-no-internal
 

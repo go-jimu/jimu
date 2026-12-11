@@ -1,7 +1,7 @@
 # Integration Messages in the [[.Name]] context
 
 An Integration Message is a fact one context publishes for others, carried
-by Kafka at least once. `internal/pkg/messagebus` is the runtime and
+by Kafka at least once. `internal/jimu/messagebus` is the runtime and
 provides `message.Publisher`, `message.Subscriber`,
 `*message.PayloadRegistry` and `*inbox.Inbox`. A context publishes,
 consumes, or both. Write the angle-bracket names for the message at hand.

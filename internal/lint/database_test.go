@@ -23,8 +23,8 @@ func databaseService(t *testing.T, adapters ...string) string {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":                            "module example.com/svc\n\ngo 1.26.0\n\nrequire github.com/go-jimu/contrib v0.0.0\n\nreplace github.com/go-jimu/contrib => " + stubs + "\n",
-		"internal/pkg/database/database.go": "// Package database opens the service's database.\npackage database\n\nimport (\n" + imports.String() + ")\n",
+		"go.mod":                             "module example.com/svc\n\ngo 1.26.0\n\nrequire github.com/go-jimu/contrib v0.0.0\n\nreplace github.com/go-jimu/contrib => " + stubs + "\n",
+		"internal/jimu/database/database.go": "// Package database opens the service's database.\npackage database\n\nimport (\n" + imports.String() + ")\n",
 	}
 	for name, text := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))

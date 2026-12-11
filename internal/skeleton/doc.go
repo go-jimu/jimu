@@ -8,7 +8,7 @@
 //
 //   - go.require: require lines in go.mod.
 //   - main.import, main.option, main.module: imports, Option fields and Fx
-//     modules in cmd/server/main.go; a module lands before pkg.Lifecycle.
+//     modules in cmd/server/main.go; a module lands before jimu.Lifecycle.
 //   - defaults: sections in configs/server/defaults.yml.
 //   - schema: tables in migrations/<database>/schema.sql, each opening with a
 //     blank line and its "-- Owner:" comment.
@@ -25,7 +25,7 @@
 //
 // Capabilities is the registry of the optional layers new --with chooses:
 // outbox, idempotency, messaging (which implies outbox) and tasks. Each
-// creates its package under internal/pkg (outbox, idempotency, messagebus,
+// creates its package under internal/jimu (outbox, idempotency, messagebus,
 // task) with its tests and fills every slot it needs; a capability not
 // chosen leaves no trace. Resolve adds implied capabilities and puts them in
 // registry order, which is the order of their slot text. Adding a
@@ -43,7 +43,7 @@
 // creates them.
 //
 // The base also carries the schema checks every service runs in make
-// integration (internal/pkg/database/mysqltest or postgrestest): the patches
+// integration (internal/jimu/database/mysqltest or postgrestest): the patches
 // added since the merge-base rebuild schema.sql, and the database's catalog
 // shows only the allowed physical properties.
 //

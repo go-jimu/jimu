@@ -42,6 +42,7 @@ go get -tool github.com/go-jimu/jimu@latest
 make tools    # installs golangci-lint
 make verify   # test, vet, lint: the definition of done
 make follow   # the skeleton against the go-jimu/template commits TEMPLATE_REF (master, MySQL) and TEMPLATE_REF_POSTGRESQL pin (network); TEMPLATE_DIR="../template ..." checks local checkouts
+make census BASE=v0.4.2 SERVICES="../template ..."   # what the working tree reports on real services that the released jimu did not, and the reverse (network)
 make e2e      # jimu new and jimu add on both databases, then go build, go vet and jimu lint on each service, and the rule mutations (network, buf)
 ```
 

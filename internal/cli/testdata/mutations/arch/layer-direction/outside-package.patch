@@ -1,4 +1,4 @@
-want: internal/business/order/infrastructure imports example\.com/acme/shop/internal/money\. The context depends on code outside every context and runtime module
+want: internal/business/order/infrastructure imports example\.com/acme/shop/internal/money\. The context depends on code outside every context, internal/jimu and internal/pkg
 
 diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
 index 6e7f160..f18ae6c 100644

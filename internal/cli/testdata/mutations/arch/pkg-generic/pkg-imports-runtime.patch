@@ -1,0 +1,22 @@
+want: internal/pkg/clock imports example\.com/acme/shop/internal/jimu/telemetry\. Code every layer imports depends on a context, the runtime or a contract
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,14 @@
++// Package clock is where the service reads the time.
++package clock
++
++import (
++	"time"
++
++	"example.com/acme/shop/internal/jimu/telemetry"
++)
++
++// Propagator carries the trace a reading belongs to.
++var Propagator = telemetry.Propagator
++
++// Now returns the current time in UTC.
++func Now() time.Time { return time.Now().UTC() }

@@ -14,10 +14,10 @@ index 0000000..ae3e509
 +
 +Start MySQL and Kafka, apply migrations/mysql/schema.sql, then run
 +`make server`.
-diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
 index 6ed728b..da16c17 100644
---- a/internal/pkg/database/database.go
-+++ b/internal/pkg/database/database.go
+--- a/internal/jimu/database/database.go
++++ b/internal/jimu/database/database.go
 @@ -22,6 +22,8 @@
  // "sql.conn.prepare" then "sql.stmt.query" or "sql.stmt.exec"; turning it on
  // would leave such statements untraced, which

@@ -1,0 +1,22 @@
+want: internal/pkg/clock imports log/slog \(standard logging\)\. Code every layer imports reaches a provider or the runtime's tools
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..f70ba01
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,14 @@
++// Package clock is where the service reads the time.
++package clock
++
++import (
++	"log/slog"
++	"time"
++)
++
++// Now returns the current time in UTC and logs the reading.
++func Now() time.Time {
++	now := time.Now().UTC()
++	slog.Debug("clock read", slog.Time("now", now))
++	return now
++}

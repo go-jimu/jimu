@@ -19,7 +19,7 @@ const (
 	templateModule = "github.com/go-jimu/template"
 	jimuModule     = "github.com/go-jimu/jimu"
 	// templateOwned is the directory new writes whole: the template holds no file there that the skeleton lacks.
-	templateOwned = "internal/pkg"
+	templateOwned = "internal/jimu"
 	// placeholderTopic marks the kafka.topics line a service replaces with the kinds it consumes.
 	placeholderTopic = ".integration.v1.Placeholder"
 )

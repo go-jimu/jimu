@@ -50,7 +50,7 @@ func TestReadDescribesTheServiceWithoutNamingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pkg := range []string{"task", "outbox"} {
-		if err := os.MkdirAll(filepath.Join(dir, "internal", "pkg", pkg), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, "internal", "jimu", pkg), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -88,7 +88,7 @@ func TestReadOutsideAServiceKnowsJimuAlone(t *testing.T) {
 
 func TestLookupRefusesAnUnknownKind(t *testing.T) {
 	_, err := feedback.Lookup("bug")
-	if !errors.Is(err, usage.ErrUsage) || !strings.Contains(err.Error(), "choose from problem, idea, praise") {
+	if !errors.Is(err, usage.ErrUsage) || !strings.Contains(err.Error(), "choose from problem, question, idea, praise") {
 		t.Fatalf("error = %v, want a usage error that lists the kinds", err)
 	}
 }

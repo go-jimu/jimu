@@ -47,7 +47,7 @@ func capabilityGoldens(t *testing.T, database project.Database) {
 				"",
 			}, "\n"))}
 			for _, f := range append(c.Plan.Files, c.Plan.Edits...) {
-				if !strings.HasPrefix(f.Path, "internal/pkg/") {
+				if !strings.HasPrefix(f.Path, "internal/jimu/") {
 					archive.Files = append(archive.Files, txtar.File{Name: f.Path, Data: f.Data})
 				}
 			}
@@ -97,7 +97,7 @@ func createsThePackageNewRenders(t *testing.T, database project.Database, name s
 	}
 	created := 0
 	for _, f := range c.Plan.Files {
-		if !strings.HasPrefix(f.Path, "internal/pkg/") {
+		if !strings.HasPrefix(f.Path, "internal/jimu/") {
 			continue
 		}
 		created++
@@ -106,7 +106,7 @@ func createsThePackageNewRenders(t *testing.T, database project.Database, name s
 		}
 	}
 	if created == 0 {
-		t.Fatal("add capability created no file under internal/pkg")
+		t.Fatal("add capability created no file under internal/jimu")
 	}
 }
 
@@ -133,9 +133,9 @@ func TestCapabilityAddsOnlyWhatTheServiceLacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modules, last := strings.Index(string(main), "messagebus.Module,"), strings.Index(string(main), "pkg.Lifecycle,")
+	modules, last := strings.Index(string(main), "messagebus.Module,"), strings.Index(string(main), "jimu.Lifecycle,")
 	if modules < 0 || modules > last {
-		t.Fatalf("main.go lists messagebus.Module at %d and pkg.Lifecycle at %d, want the module first:\n%s", modules, last, main)
+		t.Fatalf("main.go lists messagebus.Module at %d and jimu.Lifecycle at %d, want the module first:\n%s", modules, last, main)
 	}
 	for _, want := range []string{"0001_add_outbox.sql", "0002_add_messaging.sql"} {
 		if _, err := os.Stat(filepath.Join(dir, "migrations", "mysql", "patches", want)); err != nil {

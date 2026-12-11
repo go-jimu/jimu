@@ -2,8 +2,7 @@
 
 Every change starts from generated structure, ends with `make verify`
 passing, and settles judgment calls with `go tool jimu explain` before code
-is written. jimu is pinned in the service's `go.mod`, so these commands and
-rules are the same for every agent, developer and CI run of the service.
+is written.
 
 ## Scaffold
 
@@ -15,14 +14,27 @@ rules are the same for every agent, developer and CI run of the service.
 - A capability the service grew into needing: `go tool jimu add capability
   <outbox|idempotency|messaging|tasks> --context <name>`. It adds the
   capability to the service when it is missing and prints a guide to using
-  it in that context; run it again to read the guide again.
+  it in that context.
 - Event handlers, message handlers, tasks and further use cases are written
   by hand, following that guide.
 
+## Where code goes
+
+Code outside a use case's own layers has one of three homes, decided before
+it is written:
+
+- A business concept, a rule or a value with a business name: the context
+  that owns it, under `internal/business/<ctx>`.
+- Code that runs, connects or adapts a provider (a client, a server, a
+  logger, anything fx starts): a module of `internal/jimu`.
+- Generic code that domain or application calls, such as a clock a test
+  replaces or decimal arithmetic: a package of `internal/pkg`, which the
+  service creates when it first has such code. `go tool jimu explain
+  arch/pkg-generic` gives the test for generic and the code.
+
 ## Done
 
-A change is done when `make verify` passes: code generation, tests, vet
-and `go tool jimu lint ./...`. When SQL, the schema or a repository
+A change is done when `make verify` passes. When SQL, the schema or a repository
 changed, `make integration` passes too.
 
 ## Judgment calls
@@ -48,21 +60,16 @@ the generators cannot make have a topic; read it before deciding:
 
 `go tool jimu lint ./...` from the module root is a full run; given other
 paths it is a partial run, which skips cross-package rules and exemption
-checks. A diagnostic is a design signal. It reads from what was found to the
-abstraction that is missing or misplaced, the DDD principle behind the rule,
-and the design change that resolves it:
+checks. A diagnostic is a design signal:
 
 ```text
 <rule> [<severity>]: <file>:<line>:<column>: <found>. <design>: <principle>. <change>. See go tool jimu explain <rule>.
 ```
 
 That is a design rule. A contract rule guards the correct use of a go-jimu
-component and reads `<found>. <runtime consequence>. <change>. See go doc
-<package> <Symbol>.`: the component's go doc states the contract. A style
-rule guards a house convention and reads `<found>. <convention and its
-reason>. <change>.`, explained in `go tool jimu explain style`. Make the
-change, then run lint again. `go tool jimu explain <rule>` teaches the
-design behind a design rule and the question that leads to it.
+component and ends in `See go doc <package> <Symbol>`, where the component
+states its contract; a style rule guards a house convention, explained in
+`go tool jimu explain style`.
 An `error` fails lint and a `warning` informs; fix both in the change that
 introduced them. On a service with many findings, such as the first run on
 existing code, `--summary` prints one line per rule and directory with its
@@ -73,9 +80,8 @@ error remains, 1 on errors, 2 on a usage or environment problem.
 
 ## Upgrading jimu
 
-The pin in `go.mod` moves when someone moves it. A full run of `go tool
-jimu lint ./...` asks the module proxy and warns (`health/stale-deps`) when
-jimu has a newer release, naming the version.
+A full run of `go tool jimu lint ./...` asks the module proxy and warns
+(`health/stale-deps`) when jimu has a newer release, naming the version.
 
 - Upgrade in a change of its own: `go get github.com/go-jimu/jimu@<version>`,
   then `go tool jimu lint ./...`.
@@ -87,9 +93,16 @@ jimu has a newer release, naming the version.
 
 ## Feedback
 
-When jimu is wrong, falls short or helps, say so: `go tool jimu feedback
-<problem|idea|praise>` prints how to send it to go-jimu/jimu as an issue,
-with the title, the body to fill in and the `gh` commands.
+A finding you accept, fix. One you take for wrong is a `problem`; one whose
+conforming form you are still looking for is a `question`. Send either, an
+`idea` or `praise` with `go tool jimu feedback <kind>`.
+
+A finding you take for wrong keeps its code: write the form the design asks
+for, record an exemption whose `reason` names the issue you sent, and let
+the rule report it. Once jimu corrects the rule, the full run fails on that
+entry as matching nothing, which is your signal to delete it. Code reshaped
+to quiet a rule, such as an interface restated in another layer, stays
+reshaped after the rule is corrected, with nothing to lead you back.
 
 ## Exemptions
 

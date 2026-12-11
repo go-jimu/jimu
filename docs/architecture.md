@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 - The template leads and the skeleton follows. The template's
-  infrastructure (`cmd`, `internal/pkg`, configs, Makefile, CI) is where
+  infrastructure (`cmd`, `internal/jimu`, configs, Makefile, CI) is where
   runtime code is written, tested and fixed first; a go-jimu/jimu issue then
   carries the change into the skeleton, so the skeleton with every capability
   renders that infrastructure. The reason is where the code can be proven:
@@ -50,7 +50,7 @@ flowchart LR
 | `go tool jimu add context <name>` | Add a bounded context: write and read paths, one example test per layer |
 | `go tool jimu add capability <capability> [--context <name>]` | Add `outbox`, `idempotency`, `messaging` or `tasks` to a service that lacks it, and with `--context` print how that context uses it |
 | `go tool jimu lint ./...` | Check the service against the rules |
-| `go tool jimu feedback [problem \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
+| `go tool jimu feedback [problem \| question \| idea \| praise]` | Print how to send that feedback to go-jimu/jimu as a GitHub issue: the title, the body with the environment filled in, and the `gh` commands |
 | `go tool jimu explain [rule \| group \| document \| topic]` | List the documents, topics and rule groups; explain a rule, list a group, or print a principle document or one of its topics |
 
 Upgrading jimu is a dependency PR in the service:
@@ -60,7 +60,8 @@ Upgrading jimu is a dependency PR in the service:
 
 All packages live under `internal/`: `cli`, `create`, `add`, `contract`,
 `render`, `plan`, `skeleton`, `toolchain`, `lint` (the engine), `rules`,
-`project`, `explain` (with the embedded documents), `feedback` and `usage`.
+`project`, `explain` (with the embedded documents), `feedback` and `usage`,
+and `census`, a program of its own that `make census` runs.
 `contract`
 loads an external contract for `add --contract` with `go list`
 (`go/packages`). `usage` marks the errors every command exits 2 on; every
@@ -102,12 +103,12 @@ flowchart LR
 
 `add` takes what it adds first: `add context <name>` or `add capability
 <capability>`. Both follow the flow above; `add capability` has no contract
-and builds the entry and `internal/pkg`.
+and builds the entry and `internal/jimu`.
 
 - Both commands compute every change as a Plan first; `--dry-run` prints it.
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
-  `<module>/internal/pkg`), and appending to `schema.sql`. Each table `add`
+  `<module>/internal/jimu`), and appending to `schema.sql`. Each table `add`
   appends to `schema.sql` also gets a new patch,
   `patches/<NNNN>_create_<table>.sql` numbered after the highest patch
   there, that creates it, headed by `Intent`, `Compatibility` and
@@ -128,7 +129,7 @@ and builds the entry and `internal/pkg`.
   has one transactional database, so `add` takes no flag for it; when the service names
   none or two, `add` exits 2 and says what it read.
 - `add capability` brings a capability to a service that grew into needing
-  it. A capability is in the service when its package under `internal/pkg`
+  it. A capability is in the service when its package under `internal/jimu`
   exists. One that is missing is added as `new --with` renders it, together
   with the capabilities it implies: its package, its import, `Option` field
   and module in the entry's `main.go`, its section appended to the entry's
@@ -231,15 +232,15 @@ base's slot is: `new` and `add capability` write the same text.
 a comma-separated subset; an unknown name exits 2, and implied capabilities
 are added. The registry also names each capability's package, by which
 `add capability` finds it in a service. The packages keep the template's
-names: `internal/pkg/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
+names: `internal/jimu/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
 package that maps it. Each capability with a table tests that `schema.sql`
 builds it as the contrib store's own schema does. Two layers cannot create
 one path, so a file that several capabilities share lives in the base:
-`internal/pkg/hostname.go`, the lease owner of `outbox` and `idempotency`,
+`internal/jimu/hostname.go`, the lease owner of `outbox` and `idempotency`,
 is there, as in the template.
 
 The base carries the schema checks every service runs in `make
-integration`, in `internal/pkg/database/mysqltest` on MySQL and
+integration`, in `internal/jimu/database/mysqltest` on MySQL and
 `postgrestest` on PostgreSQL. On MySQL, `schema.sql` at the
 merge-base with `SCHEMA_BASE` (CI passes the pull request's base branch;
 the check skips without a merge-base), plus the text the patches gained
@@ -378,6 +379,35 @@ that every go doc target exists in the known-symbol index. jimu has no
 | Full: `./...` from the module root | ● | ● | ● | `make verify`, CI |
 | Partial: some paths | | | | editor hooks; output says "partial run" |
 
+## explain
+
+A diagnostic names the direction of a change in one sentence. `explain
+<rule>` gives the rest, in the order an agent needs it: why the design
+asks for it, the question that decides the case, and the form that meets
+the rule.
+
+- A rule whose form a sentence leaves open shows it as code: the smallest
+  compiling shape, in generic names, of what the rule accepts. The first
+  three issues from a service each asked for that form (go-jimu/jimu#57,
+  #58, #59); the sections they read held the reason alone.
+- `workflow` says where code outside a context's layers goes, before it is
+  written. `new` writes `internal/jimu` and the contexts and leaves
+  `internal/pkg` to the service: a generated package there would be a
+  place waiting to be filled, and an agent that has generic code would
+  otherwise learn of the directory only from a finding, after it had
+  restated the code as an interface in a layer.
+- A section holds what an agent would otherwise get wrong, and leaves out
+  what it already knows or reads from the service: a general Go or DDD
+  fact, a command's own output, a directory listing. This is a test for
+  each sentence in review. It replaces a cap of five sentences a section,
+  prose only, and 6,000 words in all, which kept the documents free of
+  padding and also of the forms: under it a section gave up its example,
+  and later its pointer to the one topic that had one, to make room for a
+  new rule.
+- Tests hold what a reader relies on: one section per design and style
+  rule and none for a contract rule, a target stated without negation, and
+  section names that are unique.
+
 ## Exemptions
 
 One file, `jimu.lint.json`; no inline `//jimu:ignore`, which an agent adds
@@ -397,6 +427,15 @@ too easily and a reviewer sees too rarely.
 }
 ```
 
+- An exemption is how a service lives with a finding it takes for wrong:
+  the code stays in the form the design asks for, the entry's reason names
+  the issue sent with `feedback`, and the full run that follows the
+  corrected rule fails on the entry, which now matches nothing, so the
+  service finds and deletes it. Code reshaped to quiet a rule has no such
+  way back: nothing marks it, and a corrected rule leaves it reshaped
+  (go-jimu/jimu#58, where an interface restated to pass one rule was
+  reported by another). So `explain workflow` sends a disputed finding to
+  an exemption.
 - Scope is a package, a file, a symbol or `table:<name>`. More hits than
   `count` fail, so new violations in the same scope are not absorbed.
 - A full run prints how many exemptions applied and fails on an entry that no
@@ -413,8 +452,24 @@ too easily and a reviewer sees too rarely.
 
 ## Feedback
 
-`feedback` closes the loop from a service back to jimu: a problem, an idea
-or praise becomes an issue on go-jimu/jimu.
+`feedback` closes the loop from a service back to jimu: a problem, a
+question, an idea or praise becomes an issue on go-jimu/jimu.
+
+- The kind follows what the caller makes of a finding. A finding it
+  accepts, it fixes. A finding it takes for wrong is a `problem`. A finding
+  it accepts without knowing the form that satisfies the rule is a
+  `question`: the first three issues from a service each ended by asking
+  `explain` for the recommended form, and each had to call itself a false
+  positive to be filed (go-jimu/jimu#57, #58, #59). A question is answered
+  in `explain` or the skeleton, a problem in a rule, so they are counted
+  apart.
+- A `problem` and a `question` also ask how the caller got past the
+  finding and what led to the code it reports. A service that restates an
+  interface, moves code or records an exemption to quiet a rule leaves no
+  trace otherwise, and the rule that pushed it there is seldom the one that
+  reports: in #58 `arch/layer-direction` kept application from a clock, the
+  service restated it as an interface, and `tx/no-external-io-in-within`
+  reported that.
 
 - jimu prints and the caller sends. The caller is mostly an agent, which
   has `gh` and the person's consent to ask for; jimu has neither, takes no
@@ -432,6 +487,29 @@ or praise becomes an issue on go-jimu/jimu.
   issue once the person it works for agrees.
 - Without a kind it lists the kinds. `--json` gives the kind, repository,
   title, body and guide as one object.
+
+### Census
+
+Feedback carries what a caller chose to say. `make census` reads the rest
+from the services themselves: it runs the released jimu `BASE` and the
+working tree over each service in `SERVICES`, and prints per service the
+findings that appeared and those that went, by rule, and the entries of
+its `jimu.lint.json` with their reasons.
+
+- It answers what an issue cannot: whether a change fixed the service that
+  reported it, what a new rule reports on code written without it, and
+  which findings a service lives with. An exemption's `reason` is feedback
+  the service already wrote.
+- It runs before a release, over the template and every service at hand.
+  A finding that appeared is expected, the service's next upgrade, or a
+  defect of the change; the pull request says which. One service is one
+  style, so a rule drawn from one service is held against the others
+  before it is released.
+- The services are local checkouts and the report stays on the machine:
+  `SERVICES` is given on the command line, and nothing of it enters the
+  repository or the pull request beyond counts by rule.
+- After a release the template moves to it in a change of its own, so the
+  code the skeleton follows is held to the current rules.
 
 ## Dependency health
 
@@ -528,6 +606,7 @@ real MySQL or PostgreSQL through its catalog in the skeleton's integration tests
 | Golden | `new` output for every capability combination on each database, stored as txtar |
 | End to end | on each database, `new` without capabilities and with every capability → `go build`, `go vet`, `go tool jimu lint` with no findings |
 | add | on each database, `new` with every capability → `add context` (local proto) and `add context --contract` against a test IDL module → the same checks; `add context` exit codes on a service that does not build and on an unsupported contract; `new` without capabilities → `add capability` for each capability → the same checks; a golden file per context and per capability on each database pins what `add` writes and the guide |
+| Census | `make census BASE=<version> SERVICES="<dir> ..."`: the findings of the working tree against those of a released jimu on real services, before a release ([Census](#census)) |
 | Follow | `make follow`: the skeleton with every capability on each database against the template commits `TEMPLATE_REF` (MySQL) and `TEMPLATE_REF_POSTGRESQL` pin, on every pull request; daily against the template's `master` and `postgresql` branches |
 | Cross-repository | template CI runs `go tool jimu lint` and the service gates on the code the skeleton follows: `make verify` (golangci-lint included), `make integration` against a real MySQL or PostgreSQL (testcontainers) on each branch, and `make vulncheck` |
 
@@ -600,7 +679,7 @@ the two renderings in step, as `scripts/variants.sh` keeps the two branches:
 | `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/<database>/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
 | every other file | byte for byte the template's |
 
-Every file under the template's `internal/pkg` must also come from the
+Every file under the template's `internal/jimu` must also come from the
 skeleton. `make follow` fetches the commits the Makefile pins,
 `TEMPLATE_REF` on `master` and `TEMPLATE_REF_POSTGRESQL` on `postgresql`,
 and compares once per database, so a merge to the template never breaks a

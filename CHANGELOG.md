@@ -1,5 +1,70 @@
 # Change log
 
+## v0.5.0
+
+A service keeps its runtime in `internal/jimu`, and `internal/pkg` holds
+generic code every layer imports (go-jimu/template#67,
+go-jimu/jimu#58).
+
+- Changed: the runtime moves from `internal/pkg` to `internal/jimu`, and its
+  root package is `jimu` (`jimu.Module`, `jimu.Lifecycle`,
+  `jimu.Contribute`). `jimu new` and `jimu add` write there, and every rule
+  that named the runtime reads it there. An existing service moves the
+  directory, renames the root package and its imports, and renames the fx
+  module names that follow the path.
+- Changed: `internal/pkg` holds code free of business meaning and of
+  providers, such as a clock the tests replace. Every layer imports it,
+  domain and application included, so an interface declared there is
+  generic code rather than a Port, and
+  `tx/no-external-io-in-within` leaves a call on it inside `Within`.
+- Added: `arch/pkg-generic`: `internal/pkg` holds generic code, which
+  could be published as an open-source module unchanged. It imports what
+  domain may, leaving the contexts, `internal/jimu`, contracts, loggers and
+  clients to the packages that own them, and a full run reports an exported
+  type there that carries the name of a domain type: that name belongs to
+  a context's ubiquitous language. `docs/principles.md` restates why
+  contexts share no kernel, and where a business fact, an identifier and a
+  value object such as Money go.
+- Added: `jimu feedback question`, for a finding the caller accepts whose
+  conforming form it could not find; it is answered in `explain` or the
+  skeleton, where a `problem` is answered in a rule. A `problem` and a
+  `question` also ask what led to the reported code and how the service got
+  past the finding, so a reshaped interface or an exemption reaches jimu.
+- Changed: `explain <rule>` shows as code the form a rule accepts where a
+  sentence leaves it open and neither the generated service nor a
+  capability guide shows it: eleven rules, among them `arch/pkg-generic`,
+  `ddd/rpc-through-client`, `err/oops-at-origin` and
+  `tx/no-external-io-in-within`; others point to the topic or guide that
+  holds the code. A section is held to
+  what an agent would otherwise get wrong; the caps of five sentences a
+  section and 6,000 words in all are gone.
+- Changed: `arch/pkg-generic` alone reports an import of `internal/pkg`,
+  fx, drivers and storage, cache, Kafka and task queue clients included, so
+  every finding there names one place to move the code;
+  `arch/provider-placement` leaves that directory to it.
+- Changed: `explain workflow` sends a finding the caller takes for wrong to
+  an exemption that names the issue, with the code left in the form the
+  design asks for: the entry is reported once the rule is corrected, where
+  reshaped code would stay as it is.
+- Changed: `err/oops-at-origin` checks one thing: a library's error
+  becomes an `oops` error where the module first takes it over. It leaves
+  every later `oops.Wrap`, since `oops` merges the context of each wrap and
+  prints each frame once, and a layer above the origin holds context the
+  origin lacks, such as the operation and the entity's ID. `jimu explain
+  err/oops-at-origin` tells a shared helper to leave those keys to its
+  callers, as the innermost wrap wins on one key (go-jimu/jimu#59).
+- Added: `ddd/rpc-through-client`: a context calls an RPC contract through
+  the `...Client` connect generates, and the generated `...Handler`
+  interface stays in the transport that implements it and the root package
+  that registers it. `jimu explain ports` gives the shape for two contexts
+  of one process: the client takes
+  `connect.NewClient(connectinprocess.New(server.Registry()))`
+  (go-jimu/jimu#57).
+- Changed: `arch/pkg-runtime-modules` is `arch/runtime-modules`, and
+  `arch/entrypoint-and-pkg-isolation` is
+  `arch/entrypoint-and-runtime-isolation`; an exemption in `jimu.lint.json`
+  takes the new ID.
+
 ## v0.4.2
 
 - Changed: a new PostgreSQL service starts every connection's session in

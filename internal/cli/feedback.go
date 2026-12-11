@@ -10,7 +10,7 @@ import (
 	"github.com/go-jimu/jimu/internal/feedback"
 )
 
-const feedbackUsage = "Usage: jimu feedback [--json] [problem|idea|praise]"
+const feedbackUsage = "Usage: jimu feedback [--json] [problem|question|idea|praise]"
 
 type feedbackResult struct {
 	Kind       string `json:"kind"`

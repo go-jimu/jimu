@@ -431,7 +431,7 @@ import (
 	"testing"
 
 	"example.com/acme/shop/internal/business/order/domain"
-	"example.com/acme/shop/internal/pkg/database/postgrestest"
+	"example.com/acme/shop/internal/jimu/database/postgrestest"
 	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
 )
 
@@ -624,7 +624,7 @@ import (
 	"example.com/acme/shop/internal/business/order/application/query"
 	"example.com/acme/shop/internal/business/order/infrastructure"
 	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
-	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
 	"go.uber.org/fx"
 )
 
@@ -930,10 +930,10 @@ import (
 	"time"
 
 	"example.com/acme/shop/internal/business/order"
-	"example.com/acme/shop/internal/pkg"
-	"example.com/acme/shop/internal/pkg/connectrpc"
-	"example.com/acme/shop/internal/pkg/database"
-	"example.com/acme/shop/internal/pkg/eventbus"
+	"example.com/acme/shop/internal/jimu"
+	"example.com/acme/shop/internal/jimu/connectrpc"
+	"example.com/acme/shop/internal/jimu/database"
+	"example.com/acme/shop/internal/jimu/eventbus"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -954,16 +954,16 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		pkg.Module,
+		jimu.Module,
 		order.Module,
-		pkg.Lifecycle,
+		jimu.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -992,7 +992,7 @@ func main() {
 }
 -- migrations/postgresql/schema.sql --
 -- The complete current schema of the PostgreSQL database. Each table names
--- its owner: the bounded context or internal/pkg capability that alone maps
+-- its owner: the bounded context or internal/jimu capability that alone maps
 -- it. A change edits this file and appends the statements that make it to a
 -- patch in patches/, headed by Intent, Compatibility and Reversal comments;
 -- make integration checks that the patches rebuild this file.

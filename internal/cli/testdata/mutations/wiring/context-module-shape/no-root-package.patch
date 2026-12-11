@@ -1,6 +1,6 @@
 want: context billing has no root package
 also: arch/provider-placement the module moved out of the context declares fx outside the composition root, and every other home for it is reported by an arch rule too
-also: arch/entrypoint-and-pkg-isolation the module moved out of the context imports the context's layers from outside it, and a module left without those imports composes nothing
+also: arch/entrypoint-and-runtime-isolation the module moved out of the context imports the context's layers from outside it, and a module left without those imports composes nothing
 
 diff --git a/cmd/server/main.go b/cmd/server/main.go
 index 7b3daa1..38fd3a7 100644
@@ -13,15 +13,15 @@ index 7b3daa1..38fd3a7 100644
 -	"example.com/acme/shop/internal/business/billing"
 +	"example.com/acme/shop/internal/wiring"
  	"example.com/acme/shop/internal/business/order"
- 	"example.com/acme/shop/internal/pkg"
- 	"example.com/acme/shop/internal/pkg/connectrpc"
+ 	"example.com/acme/shop/internal/jimu"
+ 	"example.com/acme/shop/internal/jimu/connectrpc"
 @@ -56,7 +56,7 @@ func application(option Option) fx.Option {
  		messagebus.Module,
  		task.Module,
  		order.Module,
 -		billing.Module,
 +		wiring.BillingModule,
- 		pkg.Lifecycle,
+ 		jimu.Lifecycle,
  		fx.StartTimeout(15*time.Second),
  		fx.StopTimeout(30*time.Second),
 diff --git a/internal/business/billing/billing.go b/internal/wiring/billing.go

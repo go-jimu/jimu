@@ -191,7 +191,7 @@ func TestAddCapabilityAddsItOnceAndPrintsTheGuideEachTime(t *testing.T) {
 	}
 
 	dry := run("tasks", "--dry-run")
-	if _, err := os.Stat(filepath.Join(dir, "internal", "pkg", "task")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, "internal", "jimu", "task")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dry run created the package (stat error %v)", err)
 	}
 	first := run("tasks", "--context", "order")

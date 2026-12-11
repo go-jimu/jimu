@@ -1,14 +1,14 @@
-want: internal/pkg/outbox passes a computed runtime name to pkg\.Background
+want: internal/jimu/outbox passes a computed runtime name to jimu\.Background
 
-diff --git a/internal/pkg/outbox/outbox.go b/internal/pkg/outbox/outbox.go
+diff --git a/internal/jimu/outbox/outbox.go b/internal/jimu/outbox/outbox.go
 index e74649a..1639221 100644
---- a/internal/pkg/outbox/outbox.go
-+++ b/internal/pkg/outbox/outbox.go
+--- a/internal/jimu/outbox/outbox.go
++++ b/internal/jimu/outbox/outbox.go
 @@ -132,6 +132,6 @@ var Module = fx.Module(
  	fx.Provide(eventoutbox.NewRegistry),
  	fx.Provide(NewOutbox),
- 	pkg.Contribute(func(relay *eventoutbox.Outbox, logger *slog.Logger) pkg.Runtime {
--		return pkg.Background("outbox", pkg.StageRelay, relay, logger)
-+		return pkg.Background("outbox@"+pkg.Hostname(logger), pkg.StageRelay, relay, logger)
+ 	jimu.Contribute(func(relay *eventoutbox.Outbox, logger *slog.Logger) jimu.Runtime {
+-		return jimu.Background("outbox", jimu.StageRelay, relay, logger)
++		return jimu.Background("outbox@"+jimu.Hostname(logger), jimu.StageRelay, relay, logger)
  	}),
  )

@@ -22,7 +22,7 @@ func TestFeedbackListsTheKindsWithoutOne(t *testing.T) {
 	if code != cli.ExitOK || stderr != "" {
 		t.Fatalf("exit = %d, stderr = %s", code, stderr)
 	}
-	for _, want := range []string{"go-jimu/jimu", "  problem ", "  idea ", "  praise ", "go tool jimu feedback <kind>"} {
+	for _, want := range []string{"go-jimu/jimu", "  problem ", "  question ", "  idea ", "  praise ", "go tool jimu feedback <kind>"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}

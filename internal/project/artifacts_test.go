@@ -114,8 +114,8 @@ func TestLoadDetectsArtifactCapabilitiesAndOwners(t *testing.T) {
 			t.Errorf("Has(%s) = false, want true", c)
 		}
 	}
-	if !slices.Equal(m.Contexts(), []string{"order"}) || !slices.Equal(m.PkgPackages(), []string{"outbox"}) {
-		t.Errorf("contexts %q, pkg packages %q", m.Contexts(), m.PkgPackages())
+	if !slices.Equal(m.Contexts(), []string{"order"}) || !slices.Equal(m.RuntimePackages(), []string{"outbox"}) {
+		t.Errorf("contexts %q, pkg packages %q", m.Contexts(), m.RuntimePackages())
 	}
 	if got := m.PackageName("example.com/idl"); got != "idl" {
 		t.Errorf("PackageName(example.com/idl) = %q", got)

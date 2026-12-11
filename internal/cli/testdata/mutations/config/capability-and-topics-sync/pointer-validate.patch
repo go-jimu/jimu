@@ -1,9 +1,9 @@
 want: Option field Task has type task\.Config, which has no value-receiver Validate\(\) error
 
-diff --git a/internal/pkg/task/task.go b/internal/pkg/task/task.go
+diff --git a/internal/jimu/task/task.go b/internal/jimu/task/task.go
 index ee91818..0c01ce4 100644
---- a/internal/pkg/task/task.go
-+++ b/internal/pkg/task/task.go
+--- a/internal/jimu/task/task.go
++++ b/internal/jimu/task/task.go
 @@ -48,7 +48,7 @@ type RedisConfig struct {
  }
  

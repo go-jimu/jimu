@@ -1,5 +1,5 @@
 // Package feedback renders the guide jimu feedback prints: how to send a
-// problem, an idea or praise to go-jimu/jimu as a GitHub issue.
+// problem, a question, an idea or praise to go-jimu/jimu as a GitHub issue.
 //
 // jimu sends nothing itself. Guide returns, for one Kind, the issue's title
 // format, its body and the Markdown guide that tells the caller, mostly an

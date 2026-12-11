@@ -1,4 +1,4 @@
-want: internal/kafkaadmin imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/pkg
+want: internal/kafkaadmin imports github\.com/twmb/franz-go/pkg/kgo\. Kafka is reached outside internal/jimu
 
 diff --git a/internal/kafkaadmin/kafkaadmin.go b/internal/kafkaadmin/kafkaadmin.go
 new file mode 100644

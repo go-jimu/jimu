@@ -29,7 +29,7 @@ func inLayer(layers ...project.Layer) func(Source) bool {
 	}
 }
 
-// unplaced reports whether r is a package of the module outside cmd, internal/pkg, the generated code and every context.
+// unplaced reports whether r is a package of the module outside cmd, internal/jimu, internal/pkg, the generated code and every context.
 func unplaced(r project.Role) bool {
 	return r.Area == project.AreaOther || r.Area == project.AreaBusiness && r.Context == ""
 }
@@ -123,7 +123,7 @@ var contextIsolation = Rule{
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
 	Kind:      KindDesign,
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/pkg`; infrastructure imports domain, application and `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); a test support package (`*test`) in application imports the test support packages of `internal/pkg` too; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/jimu`; infrastructure imports domain, application and `internal/jimu`; every layer imports `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/jimu`, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); a test support package (`*test`) in application imports the test support packages of `internal/jimu` too; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -149,11 +149,11 @@ var layerDirection = Rule{
 		},
 		{
 			from: inLayer(project.LayerApplication),
-			to:   outsideTestSupport(toArea(project.AreaPkg)),
+			to:   outsideTestSupport(toArea(project.AreaRuntime)),
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; a value without a runtime role moves to the context or library that owns it, and the command carries what transport read from a runtime module",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; generic code, such as a clock, moves to internal/pkg, which every layer imports, and the command carries what transport read from a runtime module",
 			},
 		},
 		{
@@ -180,9 +180,9 @@ var layerDirection = Rule{
 				return t.Contract == nil && (unplaced(t.Role) || t.Role.Area == project.AreaCmd)
 			},
 			Guidance: Guidance{
-				Design:    "The context depends on code outside every context and runtime module, so a concept the contexts share is missing an owner",
-				Principle: "contexts share runtime through internal/pkg and business concepts through contracts, and each owns the rest of its code",
-				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/pkg, and a small tool next to its caller",
+				Design:    "The context depends on code outside every context, internal/jimu and internal/pkg, so a concept the contexts share is missing an owner",
+				Principle: "contexts share runtime through internal/jimu, generic code through internal/pkg and business concepts through contracts, and each owns the rest of its code",
+				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/jimu, and generic code, such as a clock, into internal/pkg",
 			},
 		},
 	}, nil),
@@ -203,16 +203,16 @@ var domainUseCase = Guidance{
 var domainDenylist = Rule{
 	ID:        "arch/domain-denylist",
 	Kind:      KindDesign,
-	Checks:    "domain imports its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; a test support package (`*test`) in domain imports the test support packages of `internal/pkg`; `arch/context-isolation` reports another context's task contract",
+	Checks:    "domain imports its own packages, `internal/pkg`, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/jimu`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; a test support package (`*test`) in domain imports the test support packages of `internal/jimu`; `arch/context-isolation` reports another context's task contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/domain-denylist", "Domain holds business rules and value types only.", []importRow{
-		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaPkg)), Guidance: Guidance{
+		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaRuntime)), Guidance: Guidance{
 			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; a value without a runtime role moves into the domain that owns it or into its own library",
+			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; generic code, such as a clock, moves to internal/pkg, which domain imports",
 		}},
 		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool { return toContract(s, t) && !otherTask(s, t) }, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",

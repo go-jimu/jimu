@@ -10,15 +10,15 @@ var genericNames = map[string]bool{
 	"common": true, "shared": true, "util": true, "utils": true, "helper": true, "helpers": true, "misc": true, "models": true,
 }
 
-var entrypointAndPkgIsolation = Rule{
-	ID:        "arch/entrypoint-and-pkg-isolation",
+var entrypointAndRuntimeIsolation = Rule{
+	ID:        "arch/entrypoint-and-runtime-isolation",
 	Kind:      KindDesign,
-	Checks:    "`cmd/*` and every package outside the contexts import context root packages, leaving a context's layers to the context; a test support package (`*test`) outside the contexts composes those layers as a `_test.go` file does; `cmd/*` imports `internal/pkg` too; `internal/pkg/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
+	Checks:    "`cmd/*` and every package outside the contexts import context root packages, leaving a context's layers to the context; a test support package (`*test`) outside the contexts composes those layers as a `_test.go` file does; `cmd/*` imports `internal/jimu` too; `internal/jimu/*` serves every context and stays independent of business packages and of the contracts this module generates; it may use message contracts from other modules, such as an identity contract its issuer publishes, and an RPC contract from another module belongs to the context that serves or calls it",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/entrypoint-and-pkg-isolation", "Entry points assemble context modules; internal/pkg serves every context.", []importRow{
+	Analyzer: importPolicy("arch/entrypoint-and-runtime-isolation", "Entry points assemble context modules; internal/jimu serves every context.", []importRow{
 		{
 			from: inArea(project.AreaCmd),
 			to: func(_ Source, t Target) bool {
@@ -42,18 +42,18 @@ var entrypointAndPkgIsolation = Rule{
 			},
 		},
 		{
-			from: inArea(project.AreaPkg),
+			from: inArea(project.AreaRuntime),
 			to: func(_ Source, t Target) bool {
 				return t.Role.Area == project.AreaBusiness || t.Contract != nil && t.Role.Area != project.AreaExternal
 			},
 			Guidance: Guidance{
 				Design:    "Shared runtime depends on one context, so context-specific code sits in the shared runtime",
-				Principle: "internal/pkg is runtime that every context shares, and each context plugs into it from its module",
-				Change:    "Keep the context-specific part in that context and let its module register it with internal/pkg",
+				Principle: "internal/jimu is runtime that every context shares, and each context plugs into it from its module",
+				Change:    "Keep the context-specific part in that context and let its module register it with internal/jimu",
 			},
 		},
 		{
-			from: inArea(project.AreaPkg),
+			from: inArea(project.AreaRuntime),
 			to: func(_ Source, t Target) bool {
 				return t.Contract != nil && t.Contract.RPC && t.Role.Area == project.AreaExternal
 			},
@@ -67,6 +67,48 @@ var entrypointAndPkgIsolation = Rule{
 			},
 		},
 	}, nil),
+}
+
+const pkgPrinciple = "internal/pkg holds generic code, which a service of any other business could use unchanged and every layer imports"
+
+var pkgGeneric = Rule{
+	ID:        "arch/pkg-generic",
+	Kind:      KindDesign,
+	Checks:    "`internal/pkg` holds generic code, which every layer imports. It imports what domain may: its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; the contexts, `internal/jimu`, `cmd`, contracts, `go-jimu/contrib`, components runtime packages, fx, `database/sql`, database drivers, `net/http`, `log`, `log/slog` and storage, cache, Kafka, task queue, RPC, broker or OTel clients belong elsewhere. It alone reports an import of `internal/pkg`, so each finding there names one place to move the code. A full run also holds its exported types to names that every context's `domain` leaves free, since a name a domain declares belongs to that context's ubiquitous language; a test support package (`*test`) is exempt",
+	Severity:  SeverityError,
+	Mechanism: MechCustom,
+	Cost:      CostTypes,
+	Scope:     ScopeGlobal,
+	Global:    &Global{Run: runPkgNamesOutsideDomain},
+	Analyzer: withTypeNames(importPolicy("arch/pkg-generic", "internal/pkg holds generic code.", exceptTestSupport([]importRow{
+		{
+			from: inArea(project.AreaPkg),
+			to: func(_ Source, t Target) bool {
+				return t.Contract != nil || t.Role.Area != project.AreaExternal && t.Role.Area != project.AreaPkg
+			},
+			Guidance: Guidance{
+				Design:    "Code every layer imports depends on a context, the runtime or a contract, so domain and application reach that through it",
+				Principle: pkgPrinciple,
+				Change:    "Move the package into internal/jimu when it runs or adapts something, or into the context that owns the concept, and keep in internal/pkg what stands on value and algorithm libraries alone",
+			},
+		},
+		{
+			from: inArea(project.AreaPkg),
+			to: func(_ Source, t Target) bool {
+				return t.Contract == nil && (blankDriver(t) || t.Is(project.CatLog, project.CatOTel, project.CatContrib, project.CatComponentsRuntime, project.CatSQL,
+					project.CatHTTP, project.CatBroker, project.CatConnect, project.CatRPC, project.CatDI, project.CatDatabase, project.CatCache,
+					project.CatKafka, project.CatTaskQueue))
+			},
+			found: func(s Source, t Target) string {
+				return s.Rel + " imports " + t.Path + " (" + string(firstCategory(t)) + ")"
+			},
+			Guidance: Guidance{
+				Design:    "Code every layer imports reaches a provider or the runtime's tools, so domain and application carry them in through it",
+				Principle: pkgPrinciple,
+				Change:    "Move the package into internal/jimu, where the runtime adapts providers, and leave in internal/pkg the interface and the code that stand on value and algorithm libraries alone",
+			},
+		},
+	}), nil)),
 }
 
 var testCodeIsolation = Rule{

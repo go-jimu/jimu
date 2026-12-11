@@ -1,4 +1,4 @@
-want: cmd/server imports github\.com/go-sql-driver/mysql\. A database driver registers itself outside internal/pkg/database
+want: cmd/server imports github\.com/go-sql-driver/mysql\. A database driver registers itself outside internal/jimu/database
 
 diff --git a/cmd/server/main.go b/cmd/server/main.go
 index 7b3daa1..1f74344 100644

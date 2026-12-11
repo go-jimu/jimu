@@ -37,7 +37,7 @@ index b0b70ed..0527364 100644
  	"time"
  
  	"example.com/acme/shop/internal/business/order/domain"
- 	"example.com/acme/shop/internal/pkg/database"
+ 	"example.com/acme/shop/internal/jimu/database"
 +	"github.com/go-sql-driver/mysql"
  	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
  	"github.com/samber/oops"
