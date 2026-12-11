@@ -263,7 +263,7 @@ index 8bb392f..0a0684a 100644
  	"example.com/acme/shop/internal/business/billing/infrastructure"
  	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
 +	"example.com/acme/shop/internal/business/billing/transport/messagehandler"
- 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
  	"example.com/idl/gen/billing/v1/billingv1connect"
 +	"github.com/go-jimu/components/message"
 +	"github.com/samber/oops"
@@ -382,7 +382,7 @@ index 197ddd8..16e9d8e 100644
  	"example.com/acme/shop/internal/business/order/infrastructure"
 +	"example.com/acme/shop/internal/business/order/infrastructure/publication"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
  	"go.uber.org/fx"
 @@ -22,6 +23,7 @@ var Module = fx.Module(
  		query.NewOrders,

@@ -1,5 +1,30 @@
 # Change log
 
+## v0.5.0
+
+A service keeps its runtime in `internal/jimu`, and `internal/pkg` holds
+layer-neutral code every layer imports (go-jimu/template#67,
+go-jimu/jimu#58).
+
+- Changed: the runtime moves from `internal/pkg` to `internal/jimu`, and its
+  root package is `jimu` (`jimu.Module`, `jimu.Lifecycle`,
+  `jimu.Contribute`). `jimu new` and `jimu add` write there, and every rule
+  that named the runtime reads it there. An existing service moves the
+  directory, renames the root package and its imports, and renames the fx
+  module names that follow the path.
+- Changed: `internal/pkg` holds code free of business meaning and of
+  providers, such as a clock the tests replace. Every layer imports it,
+  domain and application included, so an interface declared there is
+  layer-neutral code rather than a Port, and
+  `tx/no-external-io-in-within` leaves a call on it inside `Within`.
+- Added: `arch/pkg-layer-neutral`: `internal/pkg` imports what domain may,
+  and leaves the contexts, `internal/jimu`, contracts, loggers and clients
+  to the packages that own them.
+- Changed: `arch/pkg-runtime-modules` is `arch/runtime-modules`, and
+  `arch/entrypoint-and-pkg-isolation` is
+  `arch/entrypoint-and-runtime-isolation`; an exemption in `jimu.lint.json`
+  takes the new ID.
+
 ## v0.4.2
 
 - Changed: a new PostgreSQL service starts every connection's session in

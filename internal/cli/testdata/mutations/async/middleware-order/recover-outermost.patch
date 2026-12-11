@@ -1,9 +1,9 @@
 want: task\.Logging runs inside task\.Recover
 
-diff --git a/internal/pkg/task/task.go b/internal/pkg/task/task.go
+diff --git a/internal/jimu/task/task.go b/internal/jimu/task/task.go
 index ee91818..226b51c 100644
---- a/internal/pkg/task/task.go
-+++ b/internal/pkg/task/task.go
+--- a/internal/jimu/task/task.go
++++ b/internal/jimu/task/task.go
 @@ -123,9 +123,9 @@ func NewTask(
  		Enqueuer: task.PropagatingEnqueuer(client, telemetry.ObservePropagator),
  		Registrar: chainingRegistrar{worker: worker, middleware: []task.Middleware{

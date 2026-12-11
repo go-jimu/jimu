@@ -23,7 +23,7 @@ index 197ddd8..d1bae81 100644
 +	"example.com/acme/shop/internal/business/order/domain"
  	"example.com/acme/shop/internal/business/order/infrastructure"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
 @@ -15,6 +16,7 @@ import (
  // ConnectRPC server.
  var Module = fx.Module(

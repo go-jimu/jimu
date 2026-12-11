@@ -16,7 +16,7 @@ type data struct {
 func TestRenderFillsLayerFilesWithData(t *testing.T) {
 	fsys := fstest.MapFS{
 		"base/files/go.mod.tmpl":               {Data: []byte("module [[.Module]]\n")},
-		"base/files/cmd/server/main.go.tmpl":   {Data: []byte("package main\nimport \"[[.Module]]/internal/pkg\"\nvar _ = pkg.Module\n")},
+		"base/files/cmd/server/main.go.tmpl":   {Data: []byte("package main\nimport \"[[.Module]]/internal/jimu\"\nvar _ = jimu.Module\n")},
 		"base/files/configs/defaults.yml.tmpl": {Data: []byte("name: ${{ value }}\n")},
 	}
 
@@ -26,7 +26,7 @@ func TestRenderFillsLayerFilesWithData(t *testing.T) {
 	}
 
 	assertFiles(t, files, map[string]string{
-		"cmd/server/main.go":   "package main\n\nimport \"example.com/acme/order/internal/pkg\"\n\nvar _ = pkg.Module\n",
+		"cmd/server/main.go":   "package main\n\nimport \"example.com/acme/order/internal/jimu\"\n\nvar _ = jimu.Module\n",
 		"configs/defaults.yml": "name: ${{ value }}\n",
 		"go.mod":               "module example.com/acme/order\n",
 	})

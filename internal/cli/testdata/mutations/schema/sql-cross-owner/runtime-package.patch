@@ -1,10 +1,10 @@
 want: constant SQL in outbox names table billing, whose -- Owner: is billing\. This runtime package
 
-diff --git a/internal/pkg/outbox/purge.go b/internal/pkg/outbox/purge.go
+diff --git a/internal/jimu/outbox/purge.go b/internal/jimu/outbox/purge.go
 new file mode 100644
 index 0000000..3c1d2aa
 --- /dev/null
-+++ b/internal/pkg/outbox/purge.go
++++ b/internal/jimu/outbox/purge.go
 @@ -0,0 +1,4 @@
 +package outbox
 +

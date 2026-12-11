@@ -4,8 +4,8 @@ BUF_VERSION ?= v1.67.0
 # the MySQL variant, and TEMPLATE_REF_POSTGRESQL on the postgresql branch, the
 # PostgreSQL variant. Bump them with the change that carries the template's
 # infrastructure into the skeleton.
-TEMPLATE_REF ?= 75d32c498f670817d6a31b88046aad0dfe4c12e6
-TEMPLATE_REF_POSTGRESQL ?= 5d823bcfe7bdaa7097f35cba7f8cc8df6d45c341
+TEMPLATE_REF ?= c76b6792e643035952ce863193666a92891a80cc
+TEMPLATE_REF_POSTGRESQL ?= dab6dbccddc7f947be8ab52c6e790b37b1214c3d
 
 .PHONY: test
 test:

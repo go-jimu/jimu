@@ -1,4 +1,4 @@
-want: task\.Module runs in cmd/server and Option has no field of a type from example\.com/acme/shop/internal/pkg/task
+want: task\.Module runs in cmd/server and Option has no field of a type from example\.com/acme/shop/internal/jimu/task
 
 diff --git a/cmd/server/main.go b/cmd/server/main.go
 index 7b3daa1..05addd2 100644

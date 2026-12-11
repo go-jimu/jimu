@@ -46,7 +46,7 @@ index 197ddd8..bbdfeb0 100644
 +	ordertask "example.com/acme/shop/internal/business/order/application/task"
  	"example.com/acme/shop/internal/business/order/infrastructure"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
 +	"github.com/go-jimu/components/task"
  	"go.uber.org/fx"
  )
@@ -65,10 +65,10 @@ index 197ddd8..bbdfeb0 100644
  	fx.Invoke(func(handler orderv1connect.OrderServiceHandler, server sharedconnectrpc.Server) {
  		orderv1connect.RegisterOrderServiceHandler(server.Registry(), handler)
  	}),
-diff --git a/internal/pkg/task/task.go b/internal/pkg/task/task.go
+diff --git a/internal/jimu/task/task.go b/internal/jimu/task/task.go
 index ee91818..829f2ed 100644
---- a/internal/pkg/task/task.go
-+++ b/internal/pkg/task/task.go
+--- a/internal/jimu/task/task.go
++++ b/internal/jimu/task/task.go
 @@ -1,14 +1,15 @@
  // Package task provides the shared runtime of internal tasks on asynq and
  // Redis: the task.Enqueuer that Application code enqueues through, the
@@ -82,8 +82,8 @@ index ee91818..829f2ed 100644
  // through the ctx's logger, and turns a panic into an error; see "Middleware"
  // in package task.
  //
--// Module runs the worker in pkg.Lifecycle; the client closes in its Fx
-+// Module runs the worker and the scheduler in pkg.Lifecycle; the client closes in its Fx
+-// Module runs the worker in jimu.Lifecycle; the client closes in its Fx
++// Module runs the worker and the scheduler in jimu.Lifecycle; the client closes in its Fx
  // stop hook afterwards, once the Relay, whose must-run Event Handlers enqueue
  // through it, has shut down.
  package task
@@ -143,10 +143,10 @@ index ee91818..829f2ed 100644
  var Module = fx.Module(
  	"internal.task",
  	fx.Provide(NewTask),
- 	pkg.Contribute(func(working Working) pkg.Runtime {
- 		return pkg.Runtime{Name: "task", Stage: pkg.StageConsume, Service: working.Service}
+ 	jimu.Contribute(func(working Working) jimu.Runtime {
+ 		return jimu.Runtime{Name: "task", Stage: jimu.StageConsume, Service: working.Service}
  	}),
-+	pkg.Contribute(func(scheduling Scheduling) pkg.Runtime {
-+		return pkg.Runtime{Name: "task-scheduler", Stage: pkg.StageConsume, Service: scheduling.Service}
++	jimu.Contribute(func(scheduling Scheduling) jimu.Runtime {
++		return jimu.Runtime{Name: "task-scheduler", Stage: jimu.StageConsume, Service: scheduling.Service}
 +	}),
  )

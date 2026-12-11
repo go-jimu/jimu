@@ -2,7 +2,7 @@
 package main
 
 import (
-	"example.com/svc/internal/pkg/messagebus"
+	"example.com/svc/internal/jimu/messagebus"
 	"go.uber.org/fx"
 )
 

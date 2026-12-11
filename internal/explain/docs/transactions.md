@@ -77,7 +77,8 @@ in a must-run Event Handler the outbox drives (see `best-effort-vs-must-run`).
 A Port whose writes belong to this database's transaction is a Repository
 and carries the `Repository` suffix on the interface the call is made on,
 such as one composed from a `Saver`; a strategy the `domain` package implements, through a generic type too, is
-domain code and runs anywhere.
+domain code and runs anywhere, as does `internal/pkg` code such as
+a clock.
 
 ## outbox/dispatch-inside-tx
 

@@ -14,7 +14,7 @@ index 0000000..090c90d
 +	"log/slog"
 +	"os"
 +
-+	"example.com/acme/shop/internal/pkg/database"
++	"example.com/acme/shop/internal/jimu/database"
 +	"github.com/go-jimu/components/config/loader"
 +	"github.com/go-jimu/components/logging"
 +	"github.com/samber/oops"

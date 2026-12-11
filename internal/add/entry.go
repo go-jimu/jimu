@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 )
 
-// entry is the file of an entry package that lists the Fx modules before pkg.Lifecycle.
+// entry is the file of an entry package that lists the Fx modules before jimu.Lifecycle.
 type entry struct {
 	path  string
 	src   []byte
@@ -28,9 +28,9 @@ type entry struct {
 	taken map[string]bool
 }
 
-// findEntry returns the file in the entry directory that imports <module>/internal/pkg and lists its Lifecycle.
+// findEntry returns the file in the entry directory that imports <module>/internal/jimu and lists its Lifecycle.
 func findEntry(dir, entryDir, module string) (entry, error) {
-	pkgPath := module + "/internal/pkg"
+	pkgPath := module + "/internal/jimu"
 	files, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(entryDir), "*.go"))
 	if err != nil {
 		return entry{}, err
@@ -55,7 +55,7 @@ func findEntry(dir, entryDir, module string) (entry, error) {
 		}
 	}
 	if found == nil {
-		return entry{}, usage.Wrap(fmt.Errorf("no file in %s imports %s and lists pkg.Lifecycle; the entry lists every Fx module before pkg.Lifecycle, so restore that list or pass another entry with --cmd", entryDir, pkgPath))
+		return entry{}, usage.Wrap(fmt.Errorf("no file in %s imports %s and lists jimu.Lifecycle; the entry lists every Fx module before jimu.Lifecycle, so restore that list or pass another entry with --cmd", entryDir, pkgPath))
 	}
 	found.taken = taken
 	return *found, nil
@@ -120,7 +120,7 @@ func lifecycle(file *ast.File, local string) *ast.SelectorExpr {
 	return found
 }
 
-// insertModule inserts <alias>.Module before pkg.Lifecycle byte for byte and imports the context, returning the new source and the alias.
+// insertModule inserts <alias>.Module before jimu.Lifecycle byte for byte and imports the context, returning the new source and the alias.
 func (e entry) insertModule(contextPath, name string) ([]byte, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, e.path, e.src, parser.ParseComments|parser.SkipObjectResolution)
@@ -138,7 +138,7 @@ func (e entry) insertModule(contextPath, name string) ([]byte, error) {
 	return e.rewrite([]insertion{e.beforeLifecycle(fset, file, []string{alias + ".Module"})}, map[string]string{contextPath: named})
 }
 
-// compose adds a capability to the entry: its imports, its fields at the end of Option and its modules before pkg.Lifecycle.
+// compose adds a capability to the entry: its imports, its fields at the end of Option and its modules before jimu.Lifecycle.
 func (e entry) compose(imports, modules []string, fields string) ([]byte, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, e.path, e.src, parser.ParseComments|parser.SkipObjectResolution)
@@ -178,7 +178,7 @@ type insertion struct {
 	text string
 }
 
-// beforeLifecycle returns the insertion that lists names before pkg.Lifecycle, one per line when pkg.Lifecycle has its own line.
+// beforeLifecycle returns the insertion that lists names before jimu.Lifecycle, one per line when jimu.Lifecycle has its own line.
 func (e entry) beforeLifecycle(fset *token.FileSet, file *ast.File, names []string) insertion {
 	offset := fset.Position(lifecycle(file, e.pkg).Pos()).Offset
 	lineStart := bytes.LastIndexByte(e.src[:offset], '\n') + 1

@@ -21,10 +21,10 @@ index b968a01..0180f18 100644
  	repository domain.Repository,
  	dispatcher event.Dispatcher,
  ) *Application {
-diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
 index 6ed728b..466a571 100644
---- a/internal/pkg/database/database.go
-+++ b/internal/pkg/database/database.go
+--- a/internal/jimu/database/database.go
++++ b/internal/jimu/database/database.go
 @@ -194,3 +194,9 @@ func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
  func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
  	return db.Manager()
@@ -35,10 +35,10 @@ index 6ed728b..466a571 100644
 +func NewManager(db *jimuxorm.DB) *transaction.Manager {
 +	return db.Manager()
 +}
-diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+diff --git a/internal/jimu/database/module.go b/internal/jimu/database/module.go
 index 2cc3967..7fb8739 100644
---- a/internal/pkg/database/module.go
-+++ b/internal/pkg/database/module.go
+--- a/internal/jimu/database/module.go
++++ b/internal/jimu/database/module.go
 @@ -2,10 +2,12 @@ package database
  
  import "go.uber.org/fx"

@@ -71,7 +71,7 @@ What lint expects of a service, independent of the directories `new` and
   The layers are the context's own. The rest of the service, whichever
   package it is, reaches a context through the module of its root package
   and through its published contracts; a context imports, of the module's
-  own packages, itself, `internal/pkg` and contracts.
+  own packages, itself, `internal/jimu`, `internal/pkg` and contracts.
 - **Roles by behaviour, not directory.** A handler is recognised by the
   registration interface its type implements (connect handler,
   `event.Handler`, message and task handlers) or by the method it hands to a
@@ -118,7 +118,7 @@ What lint expects of a service, independent of the directories `new` and
   participants such as `DispatchAll`, and domain code, Ports the context's
   `domain` package implements included; every other Port runs before
   `Within` or after commit, in a must-run Event Handler.
-- **Runtime: `internal/pkg`.** It holds what lets business code run and
+- **Runtime: `internal/jimu`.** It holds what lets business code run and
   makes no business decision: initialisation and composition of
   infrastructure (database, Kafka, Redis, telemetry, the connect server, an
   authentication interceptor) and capability components built on those
@@ -130,20 +130,38 @@ What lint expects of a service, independent of the directories `new` and
   that serves it from transport or calls it through a Port adapter in
   infrastructure. Domain and application
   import none of it; transport, infrastructure and other runtime modules
-  may. A reusable value
-  with no runtime role goes elsewhere: a business concept to the context
-  that owns it (other contexts reach it through that context's contract), a
-  format shared across services to a contract in the IDL repository, a small
-  tool next to its caller or into its own library. There is no shared kernel
-  between contexts, for three reasons. A check can tell that a package
-  holds values alone, and cannot tell that every context owns the concept
-  together: a context accessor such as `PersonFrom(ctx)` uses the standard
-  library alone and still hands a use case an input its signature does not
-  show. Agents write the code, and a place for what two contexts both use
-  becomes where every such thing goes, so the boundary between contexts
-  wears away from there. And a value small enough to share is small enough
-  to repeat: two contexts each holding a two-field type repeat code, and
-  not a business meaning they must change together (go-jimu/jimu#31).
+  may. It is the service's own code: `new` writes its first version and the
+  service changes and extends it. The directory carries jimu's name
+  because a general name brings a general meaning: `internal/pkg` reads in
+  Go as code any package may share, so a service put there what was
+  neither runtime nor business, the rules kept application from it, and
+  the service restated it as an Application interface that the transaction
+  rules took for a Port to another system (go-jimu/jimu#58).
+- **Layer-neutral code: `internal/pkg`.** It holds code with no business
+  meaning and no provider behind it, which every layer imports, domain and
+  application included: a clock the tests replace, an algorithm several
+  contexts use. So that domain may import it, it imports what domain may:
+  value and algorithm libraries and its own packages, and none of the
+  contexts, `internal/jimu`, contracts, loggers, clients, drivers or fx. A
+  runtime module provides what the process needs one of, such as
+  `fx.Provide(clock.NewSystem)`. An interface declared here is no Port: a
+  Port names another context or system and lives in `domain` or
+  `application`. A business concept stays out of it and belongs to the
+  context that owns it (other contexts reach it through that context's
+  contract); a format shared across services belongs to a contract in the
+  IDL repository. There is no shared kernel between contexts, for two
+  reasons. Agents write the code, and a place for what two contexts both
+  use becomes where every such thing goes, so the boundary between
+  contexts wears away from there. And a value small enough to share is
+  small enough to repeat: two contexts each holding a two-field type
+  repeat code, and not a business meaning they must change together
+  (go-jimu/jimu#31). The import rule keeps providers and the runtime out of
+  `internal/pkg`; no check tells a business concept from a tool, so this
+  document states the line and the review of a service holds it. A value
+  the runtime puts in the context, such as the caller behind
+  `PersonFrom(ctx)`, stays with the runtime module that puts it there:
+  transport reads it and passes it in the command, so a use case's
+  signature shows its inputs.
 - **The database.** A service has one transactional database, MySQL or
   PostgreSQL: a use case commits its Aggregates, the outbox, the
   idempotency records and the inbox in one local transaction, which one
@@ -174,7 +192,7 @@ What lint expects of a service, independent of the directories `new` and
   database alone (go-jimu/jimu#51).
 - **Test code.** Test code is a `_test.go` file or a test support package:
   a package whose directory name ends in `test`, such as
-  `internal/pkg/database/mysqltest`, `ordertest` or `net/http/httptest`,
+  `internal/jimu/database/mysqltest`, `ordertest` or `net/http/httptest`,
   which holds what several tests share (a fixture, a fake, a harness).
   Rules about layers, providers, transactions and domain objects leave
   test support packages free, as they leave `_test.go` files, because a
@@ -189,7 +207,7 @@ What lint expects of a service, independent of the directories `new` and
   (go-jimu/template#56).
 - **Identity across services.** The caller's identity travels as a contract
   (published language) owned by the service that issues it. Inside a
-  service one runtime module (such as `internal/pkg/actor`) verifies it,
+  service one runtime module (such as `internal/jimu/actor`) verifies it,
   holds the one Go type for it and puts it in the context; transport reads
   it there and passes each context's own caller type in the command.
 

@@ -110,7 +110,7 @@ func (m *Model) addLoaded(pkg *packages.Package) {
 	switch {
 	case role.Area == AreaBusiness && role.Context != "":
 		m.contexts[role.Context] = true
-	case role.Area == AreaPkg && role.Sub != "":
+	case role.Area == AreaRuntime && role.Sub != "":
 		first, _, _ := strings.Cut(role.Sub, "/")
 		m.pkgs[first] = true
 	}

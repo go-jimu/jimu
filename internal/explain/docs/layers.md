@@ -2,7 +2,8 @@
 
 Each context under `internal/business/<ctx>` has domain, application,
 infrastructure and transport, composed by the `fx.Module` of its root
-package; `internal/pkg` is the runtime every context shares. Dependencies
+package; `internal/jimu` is the runtime every context shares, and
+`internal/pkg` holds layer-neutral code every layer imports. Dependencies
 point inward: domain states the business, application orchestrates over
 ports, infrastructure and transport adapt providers and protocols.
 Components contracts such as `transaction.Transactor` are the runtime
@@ -14,22 +15,20 @@ packages below a layer are named after what they own.
 An import against the inward direction shows a concept or port in the wrong
 layer. Which layer owns what the import reaches for? A business concept
 becomes a domain type, a capability a port that infrastructure implements.
-A context importing a package outside the contexts and `internal/pkg`
-shares code that has no owner: a business concept moves into the context
-that owns it, runtime into `internal/pkg`, a small tool next to its caller.
-Application importing `internal/pkg` for a value, such as the caller a
+A context importing a package outside the contexts, `internal/jimu` and
+`internal/pkg` shares code that lacks an owner: a business concept moves
+into its context, runtime into `internal/jimu`, layer-neutral code such as
+a clock into `internal/pkg`.
+Application importing `internal/jimu` for a value, such as the caller a
 runtime module put in the context, reads what transport should pass:
 transport reads it and the command carries the context's own type.
 
 ## arch/domain-denylist
 
-Domain importing a driver, client, logger, contract or `internal/pkg`
+Domain importing a driver, client, logger, contract or `internal/jimu`
 describes how something happens instead of what the business needs. Which
 capability is the import standing in for? Name it as a domain port, translate
 contracts at the edge, and turn log lines into domain errors or events.
-A value type shared from `internal/pkg` has no capability behind it and
-needs no port: it moves into the domain that owns it, each domain holds its
-own, or it becomes a library of its own.
 
 ## arch/core-no-contrib-or-sdk
 
@@ -44,16 +43,25 @@ domain event that an infrastructure publication translates.
 Each provider has one home (see Checks); an import elsewhere is a second
 adapter forming. Which existing adapter should this code go through?
 
-## arch/entrypoint-and-pkg-isolation
+## arch/entrypoint-and-runtime-isolation
 
 `cmd` or any package outside a context reaching into a layer package, or
-`internal/pkg` importing a context, puts context-specific code into shared
+`internal/jimu` importing a context, puts context-specific code into shared
 wiring. Which context owns it? Export
 it from that context's module, which registers it with the runtime. A
 message contract from another module, such as the identity contract its
 issuer publishes, is the runtime's to use; an RPC contract from another
 module belongs to the context that serves it from transport or calls it
 through a Port adapter in infrastructure.
+
+## arch/pkg-layer-neutral
+
+`internal/pkg` is free of business meaning and of providers, so every layer
+imports it and it imports what domain may. Does the package run or adapt
+something, or state a business concept? Runtime moves to `internal/jimu`,
+the concept to its context. A runtime module provides its values
+(`fx.Provide(clock.NewSystem)`); an interface declared here is layer-neutral
+code rather than a Port.
 
 ## arch/no-generic-package-names
 
@@ -99,7 +107,7 @@ cursor's `Next(ctx)`, belong to it.
 
 `Start`, `Close` or `Shutdown` on a port leaks an adapter's runtime into a
 business capability. Who owns the connection behind the port? The runtime:
-register it in `internal/pkg` with `pkg.Contribute` or an fx hook. A handle
+register it in `internal/jimu` with `jimu.Contribute` or an fx hook. A handle
 a port method returns, such as a subscription, may have `Close`.
 
 ## ddd/no-wrapper-for-adopted-contracts

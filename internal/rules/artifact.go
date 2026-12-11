@@ -31,7 +31,7 @@ func parseErrorFinding(m *project.Model, file string, err error, g Guidance) Fin
 }
 
 func isOwner(m *project.Model, owner string) bool {
-	return slices.Contains(m.Contexts(), owner) || slices.Contains(m.PkgPackages(), owner)
+	return slices.Contains(m.Contexts(), owner) || slices.Contains(m.RuntimePackages(), owner)
 }
 
 func storeTable(t project.Table) (project.Store, bool) {

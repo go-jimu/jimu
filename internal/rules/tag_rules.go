@@ -271,7 +271,7 @@ const doPrinciple = "infrastructure owns the persistence model and translates it
 var doHasTableName = Rule{
 	ID:        "xorm/do-has-table-name",
 	Kind:      KindDesign,
-	Checks:    "structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg` and implement `TableName() string`; query result shapes are free of it",
+	Checks:    "structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/jimu` and implement `TableName() string`; query result shapes are free of it",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,
@@ -335,7 +335,7 @@ func byKey(info *types.Info, call *ast.CallExpr) bool {
 func tableRowFindings(pass *analysis.Pass, m *project.Model, pos token.Pos, n *types.Named, verb string) {
 	name := typeName(n)
 	r := m.Role(n.Obj().Pkg().Path())
-	if r.Layer != project.LayerInfrastructure && r.Area != project.AreaPkg {
+	if r.Layer != project.LayerInfrastructure && r.Area != project.AreaRuntime {
 		reportAt(pass, pos, "xorm "+verb+" takes "+name+", a table row declared outside infrastructure", Guidance{
 			Design:    "A persistence model sits outside the adapter that maps it, so storage leaks into the layer that holds it",
 			Principle: doPrinciple,

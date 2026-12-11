@@ -254,7 +254,7 @@ func builtWithID(pass *analysis.Pass, e ast.Expr, stack []ast.Node) bool {
 
 var runtimeNames = registryRow{
 	what:  "runtime name",
-	sites: []valueSite{moduleFieldSite("internal/pkg", "Runtime", "Name"), moduleCallSite("internal/pkg", "Background", 0)},
+	sites: []valueSite{moduleFieldSite("internal/jimu", "Runtime", "Name"), moduleCallSite("internal/jimu", "Background", 0)},
 	constant: Guidance{
 		Design: "A computed name can change between runs and collide unseen, so logs, health checks and shutdown errors lose track of the component",
 		Change: "Name the runtime with a const or a string literal",
@@ -268,8 +268,8 @@ var runtimeNames = registryRow{
 var runtimeNameUnique = Rule{
 	ID:        "wiring/runtime-name-unique",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Runtime"},
-	Checks:    "`Runtime.Name` values passed to `pkg.Contribute` are constants or zero-argument calls to a function whose body returns one, unique in the repository",
+	GoDoc:     GoDoc{Package: "./internal/jimu", Symbol: "Runtime"},
+	Checks:    "`Runtime.Name` values passed to `jimu.Contribute` are constants or zero-argument calls to a function whose body returns one, unique in the repository",
 	Severity:  SeverityError,
 	Mechanism: MechRegistry,
 	Cost:      CostTypes,

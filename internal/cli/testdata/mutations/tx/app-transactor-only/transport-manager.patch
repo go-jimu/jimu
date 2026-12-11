@@ -54,10 +54,10 @@ index eaa3d4b..315dcf1 100644
  	orderv1connect.RegisterOrderServiceHandler(registry, handler)
  	mux := http.NewServeMux()
  	connecthttp.Mount(mux, registry)
-diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
 index 911baa3..845d082 100644
---- a/internal/pkg/database/database.go
-+++ b/internal/pkg/database/database.go
+--- a/internal/jimu/database/database.go
++++ b/internal/jimu/database/database.go
 @@ -201,3 +201,9 @@ func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
  func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
  	return db.Manager()
@@ -68,10 +68,10 @@ index 911baa3..845d082 100644
 +func NewManager(db *jimuxorm.DB) *transaction.Manager {
 +	return db.Manager()
 +}
-diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+diff --git a/internal/jimu/database/module.go b/internal/jimu/database/module.go
 index 2cc3967..7fb8739 100644
---- a/internal/pkg/database/module.go
-+++ b/internal/pkg/database/module.go
+--- a/internal/jimu/database/module.go
++++ b/internal/jimu/database/module.go
 @@ -2,10 +2,12 @@ package database
  
  import "go.uber.org/fx"

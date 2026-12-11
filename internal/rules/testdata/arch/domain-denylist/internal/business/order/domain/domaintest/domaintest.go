@@ -2,6 +2,6 @@
 package domaintest
 
 import (
-	_ "example.com/svc/internal/pkg/clock"           // want "Domain depends on a runtime implementation"
-	_ "example.com/svc/internal/pkg/clock/clocktest" // allowed: test support uses a runtime module's test support
+	_ "example.com/svc/internal/jimu/clock"           // want "Domain depends on a runtime implementation"
+	_ "example.com/svc/internal/jimu/clock/clocktest" // allowed: test support uses a runtime module's test support
 )

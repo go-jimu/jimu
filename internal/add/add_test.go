@@ -206,8 +206,8 @@ func TestWriteBuildsTheEntryAndTheContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(main), "\t\torder.Module,\n\t\tpkg.Lifecycle,") || !strings.Contains(string(main), `"example.com/acme/shop/internal/business/order"`) {
-		t.Fatalf("main.go does not list order.Module before pkg.Lifecycle:\n%s", main)
+	if !strings.Contains(string(main), "\t\torder.Module,\n\t\tjimu.Lifecycle,") || !strings.Contains(string(main), `"example.com/acme/shop/internal/business/order"`) {
+		t.Fatalf("main.go does not list order.Module before jimu.Lifecycle:\n%s", main)
 	}
 }
 
@@ -392,7 +392,7 @@ func TestPlanAliasesAContextNamedLikeAnEntryIdentifier(t *testing.T) {
 	}
 	main := string(c.Plan.Edits[0].Data)
 	if !strings.Contains(main, `businessdatabase "example.com/acme/shop/internal/business/database"`) ||
-		!strings.Contains(main, "\t\tbusinessdatabase.Module,\n\t\tpkg.Lifecycle,") {
+		!strings.Contains(main, "\t\tbusinessdatabase.Module,\n\t\tjimu.Lifecycle,") {
 		t.Fatalf("main.go does not import the context under its own name:\n%s", main)
 	}
 }

@@ -1,10 +1,10 @@
 want: Close returns the error xorm\.Engine\.Close returns without oops
 
-diff --git a/internal/pkg/database/close.go b/internal/pkg/database/close.go
+diff --git a/internal/jimu/database/close.go b/internal/jimu/database/close.go
 new file mode 100644
 index 0000000..ee4cbf3
 --- /dev/null
-+++ b/internal/pkg/database/close.go
++++ b/internal/jimu/database/close.go
 @@ -0,0 +1,8 @@
 +package database
 +

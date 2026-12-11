@@ -26,7 +26,7 @@
 //   - the context layer, plus context-local (proto, handler with Create and
 //     Get) or context-external (a handler method per contract method);
 //   - the buf layer's buf.yaml and buf.gen.yaml when the service has none;
-//   - the entry's main.go, with <name>.Module inserted before pkg.Lifecycle
+//   - the entry's main.go, with <name>.Module inserted before jimu.Lifecycle
 //     byte for byte and the context imported with astutil;
 //   - schema.sql with the context's table appended, and a new patch
 //     patches/<NNNN>_create_<name>.sql beside it, numbered after the highest
@@ -45,11 +45,11 @@
 //
 // PlanCapability resolves the capability with those it implies and plans
 // each one the service lacks, which is each whose package under
-// internal/pkg does not exist, as new --with renders it:
+// internal/jimu does not exist, as new --with renders it:
 //
 //   - the files of the capability's layer, its package and tests;
 //   - the entry's main.go, with the layer's imports, its fields at the end
-//     of type Option and its modules before pkg.Lifecycle;
+//     of type Option and its modules before jimu.Lifecycle;
 //   - configs/<entry>/defaults.yml with the layer's sections appended;
 //   - schema.sql with the layer's tables appended, and a new patch
 //     patches/<NNNN>_add_<capability>.sql per capability that creates them
@@ -59,7 +59,7 @@
 // uses, a config section or a table that already exists, and an entry
 // without type Option or defaults.yml. A capability whose package exists is
 // left as it is. WriteCapability applies the plan, runs go get for the
-// layer's modules and go build for the entry and internal/pkg, and
+// layer's modules and go build for the entry and internal/jimu, and
 // restores the service on any failure; with nothing to add it does nothing.
 //
 // With a Context, PlanCapability also renders the capability's guide for

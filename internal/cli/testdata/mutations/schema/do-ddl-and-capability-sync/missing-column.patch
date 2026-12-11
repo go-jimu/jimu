@@ -4,7 +4,7 @@ diff --git a/internal/business/billing/infrastructure/do.go b/internal/business/
 index 4ab9516..7189654 100644
 --- a/internal/business/billing/infrastructure/do.go
 +++ b/internal/business/billing/infrastructure/do.go
-@@ -7,6 +7,7 @@ import "example.com/acme/shop/internal/pkg/database"
+@@ -7,6 +7,7 @@ import "example.com/acme/shop/internal/jimu/database"
  type billingDO struct {
  	ID        string             `xorm:"'id' pk"`
  	Name      string             `xorm:"'name'"`

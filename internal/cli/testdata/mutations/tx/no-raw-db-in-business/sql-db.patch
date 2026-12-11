@@ -75,10 +75,10 @@ index 6e7f160..d874103 100644
 -	}
  	return orderReadModelFromDO(data), nil
  }
-diff --git a/internal/pkg/database/database.go b/internal/pkg/database/database.go
+diff --git a/internal/jimu/database/database.go b/internal/jimu/database/database.go
 index 6ed728b..e5395c2 100644
---- a/internal/pkg/database/database.go
-+++ b/internal/pkg/database/database.go
+--- a/internal/jimu/database/database.go
++++ b/internal/jimu/database/database.go
 @@ -26,6 +26,7 @@ package database
  
  import (
@@ -100,10 +100,10 @@ index 6ed728b..e5395c2 100644
  // NewTransactor returns db's transaction Manager, whose Within use cases run
  // their writes in.
  func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
-diff --git a/internal/pkg/database/module.go b/internal/pkg/database/module.go
+diff --git a/internal/jimu/database/module.go b/internal/jimu/database/module.go
 index 2cc3967..b768e15 100644
---- a/internal/pkg/database/module.go
-+++ b/internal/pkg/database/module.go
+--- a/internal/jimu/database/module.go
++++ b/internal/jimu/database/module.go
 @@ -2,10 +2,12 @@ package database
  
  import "go.uber.org/fx"

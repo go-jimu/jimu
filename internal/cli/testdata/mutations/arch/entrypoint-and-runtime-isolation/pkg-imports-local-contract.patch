@@ -1,0 +1,32 @@
+want: internal/jimu/connectrpc imports example\.com/acme/shop/gen/order/private/v1/orderv1connect\. Shared runtime depends on one context
+
+diff --git a/internal/jimu/connectrpc/interceptor.go b/internal/jimu/connectrpc/interceptor.go
+index f35478e..b8d6af2 100644
+--- a/internal/jimu/connectrpc/interceptor.go
++++ b/internal/jimu/connectrpc/interceptor.go
+@@ -10,6 +10,7 @@ import (
+ 
+ 	"connectrpc.com/connect/v2"
+ 	"connectrpc.com/grpchealth/v2"
++	"example.com/acme/shop/gen/order/private/v1/orderv1connect"
+ 	"github.com/go-jimu/components/logging"
+ 	"github.com/samber/oops"
+ )
+@@ -20,7 +21,7 @@ var healthProcedurePrefix = "/" + grpchealth.HealthV1ServiceName + "/"
+ // log record per RPC, with the span's trace_id and span_id. Its level follows
+ // the outcome: success and client-caused failures at Info, transient failures
+ // at Warn, server faults and panics at Error, so Error always means a server
+-// fault. Health checks pass through unlogged.
++// fault. Health checks and order reads pass through unlogged.
+ type Carrier struct {
+ 	logger *slog.Logger
+ }
+@@ -35,7 +36,7 @@ func NewCarrier(logger *slog.Logger) *Carrier {
+ func (c *Carrier) Intercept() connect.ServerInterceptor {
+ 	return func(next connect.ServerFunc) connect.ServerFunc {
+ 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) (err error) {
+-			if strings.HasPrefix(spec.Procedure, healthProcedurePrefix) {
++			if strings.HasPrefix(spec.Procedure, healthProcedurePrefix) || spec.Procedure == orderv1connect.OrderServiceGetProcedure {
+ 				return next(ctx, spec, stream)
+ 			}
+ 			startedAt := time.Now()

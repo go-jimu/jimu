@@ -24,8 +24,8 @@ func TestWrite(t *testing.T) {
 		arg  string
 		want []string
 	}{
-		{"no argument lists documents, topics and groups", "", []string{"Documents", "workflow", "layers", "Judgment topics", "expand-contract", "Rule groups", "arch (10)", "style"}},
-		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/pkg-runtime-modules"}},
+		{"no argument lists documents, topics and groups", "", []string{"Documents", "workflow", "layers", "Judgment topics", "expand-contract", "Rule groups", "arch (11)", "style"}},
+		{"a group lists its rules", "arch", []string{"arch rules", "arch/context-isolation", "arch/runtime-modules"}},
 		{"a group pattern lists its rules", "log/*", []string{"log rules", "log/no-pii-in-logs-or-oops"}},
 		{"a rule prints its metadata, the document opening and its section", "arch/domain-denylist", []string{"arch/domain-denylist", "Kind:      design", "Severity:  error, fails lint", "go tool jimu explain layers", "## arch/domain-denylist"}},
 		{"a style rule prints the style section", "wiring/no-init", []string{"Kind:      style", "go tool jimu explain style", "## wiring/no-init"}},

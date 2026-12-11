@@ -117,7 +117,7 @@ func entryFindings(m *project.Model, e *entryFacts, entry string, d project.Defa
 	for _, mod := range e.Modules {
 		path := mod.resolve(m)
 		role := m.Role(path)
-		if role.Area != project.AreaPkg || role.Sub == "" || typed[path] {
+		if role.Area != project.AreaRuntime || role.Sub == "" || typed[path] {
 			continue
 		}
 		out = append(out, Finding{Position: mod.Pos, Message: Message(

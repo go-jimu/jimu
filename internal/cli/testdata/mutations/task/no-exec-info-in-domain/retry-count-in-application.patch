@@ -63,7 +63,7 @@ index 197ddd8..b7b9025 100644
  	"example.com/acme/shop/internal/business/order/infrastructure"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
 +	"example.com/acme/shop/internal/business/order/transport/taskhandler"
- 	sharedconnectrpc "example.com/acme/shop/internal/pkg/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
 +	"github.com/go-jimu/components/task"
 +	"github.com/samber/oops"
  	"go.uber.org/fx"

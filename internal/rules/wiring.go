@@ -64,7 +64,7 @@ func checkContextModulesComposed(m *project.Model, facts []any) []Finding {
 		out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{
 			Design:    "The context is declared and left out of every entry, so the process runs without its handlers and use cases",
 			Principle: "a bounded context composes itself in its module, and the process runs the contexts its entries compose",
-			Change:    "Compose " + rel + ".Module in the entry's fx options before pkg.Lifecycle, as jimu add context does, or delete the context",
+			Change:    "Compose " + rel + ".Module in the entry's fx options before jimu.Lifecycle, as jimu add context does, or delete the context",
 		})})
 	}
 	return out
@@ -296,7 +296,7 @@ func containsType(ts []types.Type, t types.Type) bool {
 var lastInFxOptions = Rule{
 	ID:        "wiring/lifecycle-last",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "./internal/pkg", Symbol: "Lifecycle"},
+	GoDoc:     GoDoc{Package: "./internal/jimu", Symbol: "Lifecycle"},
 	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
@@ -309,7 +309,7 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 	if role.Area != project.AreaCmd {
 		return
 	}
-	pkgPath := m.Module + "/internal/pkg"
+	pkgPath := m.Module + "/internal/jimu"
 	for _, f := range productionFiles(pass) {
 		imports := importNames(f)
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -324,9 +324,9 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 				case ok && p == pkgPath && name == "Lifecycle":
 					lifecycle = arg
 				case ok && lifecycle != nil && strings.HasSuffix(name, "Module"):
-					reportAt(pass, lifecycle.Pos(), "pkg.Lifecycle comes before "+types.ExprString(arg), Guidance{
+					reportAt(pass, lifecycle.Pos(), "jimu.Lifecycle comes before "+types.ExprString(arg), Guidance{
 						Design: "Lifecycle starts the runtimes when its module is reached, so the handlers of modules listed after it are unbound while requests and messages already arrive",
-						Change: "Place pkg.Lifecycle after " + types.ExprString(arg),
+						Change: "Place jimu.Lifecycle after " + types.ExprString(arg),
 					})
 					return true
 				}

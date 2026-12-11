@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 - The template leads and the skeleton follows. The template's
-  infrastructure (`cmd`, `internal/pkg`, configs, Makefile, CI) is where
+  infrastructure (`cmd`, `internal/jimu`, configs, Makefile, CI) is where
   runtime code is written, tested and fixed first; a go-jimu/jimu issue then
   carries the change into the skeleton, so the skeleton with every capability
   renders that infrastructure. The reason is where the code can be proven:
@@ -102,12 +102,12 @@ flowchart LR
 
 `add` takes what it adds first: `add context <name>` or `add capability
 <capability>`. Both follow the flow above; `add capability` has no contract
-and builds the entry and `internal/pkg`.
+and builds the entry and `internal/jimu`.
 
 - Both commands compute every change as a Plan first; `--dry-run` prints it.
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
-  `<module>/internal/pkg`), and appending to `schema.sql`. Each table `add`
+  `<module>/internal/jimu`), and appending to `schema.sql`. Each table `add`
   appends to `schema.sql` also gets a new patch,
   `patches/<NNNN>_create_<table>.sql` numbered after the highest patch
   there, that creates it, headed by `Intent`, `Compatibility` and
@@ -128,7 +128,7 @@ and builds the entry and `internal/pkg`.
   has one transactional database, so `add` takes no flag for it; when the service names
   none or two, `add` exits 2 and says what it read.
 - `add capability` brings a capability to a service that grew into needing
-  it. A capability is in the service when its package under `internal/pkg`
+  it. A capability is in the service when its package under `internal/jimu`
   exists. One that is missing is added as `new --with` renders it, together
   with the capabilities it implies: its package, its import, `Option` field
   and module in the entry's `main.go`, its section appended to the entry's
@@ -231,15 +231,15 @@ base's slot is: `new` and `add capability` write the same text.
 a comma-separated subset; an unknown name exits 2, and implied capabilities
 are added. The registry also names each capability's package, by which
 `add capability` finds it in a service. The packages keep the template's
-names: `internal/pkg/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
+names: `internal/jimu/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
 package that maps it. Each capability with a table tests that `schema.sql`
 builds it as the contrib store's own schema does. Two layers cannot create
 one path, so a file that several capabilities share lives in the base:
-`internal/pkg/hostname.go`, the lease owner of `outbox` and `idempotency`,
+`internal/jimu/hostname.go`, the lease owner of `outbox` and `idempotency`,
 is there, as in the template.
 
 The base carries the schema checks every service runs in `make
-integration`, in `internal/pkg/database/mysqltest` on MySQL and
+integration`, in `internal/jimu/database/mysqltest` on MySQL and
 `postgrestest` on PostgreSQL. On MySQL, `schema.sql` at the
 merge-base with `SCHEMA_BASE` (CI passes the pull request's base branch;
 the check skips without a merge-base), plus the text the patches gained
@@ -600,7 +600,7 @@ the two renderings in step, as `scripts/variants.sh` keeps the two branches:
 | `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/<database>/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
 | every other file | byte for byte the template's |
 
-Every file under the template's `internal/pkg` must also come from the
+Every file under the template's `internal/jimu` must also come from the
 skeleton. `make follow` fetches the commits the Makefile pins,
 `TEMPLATE_REF` on `master` and `TEMPLATE_REF_POSTGRESQL` on `postgresql`,
 and compares once per database, so a merge to the template never breaks a

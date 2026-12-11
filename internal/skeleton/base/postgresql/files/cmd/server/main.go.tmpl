@@ -11,10 +11,10 @@ import (
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
-	"[[.Module]]/internal/pkg"
-	"[[.Module]]/internal/pkg/connectrpc"
-	"[[.Module]]/internal/pkg/database"
-	"[[.Module]]/internal/pkg/eventbus"
+	"[[.Module]]/internal/jimu"
+	"[[.Module]]/internal/jimu/connectrpc"
+	"[[.Module]]/internal/jimu/database"
+	"[[.Module]]/internal/jimu/eventbus"
 [[slot "main.import"]]	"github.com/samber/oops"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
@@ -32,15 +32,15 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with pkg.Lifecycle last so every RPC, Event, Message, and Task
+// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		pkg.Module,
-[[slot "main.module"]]		pkg.Lifecycle,
+		jimu.Module,
+[[slot "main.module"]]		jimu.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)

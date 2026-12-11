@@ -1,6 +1,6 @@
 # Persistence and schema
 
-Each table belongs to the one context or `internal/pkg` capability that
+Each table belongs to the one context or `internal/jimu` capability that
 maps it, named by `-- Owner:` in `migrations/<db>/schema.sql`, the complete
 current schema; a change also appends its statements to a patch, and
 `make integration` checks that the patches rebuild `schema.sql`.

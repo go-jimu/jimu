@@ -1,4 +1,4 @@
-want: order/application imports github\.com/go-sql-driver/mysql\. A database driver registers itself outside internal/pkg/database
+want: order/application imports github\.com/go-sql-driver/mysql\. A database driver registers itself outside internal/jimu/database
 
 diff --git a/internal/business/order/application/driver.go b/internal/business/order/application/driver.go
 new file mode 100644

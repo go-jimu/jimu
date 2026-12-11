@@ -1,0 +1,22 @@
+want: internal/jimu/connectrpc imports example\.com/idl/gen/billing/v1/billingv1connect, an RPC contract from another module\. Shared runtime serves or calls an RPC contract
+
+diff --git a/internal/jimu/connectrpc/billing.go b/internal/jimu/connectrpc/billing.go
+new file mode 100644
+index 0000000..d9ac09b
+--- /dev/null
++++ b/internal/jimu/connectrpc/billing.go
+@@ -0,0 +1,14 @@
++package connectrpc
++
++import (
++	"net/http"
++
++	"connectrpc.com/connect/v2"
++	"connectrpc.com/connect/v2/connecthttp"
++	"example.com/idl/gen/billing/v1/billingv1connect"
++)
++
++// NewInvoiceClient creates the client of the billing service's InvoiceService at baseURL.
++func NewInvoiceClient(httpClient *http.Client, baseURL string) billingv1connect.InvoiceServiceClient {
++	return billingv1connect.NewInvoiceServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, baseURL)))
++}

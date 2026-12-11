@@ -1,0 +1,34 @@
+want: cmd/server imports example\.com/acme/shop/internal/business/order/infrastructure\. The entry point reaches inside a context
+
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 7b3daa1..29ede12 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -10,6 +10,7 @@ import (
+ 
+ 	"example.com/acme/shop/internal/business/billing"
+ 	"example.com/acme/shop/internal/business/order"
++	orderinfrastructure "example.com/acme/shop/internal/business/order/infrastructure"
+ 	"example.com/acme/shop/internal/jimu"
+ 	"example.com/acme/shop/internal/jimu/connectrpc"
+ 	"example.com/acme/shop/internal/jimu/database"
+@@ -56,6 +57,7 @@ func application(option Option) fx.Option {
+ 		messagebus.Module,
+ 		task.Module,
+ 		order.Module,
++		fx.Provide(orderinfrastructure.NewOrderRepository),
+ 		billing.Module,
+ 		jimu.Lifecycle,
+ 		fx.StartTimeout(15*time.Second),
+diff --git a/internal/business/order/order.go b/internal/business/order/order.go
+index 197ddd8..b786c36 100644
+--- a/internal/business/order/order.go
++++ b/internal/business/order/order.go
+@@ -16,7 +16,6 @@ import (
+ var Module = fx.Module(
+ 	"business.order",
+ 	fx.Provide(
+-		infrastructure.NewOrderRepository,
+ 		infrastructure.NewOrderQueryRepository,
+ 		application.NewApplication,
+ 		query.NewOrders,

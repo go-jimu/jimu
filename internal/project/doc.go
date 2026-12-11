@@ -14,7 +14,7 @@
 // dependencies without reading source, and builds a read-only Model from
 // that alone; Listing.Parse then loads syntax (and types) for the units the
 // caller needs. Load is List followed by Parse of every unit. Roles come from import paths alone
-// (Classify): internal/business/<ctx>/<layer>/..., internal/pkg/...,
+// (Classify): internal/business/<ctx>/<layer>/..., internal/jimu/...,
 // cmd/..., gen/... (Model.Role also classifies the generated-code root
 // buf.gen.yaml names, such as gen/go, as gen). Dependency categories and capabilities come from the
 // known-package index in known.go; LookupSymbol and Model.Uses resolve known
