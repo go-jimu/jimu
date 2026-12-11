@@ -27,7 +27,7 @@ func (a *Application) Get(ctx context.Context, raw string) (*domain.Order, error
 	}
 	order, err := a.orders.Get(ctx, raw)
 	if err != nil {
-		return nil, oops.Wrap(err) // want `oops.Wrap wraps the error domain.Repository.Get already returns`
+		return nil, oops.Wrap(err) // allowed: a wrap above the origin, which oops merges
 	}
 	return order, nil
 }
@@ -36,7 +36,7 @@ func (a *Application) Get(ctx context.Context, raw string) (*domain.Order, error
 func (a *Application) Pay(ctx context.Context, id string) error {
 	order, err := a.Get(ctx, id)
 	if err != nil {
-		return oops.With("order_id", id).Wrapf(err, "pay") // want `oops.OopsErrorBuilder.Wrapf wraps the error application.Application.Get already returns`
+		return oops.With("order_id", id).Wrapf(err, "pay") // allowed: the use case adds the context only it knows
 	}
 	return order.Pay()
 }
@@ -119,7 +119,7 @@ func Close(c io.Closer) error {
 func readID(raw string) (string, error) {
 	id, err := domain.ParseID(raw)
 	if err != nil {
-		return "", oops.With("raw", raw).Wrap(err) // allowed: domain.ParseID returns a sentinel, so this wrap is the first
+		return "", oops.With("raw", raw).Wrap(err) // allowed: the caller adds the context only it knows
 	}
 	return id, nil
 }
@@ -127,7 +127,7 @@ func readID(raw string) (string, error) {
 func restore(id string) (*domain.Order, error) {
 	order, err := domain.Restore(id)
 	if err != nil {
-		return nil, oops.Wrap(err) // global `oops.Wrap wraps the error domain.Restore already returns`
+		return nil, oops.Wrap(err) // allowed: a wrap above the origin, which oops merges
 	}
 	return order, nil
 }

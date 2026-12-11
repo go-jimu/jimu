@@ -20,6 +20,13 @@ go-jimu/jimu#58).
 - Added: `arch/pkg-layer-neutral`: `internal/pkg` imports what domain may,
   and leaves the contexts, `internal/jimu`, contracts, loggers and clients
   to the packages that own them.
+- Changed: `err/oops-at-origin` checks one thing: a library's error
+  becomes an `oops` error where the module first takes it over. It leaves
+  every later `oops.Wrap`, since `oops` merges the context of each wrap and
+  prints each frame once, and a layer above the origin holds context the
+  origin lacks, such as the operation and the entity's ID. `jimu explain
+  err/oops-at-origin` tells a shared helper to leave those keys to its
+  callers, as the innermost wrap wins on one key (go-jimu/jimu#59).
 - Changed: `arch/pkg-runtime-modules` is `arch/runtime-modules`, and
   `arch/entrypoint-and-pkg-isolation` is
   `arch/entrypoint-and-runtime-isolation`; an exemption in `jimu.lint.json`
