@@ -21,22 +21,31 @@ into its context, runtime into `internal/jimu`, generic code such as a
 clock into `internal/pkg`.
 Application importing `internal/jimu` for a value, such as the caller a
 runtime module put in the context, reads what transport should pass:
-transport reads it and the command carries the context's own type.
+transport reads it and the command carries the context's own type:
+
+```go
+// transport
+person, _ := identity.PersonFrom(ctx)
+err := h.app.CancelOrder(ctx, application.CancelOrder{OrderID: id, By: domain.CustomerID(person.ID)})
+```
 
 ## arch/domain-denylist
 
 Domain importing a driver, client, logger, contract or `internal/jimu`
 describes how something happens instead of what the business needs. Which
-capability is the import standing in for? Name it as a domain port, translate
-contracts at the edge, and turn log lines into domain errors or events.
+capability is the import standing in for? Name it as a domain port (see
+`ports`), translate contracts at the edge, and turn log lines into domain
+errors or events.
 
 ## arch/core-no-contrib-or-sdk
 
 Application or transport importing `go-jimu/contrib`, a driver or a cache
 client ties a use case to one provider. Which components contract already
 names this capability? Depend on it; an HTTP call becomes an Application
-Port with its adapter in infrastructure, and an outgoing message becomes a
-domain event that an infrastructure publication translates.
+Port with its adapter in infrastructure (see `ports`), and an outgoing
+message becomes a domain event that an infrastructure publication
+translates (`go tool jimu add capability messaging --context <ctx>` prints
+the code).
 
 ## arch/provider-placement
 
@@ -143,11 +152,21 @@ the request stand for? Name it as one Application method that also returns
 what the response needs; calls on what that method returned, such as a
 cursor's `Next(ctx)`, belong to it.
 
+```go
+// reported: the handler decides the order of two use cases.
+if err := h.app.PayOrder(ctx, cmd); err != nil { ... }
+order, err := h.query.GetOrder(ctx, cmd.OrderID)
+
+// one use case that returns what the response needs.
+order, err := h.app.PayOrder(ctx, cmd)
+```
+
 ## ddd/port-no-lifecycle-methods
 
 `Start`, `Close` or `Shutdown` on a port leaks an adapter's runtime into a
 business capability. Who owns the connection behind the port? The runtime:
-register it in `internal/jimu` with `jimu.Contribute` or an fx hook. A handle
+register it in `internal/jimu` with `jimu.Contribute`, as the generated
+runtime modules do, or with an fx hook. A handle
 a port method returns, such as a subscription, may have `Close`.
 
 ## ddd/no-wrapper-for-adopted-contracts
@@ -156,7 +175,15 @@ A local interface restating `Within`, `Dispatch`, `DispatchAll`, `Publish`
 or `Enqueue`, alone or beside its own methods, duplicates an adopted port.
 Does the use case need more than that method? Use the components interface
 directly when it needs exactly that; fakes and `tx/*` rules recognise its
-symbol. The `tx/*` and `outbox/*` rules follow an interface restating
+symbol:
+
+```go
+type Application struct {
+	transactor transaction.Transactor // in place of a local interface with Within
+	dispatcher event.Dispatcher
+}
+```
+ The `tx/*` and `outbox/*` rules follow an interface restating
 `Within`, `Dispatch` or `DispatchAll` by name and signature, and lose the
 transaction or the dispatch behind any other name or parameter list.
 

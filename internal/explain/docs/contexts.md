@@ -55,12 +55,26 @@ transport to its address, and the Port and its adapter stay as they are.
 
 An import of another context's package borrows its model. Does this context
 need an answer from the other, or a reaction to something that happened
-there? An answer is a Port with its adapter in infrastructure, a reaction is
-an integration message, and a shared value type is modelled in each context.
+there? An answer is a Port with its adapter in infrastructure (see `ports`),
+a reaction is an integration message, and a shared value type is modelled in
+each context.
 A task contract stays with its owner. A fact several contexts change
 together, such as a set of providers, is published in its owner's contract
 and mapped by each caller's adapter, which rejects an unknown value; another
 context's ID crosses as an opaque value each context wraps in its own type.
+
+```go
+// infrastructure adapter of the calling context
+func providerOf(p catalogv1.Provider) (domain.Provider, error) {
+	switch p {
+	case catalogv1.Provider_PROVIDER_ALPHA:
+		return domain.ProviderAlpha, nil
+	case catalogv1.Provider_PROVIDER_BETA:
+		return domain.ProviderBeta, nil
+	}
+	return 0, oops.With("provider", p.String()).Wrap(domain.ErrUnknownProvider)
+}
+```
 
 ## arch/contract-visibility
 

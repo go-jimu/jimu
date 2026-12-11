@@ -15,7 +15,8 @@ deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
   replays its first response rather than meeting the order its first run
   cancelled. A command that reads only its input, such as creating a
   User, may run before the gate, keeping costly work like password hashing
-  out of the transaction.
+  out of the transaction. `go tool jimu add capability idempotency
+  --context <ctx>` prints this shape as code.
 
 Repositories reach the database through the transaction adapter's `DB`
 (`*jimuxorm.DB`, `*jimupgx.DB`) and `db.Session(ctx)`, which joins the transaction the callback's `ctx`
@@ -51,6 +52,13 @@ commit point. Is the inner work part of this aggregate's change, or a
 separate one? Fold it into the one callback, run work that commits on its
 own under `transaction.Detach(ctx)`, or split the use case.
 
+```go
+// an audit record that commits even when the use case rolls back.
+err := a.transactor.Within(transaction.Detach(ctx), func(ctx context.Context) error {
+	return a.audit.Append(ctx, entry)
+})
+```
+
 ## tx/single-aggregate-per-within
 
 Two Repository `Save` calls on one execution path of the callback, or a
@@ -79,6 +87,28 @@ and carries the `Repository` suffix on the interface the call is made on,
 such as one composed from a `Saver`; a strategy the `domain` package implements, through a generic type too, is
 domain code and runs anywhere, as does `internal/pkg` code such as
 a clock.
+
+```go
+// the command needs the answer: the Port is called before Within.
+if err := a.billing.Authorize(ctx, order.ID(), order.Total()); err != nil {
+	return err
+}
+if err := order.Pay(a.clock.Now()); err != nil {
+	return err
+}
+return a.transactor.Within(ctx, func(ctx context.Context) error {
+	if err := a.orders.Save(ctx, order); err != nil {
+		return err
+	}
+	return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+})
+
+// the effect needs the committed data: a must-run handler of OrderPaid
+// calls the Port after commit, and the outbox retries it.
+func (h *NotifyWarehouse) Handle(ctx context.Context, e domain.OrderPaid) error {
+	return h.app.ReserveStock(ctx, application.ReserveStock{OrderID: e.OrderID})
+}
+```
 
 ## outbox/dispatch-inside-tx
 

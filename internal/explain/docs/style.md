@@ -46,6 +46,10 @@ the trace and request attributes reach the record. Errors go through
 `logging.Error(err)`, one attribute with the message and the oops context;
 keys are snake_case, the form dashboards query.
 
+```go
+slog.ErrorContext(ctx, "cancel order", logging.Error(err), slog.String("order_id", id))
+```
+
 ## log/no-log-and-return-or-silent-drop
 
 The code that handles an error logs it once, usually the transport adapter

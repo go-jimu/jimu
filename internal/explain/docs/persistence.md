@@ -81,6 +81,12 @@ row hold? `-- Role:` above `CREATE TABLE` names it:
 - `projection`: a read model (see `read-models`), or rows another program
   writes and the service only reads; any columns.
 
+```sql
+-- Owner: order
+-- Role: child
+CREATE TABLE `order_items` (
+```
+
 The key column is named `id`, whatever its type. A key under another name,
 such as `project_id`, is renamed in `expand-contract` steps; a second `id`
 beside it would identify the row twice.

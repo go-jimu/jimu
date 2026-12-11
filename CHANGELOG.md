@@ -31,8 +31,11 @@ go-jimu/jimu#58).
   `question` also ask what led to the reported code and how the service got
   past the finding, so a reshaped interface or an exemption reaches jimu.
 - Changed: `explain <rule>` shows as code the form a rule accepts where a
-  sentence leaves it open, starting with `arch/pkg-generic`,
-  `ddd/rpc-through-client` and `err/oops-at-origin`. A section is held to
+  sentence leaves it open and neither the generated service nor a
+  capability guide shows it: eleven rules, among them `arch/pkg-generic`,
+  `ddd/rpc-through-client`, `err/oops-at-origin` and
+  `tx/no-external-io-in-within`; others point to the topic or guide that
+  holds the code. A section is held to
   what an agent would otherwise get wrong; the caps of five sentences a
   section and 6,000 words in all are gone.
 - Changed: `arch/pkg-generic` alone reports an import of `internal/pkg`,
