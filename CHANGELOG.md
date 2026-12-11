@@ -42,6 +42,10 @@ go-jimu/jimu#58).
   fx, drivers and storage, cache, Kafka and task queue clients included, so
   every finding there names one place to move the code;
   `arch/provider-placement` leaves that directory to it.
+- Changed: `explain workflow` sends a finding the caller takes for wrong to
+  an exemption that names the issue, with the code left in the form the
+  design asks for: the entry is reported once the rule is corrected, where
+  reshaped code would stay as it is.
 - Changed: `err/oops-at-origin` checks one thing: a library's error
   becomes an `oops` error where the module first takes it over. It leaves
   every later `oops.Wrap`, since `oops` merges the context of each wrap and

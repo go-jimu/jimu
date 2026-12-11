@@ -81,8 +81,14 @@ A full run of `go tool jimu lint ./...` asks the module proxy and warns
 
 A finding you accept, fix. One you take for wrong is a `problem`; one whose
 conforming form you are still looking for is a `question`. Send either, an
-`idea` or `praise` with `go tool jimu feedback <kind>`, also when you record
-an exemption or reshape code to quiet a rule.
+`idea` or `praise` with `go tool jimu feedback <kind>`.
+
+A finding you take for wrong keeps its code: write the form the design asks
+for, record an exemption whose `reason` names the issue you sent, and let
+the rule report it. Once jimu corrects the rule, the full run fails on that
+entry as matching nothing, which is your signal to delete it. Code reshaped
+to quiet a rule, such as an interface restated in another layer, stays
+reshaped after the rule is corrected, with nothing to lead you back.
 
 ## Exemptions
 

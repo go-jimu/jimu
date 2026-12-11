@@ -421,6 +421,15 @@ too easily and a reviewer sees too rarely.
 }
 ```
 
+- An exemption is how a service lives with a finding it takes for wrong:
+  the code stays in the form the design asks for, the entry's reason names
+  the issue sent with `feedback`, and the full run that follows the
+  corrected rule fails on the entry, which now matches nothing, so the
+  service finds and deletes it. Code reshaped to quiet a rule has no such
+  way back: nothing marks it, and a corrected rule leaves it reshaped
+  (go-jimu/jimu#58, where an interface restated to pass one rule was
+  reported by another). So `explain workflow` sends a disputed finding to
+  an exemption.
 - Scope is a package, a file, a symbol or `table:<name>`. More hits than
   `count` fail, so new violations in the same scope are not absorbed.
 - A full run prints how many exemptions applied and fails on an entry that no
