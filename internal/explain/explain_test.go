@@ -11,8 +11,6 @@ import (
 	"github.com/go-jimu/jimu/internal/rules"
 )
 
-const wordBudget = 6000
-
 var judgmentTopics = []string{
 	"aggregate-boundaries", "best-effort-vs-must-run", "optimistic-vs-pessimistic-locking",
 	"ports", "schema-layout", "read-models", "polling-deadlines", "expand-contract",
@@ -113,38 +111,6 @@ func TestEveryRuleHasOneSection(t *testing.T) {
 		if _, s, _ := explain.Lookup(name); s == nil || len(rules.InGroup(name)) > 0 {
 			t.Errorf("section %s is shadowed by a document or rule group of the same name", name)
 		}
-	}
-}
-
-var (
-	codeSpan    = regexp.MustCompile("`[^`]*`")
-	sentenceEnd = regexp.MustCompile(`[.?!](\s|$)`)
-)
-
-func TestRuleSectionsAreShort(t *testing.T) {
-	for _, d := range explain.Documents() {
-		for _, s := range d.Sections {
-			if !s.IsRule() {
-				continue
-			}
-			_, text, _ := strings.Cut(s.Body, "\n")
-			if strings.Contains(text, "```") {
-				t.Errorf("%s: a rule section is prose; shared examples belong in a topic section of %s", s.Name, d.Name)
-			}
-			if n := len(sentenceEnd.FindAllString(codeSpan.ReplaceAllString(text, "x"), -1)); n < 1 || n > 5 {
-				t.Errorf("%s: section has %d sentences, want 1 to 5", s.Name, n)
-			}
-		}
-	}
-}
-
-func TestCorpusStaysWithinBudget(t *testing.T) {
-	words := 0
-	for _, d := range explain.Documents() {
-		words += len(strings.Fields(d.Body))
-	}
-	if words > wordBudget {
-		t.Errorf("explain documents hold %d words, budget %d: cut what an agent already knows", words, wordBudget)
 	}
 }
 

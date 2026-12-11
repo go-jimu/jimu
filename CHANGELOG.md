@@ -30,6 +30,15 @@ go-jimu/jimu#58).
   skeleton, where a `problem` is answered in a rule. A `problem` and a
   `question` also ask what led to the reported code and how the service got
   past the finding, so a reshaped interface or an exemption reaches jimu.
+- Changed: `explain <rule>` shows as code the form a rule accepts where a
+  sentence leaves it open, starting with `arch/pkg-generic`,
+  `ddd/rpc-through-client` and `err/oops-at-origin`. A section is held to
+  what an agent would otherwise get wrong; the caps of five sentences a
+  section and 6,000 words in all are gone.
+- Changed: `arch/pkg-generic` alone reports an import of `internal/pkg`,
+  fx, drivers and storage, cache, Kafka and task queue clients included, so
+  every finding there names one place to move the code;
+  `arch/provider-placement` leaves that directory to it.
 - Changed: `err/oops-at-origin` checks one thing: a library's error
   becomes an `oops` error where the module first takes it over. It leaves
   every later `oops.Wrap`, since `oops` merges the context of each wrap and

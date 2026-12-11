@@ -17,8 +17,8 @@ layer. Which layer owns what the import reaches for? A business concept
 becomes a domain type, a capability a port that infrastructure implements.
 A context importing a package outside the contexts, `internal/jimu` and
 `internal/pkg` shares code that lacks an owner: a business concept moves
-into its context, runtime into `internal/jimu`, generic code into
-`internal/pkg`.
+into its context, runtime into `internal/jimu`, generic code such as a
+clock into `internal/pkg`.
 Application importing `internal/jimu` for a value, such as the caller a
 runtime module put in the context, reads what transport should pass:
 transport reads it and the command carries the context's own type.
@@ -61,11 +61,47 @@ what domain may. Code is generic when it could be published as an
 open-source module unchanged: its names lie outside every context's
 ubiquitous language, it holds neither business values nor a company's
 defaults, and only an engineer would ask to change it. Is this generic, or
-a business concept under a general name? Decimal arithmetic is generic;
-`Money`, with its rounding and currencies, is a domain type wrapping it, one
-per context, like each context's own `Actor`. `internal/jimu` provides its
-values (`fx.Provide(clock.NewSystem)`); an interface here is generic code
-rather than a Port.
+a business concept under a general name? A clock and decimal arithmetic are
+generic. `Money`, with its rounding and currencies, is a domain type that
+wraps the arithmetic, one per context that has the concept, as each context
+declares its own `Actor`:
+
+```go
+// internal/pkg/decimal
+type Amount struct {
+	units int64
+	scale int8
+}
+
+// internal/business/order/domain
+type Money struct {
+	amount   decimal.Amount
+	currency Currency
+}
+```
+
+Domain and application depend on such a package directly, and
+`internal/jimu` provides the value the process shares. An interface
+declared here is generic code rather than a Port, so a call on it may sit
+inside `Within`:
+
+```go
+// internal/pkg/clock
+type Clock interface{ Now() time.Time }
+
+func NewSystem() Clock { return system{} }
+
+// internal/business/order/application
+type Application struct {
+	clock clock.Clock
+}
+
+// internal/jimu/jimu.go
+fx.Provide(clock.NewSystem)
+```
+
+A package that adapts a provider, logs, or uses fx moves to
+`internal/jimu`; a business concept moves into the context that owns it.
 
 ## arch/no-generic-package-names
 

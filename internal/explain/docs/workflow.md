@@ -15,6 +15,8 @@ is written.
   <outbox|idempotency|messaging|tasks> --context <name>`. It adds the
   capability to the service when it is missing and prints a guide to using
   it in that context.
+- Event handlers, message handlers, tasks and further use cases are written
+  by hand, following that guide.
 
 ## Done
 
@@ -63,6 +65,9 @@ prints the full result as one JSON object, and the exit code is 0 when no
 error remains, 1 on errors, 2 on a usage or environment problem.
 
 ## Upgrading jimu
+
+A full run of `go tool jimu lint ./...` asks the module proxy and warns
+(`health/stale-deps`) when jimu has a newer release, naming the version.
 
 - Upgrade in a change of its own: `go get github.com/go-jimu/jimu@<version>`,
   then `go tool jimu lint ./...`.

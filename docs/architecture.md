@@ -379,6 +379,29 @@ that every go doc target exists in the known-symbol index. jimu has no
 | Full: `./...` from the module root | ● | ● | ● | `make verify`, CI |
 | Partial: some paths | | | | editor hooks; output says "partial run" |
 
+## explain
+
+A diagnostic names the direction of a change in one sentence. `explain
+<rule>` gives the rest, in the order an agent needs it: why the design
+asks for it, the question that decides the case, and the form that meets
+the rule.
+
+- A rule whose form a sentence leaves open shows it as code: the smallest
+  compiling shape, in generic names, of what the rule accepts. The first
+  three issues from a service each asked for that form (go-jimu/jimu#57,
+  #58, #59); the sections they read held the reason alone.
+- A section holds what an agent would otherwise get wrong, and leaves out
+  what it already knows or reads from the service: a general Go or DDD
+  fact, a command's own output, a directory listing. This is a test for
+  each sentence in review. It replaces a cap of five sentences a section,
+  prose only, and 6,000 words in all, which kept the documents free of
+  padding and also of the forms: under it a section gave up its example,
+  and later its pointer to the one topic that had one, to make room for a
+  new rule.
+- Tests hold what a reader relies on: one section per design and style
+  rule and none for a contract rule, a target stated without negation, and
+  section names that are unique.
+
 ## Exemptions
 
 One file, `jimu.lint.json`; no inline `//jimu:ignore`, which an agent adds

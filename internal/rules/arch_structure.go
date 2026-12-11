@@ -74,7 +74,7 @@ const pkgPrinciple = "internal/pkg holds generic code, which a service of any ot
 var pkgGeneric = Rule{
 	ID:        "arch/pkg-generic",
 	Kind:      KindDesign,
-	Checks:    "`internal/pkg` holds generic code, which every layer imports. It imports what domain may: its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; the contexts, `internal/jimu`, `cmd`, contracts, `go-jimu/contrib`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, broker or OTel SDKs belong elsewhere, and `arch/provider-placement` reports fx and the storage, cache, Kafka and task queue clients. A full run also holds its exported types to names that every context's `domain` leaves free, since a name a domain declares belongs to that context's ubiquitous language; a test support package (`*test`) is exempt",
+	Checks:    "`internal/pkg` holds generic code, which every layer imports. It imports what domain may: its own packages, value and algorithm libraries, and components `event`, `fsm`, `validation`; the contexts, `internal/jimu`, `cmd`, contracts, `go-jimu/contrib`, components runtime packages, fx, `database/sql`, database drivers, `net/http`, `log`, `log/slog` and storage, cache, Kafka, task queue, RPC, broker or OTel clients belong elsewhere. It alone reports an import of `internal/pkg`, so each finding there names one place to move the code. A full run also holds its exported types to names that every context's `domain` leaves free, since a name a domain declares belongs to that context's ubiquitous language; a test support package (`*test`) is exempt",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -95,8 +95,9 @@ var pkgGeneric = Rule{
 		{
 			from: inArea(project.AreaPkg),
 			to: func(_ Source, t Target) bool {
-				return t.Contract == nil && t.Is(project.CatLog, project.CatOTel, project.CatContrib, project.CatComponentsRuntime, project.CatSQL,
-					project.CatHTTP, project.CatBroker, project.CatConnect, project.CatRPC)
+				return t.Contract == nil && (blankDriver(t) || t.Is(project.CatLog, project.CatOTel, project.CatContrib, project.CatComponentsRuntime, project.CatSQL,
+					project.CatHTTP, project.CatBroker, project.CatConnect, project.CatRPC, project.CatDI, project.CatDatabase, project.CatCache,
+					project.CatKafka, project.CatTaskQueue))
 			},
 			found: func(s Source, t Target) string {
 				return s.Rel + " imports " + t.Path + " (" + string(firstCategory(t)) + ")"

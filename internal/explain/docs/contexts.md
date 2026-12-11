@@ -36,9 +36,20 @@ func (a *billing) Authorize(ctx context.Context, orderID string, amount domain.M
 }
 ```
 
-In one process the adapter's client takes
-`connect.NewClient(connectinprocess.New(server.Registry()))`, which reaches
-the owner's handler without the listener.
+The adapter's client is provided where the calling context is composed.
+With both contexts in one process it takes the in-process transport, which
+reaches the owner's registered handler, interceptors included, without the
+listener; `server` is `connectrpc.Server` of `internal/jimu`:
+
+```go
+fx.Provide(func(server connectrpc.Server) billingv1connect.BillingServiceClient {
+	return billingv1connect.NewBillingServiceClient(
+		connect.NewClient(connectinprocess.New(server.Registry())))
+})
+```
+
+When the owner becomes its own service, this function takes a `connecthttp`
+transport to its address, and the Port and its adapter stay as they are.
 
 ## arch/context-isolation
 
@@ -49,7 +60,7 @@ an integration message, and a shared value type is modelled in each context.
 A task contract stays with its owner. A fact several contexts change
 together, such as a set of providers, is published in its owner's contract
 and mapped by each caller's adapter, which rejects an unknown value; another
-context's ID crosses as an opaque value.
+context's ID crosses as an opaque value each context wraps in its own type.
 
 ## arch/contract-visibility
 
@@ -73,7 +84,14 @@ Application Port may still reach the same authority.
 A generated `...Handler` interface held outside the transport that
 implements it and the root package that registers it is a contract called
 as a Go value. Does the caller need the contract, or the code behind it? The
-contract: its adapter depends on the generated `...Client`.
+contract: a Port adapter in infrastructure depends on the generated
+`...Client`, in one process too (the code is in `go tool jimu explain
+ports`).
+
+```go
+type Handler struct{ users userv1connect.UserServiceHandler } // reported
+type users struct{ client userv1connect.UserServiceClient }   // the adapter
+```
 
 ## proto/layout-and-no-internal
 

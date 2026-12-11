@@ -101,6 +101,17 @@ var runtimeOnly = func(s Source) bool {
 	return outside(inArea(project.AreaRuntime))(s) && !inLayer(project.LayerApplication, project.LayerTransport)(s)
 }
 
+// exceptPkg returns rows with internal/pkg left out of their sources, which arch/pkg-generic reports.
+func exceptPkg(rows []importRow) []importRow {
+	out := make([]importRow, len(rows))
+	for i, r := range rows {
+		from := r.from
+		r.from = func(s Source) bool { return s.Role.Area != project.AreaPkg && from(s) }
+		out[i] = r
+	}
+	return out
+}
+
 // exceptTestSupport returns rows with test support packages (`*test`) left out of their sources.
 func exceptTestSupport(rows []importRow) []importRow {
 	out := make([]importRow, len(rows))
@@ -115,12 +126,12 @@ func exceptTestSupport(rows []importRow) []importRow {
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/jimu`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/jimu` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/jimu` only; database drivers in `internal/jimu/database`; test support packages (`*test`) are exempt",
+	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/jimu`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/jimu` and `cmd`; Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/jimu` only; database drivers in `internal/jimu/database`; `internal/pkg` is left to `arch/pkg-generic`; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptTestSupport([]importRow{
+	Analyzer: importPolicy("arch/provider-placement", "Provider libraries live in the layers that adapt them.", exceptPkg(exceptTestSupport([]importRow{
 		{
 			from: runtimeOnly,
 			to:   toCategory(project.CatKafka),
@@ -179,7 +190,7 @@ var providerPlacement = Rule{
 				Change:    "Keep the constructor a plain function and provide it from the context module with fx.Provide",
 			},
 		},
-	}), nil),
+	})), nil),
 }
 
 // servesRPC reports whether s is the transport or root package of the context that owns the contract of t, or of any context when the service has no context of that name and so serves or calls a contract another module defines.

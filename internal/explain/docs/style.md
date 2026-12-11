@@ -15,6 +15,23 @@ delegating to the same-named method of what it wraps, such as a `Read` over
 an `io.Reader`, returns that error unchanged, so callers still compare
 `io.EOF`; a function of that name wraps it.
 
+```go
+// infrastructure: pgx's error is taken over here, so it is wrapped here.
+func (r *orders) Get(ctx context.Context, id domain.OrderID) (*domain.Order, error) {
+	row, err := pgx.CollectOneRow(rows, scan)
+	if err != nil {
+		return nil, oops.With("order_id", id).Wrap(err)
+	}
+	return row.toDomain(), nil
+}
+
+// application: an oops error already; return it, or add what this layer knows.
+order, err := a.orders.Get(ctx, id)
+if err != nil {
+	return oops.With("operation", "cancel_order").Wrap(err)
+}
+```
+
 ## log/no-pii-in-logs-or-oops
 
 Keys in `slog` calls and `oops.With` name identifiers and outcomes
