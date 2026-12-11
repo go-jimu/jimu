@@ -1,0 +1,27 @@
+want: internal/tool, which cmd/tool runs, imports internal/business/order\. A program beside the service depends on the service's contexts or runtime
+
+diff --git a/cmd/tool/main.go b/cmd/tool/main.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/cmd/tool/main.go
+@@ -0,0 +1,6 @@
++// Command tool inspects the service's modules.
++package main
++
++import "example.com/acme/shop/internal/tool"
++
++func main() { tool.Run() }
+diff --git a/internal/tool/tool.go b/internal/tool/tool.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/tool/tool.go
+@@ -0,0 +1,7 @@
++// Package tool inspects the service's modules from the command line.
++package tool
++
++import "example.com/acme/shop/internal/business/order"
++
++// Run prints nothing yet.
++func Run() { _ = order.Module }

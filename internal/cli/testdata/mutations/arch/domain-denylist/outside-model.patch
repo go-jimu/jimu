@@ -1,4 +1,5 @@
 want: order/domain imports example\.com/acme/shop/internal/money\. Domain borrows a concept from code outside the model
+also: arch/program-boundary the package domain borrows from sits outside the service's homes, and each home it could move to is one domain may import or another rule reports
 
 diff --git a/internal/business/order/domain/total.go b/internal/business/order/domain/total.go
 new file mode 100644

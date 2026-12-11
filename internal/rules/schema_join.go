@@ -24,7 +24,7 @@ var tableOwnerExclusive = Rule{
 var sqlCrossOwner = Rule{
 	ID:        "schema/sql-cross-owner",
 	Kind:      KindDesign,
-	Checks:    "constant SQL in a context or an `internal/jimu` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free",
+	Checks:    "constant SQL in a context or an `internal/pkg/runtime` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
 	Cost:      CostArtifacts,
@@ -36,7 +36,7 @@ var sqlCrossOwner = Rule{
 var doDDLAndCapabilitySync = Rule{
 	ID:        "schema/do-ddl-and-capability-sync",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "./internal/jimu/database"},
+	GoDoc:     GoDoc{Package: "./internal/pkg/runtime/database"},
 	Checks:    "the columns of a Data Object that xorm maps with `TableName()` match the owning table, a column named as xorm reads the tag: the quoted name, else a bare word other than xorm's keywords and SQL types, else the field's name; on every database, each contrib store the service uses has its table",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
@@ -186,7 +186,7 @@ func storeFindings(m *project.Model) []Finding {
 		}
 		guide := Guidance{
 			Design: "The store's table in schema.sql differs from what its Schema() defines, so the store fails its first write against the migrated database",
-			Change: fmt.Sprintf("Copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/jimu package that builds the store", store.Symbol, store.Table),
+			Change: fmt.Sprintf("Copy the columns of %s's Schema() into the CREATE TABLE of %s, with the -- Owner: of the internal/pkg/runtime package that builds the store", store.Symbol, store.Table),
 		}
 		st, ok := storeSchemaTable(m, store)
 		switch {

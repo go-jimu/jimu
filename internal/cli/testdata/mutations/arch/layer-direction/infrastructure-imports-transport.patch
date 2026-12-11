@@ -13,7 +13,7 @@ index b0b70ed..fe9c8df 100644
  
  	"example.com/acme/shop/internal/business/order/domain"
 +	"example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	"example.com/acme/shop/internal/jimu/database"
+ 	"example.com/acme/shop/internal/pkg/runtime/database"
 +	"github.com/go-sql-driver/mysql"
  	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
  	"github.com/samber/oops"

@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 - The template leads and the skeleton follows. The template's
-  infrastructure (`cmd`, `internal/jimu`, configs, Makefile, CI) is where
+  infrastructure (`cmd`, `internal/pkg/runtime`, configs, Makefile, CI) is where
   runtime code is written, tested and fixed first; a go-jimu/jimu issue then
   carries the change into the skeleton, so the skeleton with every capability
   renders that infrastructure. The reason is where the code can be proven:
@@ -103,12 +103,12 @@ flowchart LR
 
 `add` takes what it adds first: `add context <name>` or `add capability
 <capability>`. Both follow the flow above; `add capability` has no contract
-and builds the entry and `internal/jimu`.
+and builds the entry and `internal/pkg/runtime`.
 
 - Both commands compute every change as a Plan first; `--dry-run` prints it.
 - The generator only creates files, with two exceptions: inserting the
   context module into the entry `main.go` (located through the import path of
-  `<module>/internal/jimu`), and appending to `schema.sql`. Each table `add`
+  `<module>/internal/pkg/runtime`), and appending to `schema.sql`. Each table `add`
   appends to `schema.sql` also gets a new patch,
   `patches/<NNNN>_create_<table>.sql` numbered after the highest patch
   there, that creates it, headed by `Intent`, `Compatibility` and
@@ -129,7 +129,7 @@ and builds the entry and `internal/jimu`.
   has one transactional database, so `add` takes no flag for it; when the service names
   none or two, `add` exits 2 and says what it read.
 - `add capability` brings a capability to a service that grew into needing
-  it. A capability is in the service when its package under `internal/jimu`
+  it. A capability is in the service when its package under `internal/pkg/runtime`
   exists. One that is missing is added as `new --with` renders it, together
   with the capabilities it implies: its package, its import, `Option` field
   and module in the entry's `main.go`, its section appended to the entry's
@@ -232,15 +232,15 @@ base's slot is: `new` and `add capability` write the same text.
 a comma-separated subset; an unknown name exits 2, and implied capabilities
 are added. The registry also names each capability's package, by which
 `add capability` finds it in a service. The packages keep the template's
-names: `internal/jimu/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
+names: `internal/pkg/runtime/outbox`, `idempotency`, `messagebus` and `task`; each table's `-- Owner:` is the
 package that maps it. Each capability with a table tests that `schema.sql`
 builds it as the contrib store's own schema does. Two layers cannot create
 one path, so a file that several capabilities share lives in the base:
-`internal/jimu/hostname.go`, the lease owner of `outbox` and `idempotency`,
+`internal/pkg/runtime/hostname.go`, the lease owner of `outbox` and `idempotency`,
 is there, as in the template.
 
 The base carries the schema checks every service runs in `make
-integration`, in `internal/jimu/database/mysqltest` on MySQL and
+integration`, in `internal/pkg/runtime/database/mysqltest` on MySQL and
 `postgrestest` on PostgreSQL. On MySQL, `schema.sql` at the
 merge-base with `SCHEMA_BASE` (CI passes the pull request's base branch;
 the check skips without a merge-base), plus the text the patches gained
@@ -332,6 +332,20 @@ that every go doc target exists in the known-symbol index. jimu has no
   inactive, since it would misread the older layout: the model drops the
   components capabilities, categorises no components package
   (`Model.Recognises`), and known components symbols match nothing.
+- A rule that follows imports across packages reads them in the global
+  phase from one fact per package, the imports of its production files
+  (`arch/pkg-shared`, `arch/clients-shared`, `arch/program-boundary`): a
+  per-package pass sees one package, and its cache entry is the package's
+  own. So a layer is held to what a shared component of `internal/pkg`
+  imports, and a package to the program that runs it, in a full run alone.
+- An import policy reads what a file uses of a package that holds values
+  beside code that does IO (`net/http`, `log/slog`; the list is
+  `internal/project/values.go`): a file that uses the values alone imports
+  a library without a category, and a diagnostic names the first other
+  symbol it uses. A row that names such a package therefore needs types,
+  and a package that fails to type-check is judged by its import path.
+  The list grows by a package when a service shows the values it needs
+  (go-jimu/jimu#61).
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
   roles, SSA and transaction regions are computed once per package and
@@ -391,11 +405,11 @@ the rule.
   three issues from a service each asked for that form (go-jimu/jimu#57,
   #58, #59); the sections they read held the reason alone.
 - `workflow` says where code outside a context's layers goes, before it is
-  written. `new` writes `internal/jimu` and the contexts and leaves
-  `internal/pkg` to the service: a generated package there would be a
-  place waiting to be filled, and an agent that has generic code would
-  otherwise learn of the directory only from a finding, after it had
-  restated the code as an interface in a layer.
+  written. `new` writes `internal/pkg/runtime` and the contexts and leaves
+  the rest of `internal/pkg` to the service: a generated package there
+  would be a place waiting to be filled, and an agent that has a shared
+  component or a client would otherwise learn where it goes only from a
+  finding, after it had restated the code as an interface in a layer.
 - A section holds what an agent would otherwise get wrong, and leaves out
   what it already knows or reads from the service: a general Go or DDD
   fact, a command's own output, a directory listing. This is a test for
@@ -679,7 +693,7 @@ the two renderings in step, as `scripts/variants.sh` keeps the two branches:
 | `cmd/server/main.go`, `configs/server/defaults.yml`, `migrations/<database>/schema.sql` | the template only adds lines (its contexts' imports, modules and tables); the placeholder topic is exempt, since the template lists its own |
 | every other file | byte for byte the template's |
 
-Every file under the template's `internal/jimu` must also come from the
+Every file under the template's `internal/pkg/runtime` must also come from the
 skeleton. `make follow` fetches the commits the Makefile pins,
 `TEMPLATE_REF` on `master` and `TEMPLATE_REF_POSTGRESQL` on `postgresql`,
 and compares once per database, so a merge to the template never breaks a

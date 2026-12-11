@@ -1,4 +1,4 @@
-want: order/domain imports log/slog\. Domain reports through a logger
+want: order/domain imports log/slog and uses slog\.InfoContext\. Domain reports through a logger
 
 diff --git a/internal/business/order/domain/rename.go b/internal/business/order/domain/rename.go
 new file mode 100644

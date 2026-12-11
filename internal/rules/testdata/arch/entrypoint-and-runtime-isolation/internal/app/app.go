@@ -4,5 +4,5 @@ package app
 import (
 	_ "example.com/svc/internal/business/order"             // allowed: a package outside the contexts composes a context's module
 	_ "example.com/svc/internal/business/order/application" // want "A package outside the context reaches inside it"
-	_ "example.com/svc/internal/jimu/database"               // allowed
+	_ "example.com/svc/internal/pkg/runtime/database"               // allowed
 )

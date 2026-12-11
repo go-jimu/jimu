@@ -1,9 +1,9 @@
 added: outbox messaging
 get: github.com/go-jimu/contrib/event/outbox/pgx@v1.0.2 github.com/go-jimu/contrib/message/inbox/pgx@v1.0.1 github.com/go-jimu/contrib/message/kafka@v1.0.3 github.com/twmb/franz-go@v1.22.4 github.com/twmb/franz-go/plugin/kotel@v1.7.1
-build: ./cmd/server ./internal/jimu/...
+build: ./cmd/server ./internal/pkg/runtime/...
 fill: configs/server/defaults.yml: kafka.topics, one topic per Integration Message kind a Message Handler binds with message.Bind, in place of the placeholder
 -- migrations/postgresql/patches/0001_add_outbox.sql --
--- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/jimu/outbox.
+-- Intent: create the outbox_records table, which holds the records of the must-run Event Handlers for internal/pkg/runtime/outbox.
 -- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
 -- Reversal: DROP TABLE outbox_records;
 CREATE TABLE outbox_records (
@@ -27,7 +27,7 @@ CREATE INDEX outbox_records_failed_idx ON outbox_records (created_at) WHERE stat
 CREATE INDEX outbox_records_done_idx ON outbox_records (updated_at) WHERE status = 2;
 COMMENT ON TABLE outbox_records IS 'Outbox records of must-run Domain Event handlers';
 -- migrations/postgresql/patches/0002_add_messaging.sql --
--- Intent: create the inbox_records table, which holds the message IDs the Inbox of internal/jimu/messagebus has consumed.
+-- Intent: create the inbox_records table, which holds the message IDs the Inbox of internal/pkg/runtime/messagebus has consumed.
 -- Compatibility: a new table that running versions never read, so it deploys before the code that uses it.
 -- Reversal: DROP TABLE inbox_records;
 CREATE TABLE inbox_records (
@@ -48,12 +48,12 @@ import (
 	"os"
 	"time"
 
-	"example.com/acme/shop/internal/jimu"
-	"example.com/acme/shop/internal/jimu/connectrpc"
-	"example.com/acme/shop/internal/jimu/database"
-	"example.com/acme/shop/internal/jimu/eventbus"
-	"example.com/acme/shop/internal/jimu/messagebus"
-	"example.com/acme/shop/internal/jimu/outbox"
+	"example.com/acme/shop/internal/pkg/runtime"
+	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
+	"example.com/acme/shop/internal/pkg/runtime/database"
+	"example.com/acme/shop/internal/pkg/runtime/eventbus"
+	"example.com/acme/shop/internal/pkg/runtime/messagebus"
+	"example.com/acme/shop/internal/pkg/runtime/outbox"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -77,17 +77,17 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
+// context, with runtime.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		jimu.Module,
+		runtime.Module,
 		outbox.Module,
 		messagebus.Module,
-		jimu.Lifecycle,
+		runtime.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -191,7 +191,7 @@ inbox:
   purge-interval: 1h
 -- migrations/postgresql/schema.sql --
 -- The complete current schema of the PostgreSQL database. Each table names
--- its owner: the bounded context or internal/jimu capability that alone maps
+-- its owner: the bounded context or internal/pkg/runtime capability that alone maps
 -- it. A change edits this file and appends the statements that make it to a
 -- patch in patches/, headed by Intent, Compatibility and Reversal comments;
 -- make integration checks that the patches rebuild this file.
@@ -242,7 +242,7 @@ CREATE INDEX inbox_records_processed_idx ON inbox_records (processed_at);
 # Integration Messages in the order context
 
 An Integration Message is a fact one context publishes for others, carried
-by Kafka at least once. `internal/jimu/messagebus` is the runtime and
+by Kafka at least once. `internal/pkg/runtime/messagebus` is the runtime and
 provides `message.Publisher`, `message.Subscriber`,
 `*message.PayloadRegistry` and `*inbox.Inbox`. A context publishes,
 consumes, or both. Write the angle-bracket names for the message at hand.

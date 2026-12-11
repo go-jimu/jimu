@@ -1,4 +1,4 @@
-want: table billing_line names owner invoicing, which is neither a bounded context nor an internal/jimu package
+want: table billing_line names owner invoicing, which is neither a bounded context nor an internal/pkg/runtime package
 
 diff --git a/migrations/mysql/patches/0003_create_billing_line.sql b/migrations/mysql/patches/0003_create_billing_line.sql
 new file mode 100644

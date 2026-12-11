@@ -1,0 +1,13 @@
+want: internal/pkg/clients is a package of its own\. Code sits beside the clients without naming a system
+
+diff --git a/internal/pkg/clients/signing.go b/internal/pkg/clients/signing.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/clients/signing.go
+@@ -0,0 +1,5 @@
++// Package clients signs the requests of every client.
++package clients
++
++// Sign returns the signature of body.
++func Sign(body []byte) string { return string(body) }

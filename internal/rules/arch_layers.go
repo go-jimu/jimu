@@ -29,7 +29,7 @@ func inLayer(layers ...project.Layer) func(Source) bool {
 	}
 }
 
-// unplaced reports whether r is a package of the module outside cmd, internal/jimu, internal/pkg, the generated code and every context.
+// unplaced reports whether r is a package of the module outside cmd, internal/pkg/runtime, internal/pkg, the generated code and every context.
 func unplaced(r project.Role) bool {
 	return r.Area == project.AreaOther || r.Area == project.AreaBusiness && r.Context == ""
 }
@@ -123,7 +123,7 @@ var contextIsolation = Rule{
 var layerDirection = Rule{
 	ID:        "arch/layer-direction",
 	Kind:      KindDesign,
-	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport imports application, domain and `internal/jimu`; infrastructure imports domain, application and `internal/jimu`; every layer imports `internal/pkg`; of the module's own packages, a context's layers and its root package import the context, `internal/jimu`, `internal/pkg` and contracts alone (`arch/domain-denylist` reports domain); a test support package (`*test`) in application imports the test support packages of `internal/jimu` too; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
+	Checks:    "dependencies point inward: domain imports its own domain; application imports domain; transport and infrastructure import them and also `internal/pkg/runtime` and `internal/pkg/clients`; every layer imports the other packages of `internal/pkg` (`arch/pkg-shared` holds a layer to what they import); of the module's own packages, a context's layers and its root package import the context, `internal/pkg` and contracts alone, and its infrastructure and transport also a package outside the service's homes, which `arch/program-boundary` holds to the wire contract of another program (`arch/domain-denylist` reports domain); a test support package (`*test`) in application imports the test support packages of `internal/pkg/runtime` too; `arch/no-generic-package-names` reports a context package beside the layers once, at its package clause",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -149,11 +149,20 @@ var layerDirection = Rule{
 		},
 		{
 			from: inLayer(project.LayerApplication),
+			to:   toArea(project.AreaClients),
+			Guidance: Guidance{
+				Design:    "The use case speaks another system's language through its client, so the Application Port for that system is missing",
+				Principle: inwardPrinciple + "; application reaches other systems through Application Ports, and infrastructure adapters translate",
+				Change:    "Declare an Application Port named after the system, with a method for each capability the use case needs, and implement it in infrastructure with the client, mapping the client's types to the context's own",
+			},
+		},
+		{
+			from: inLayer(project.LayerApplication),
 			to:   outsideTestSupport(toArea(project.AreaRuntime)),
 			Guidance: Guidance{
 				Design:    "The use case depends on a runtime implementation, so the contract between them is missing",
 				Principle: inwardPrinciple + "; the composition root supplies implementations",
-				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; generic code, such as a clock, moves to internal/pkg, which every layer imports, and the command carries what transport read from a runtime module",
+				Change:    "Depend on the components interface the runtime provides (such as transaction.Transactor), or on an Application Port the use case declares, and let the context module inject it; a component the use case calls directly, such as a clock, lives in internal/pkg beside the runtime, and the command carries what transport read from a runtime module",
 			},
 		},
 		{
@@ -176,13 +185,17 @@ var layerDirection = Rule{
 		},
 		{
 			from: inLayer(project.LayerRoot, project.LayerApplication, project.LayerInfrastructure, project.LayerTransport),
-			to: func(_ Source, t Target) bool {
-				return t.Contract == nil && (unplaced(t.Role) || t.Role.Area == project.AreaCmd)
+			to: func(s Source, t Target) bool {
+				if t.Contract != nil {
+					return false
+				}
+				adapter := s.Role.Layer == project.LayerInfrastructure || s.Role.Layer == project.LayerTransport
+				return t.Role.Area == project.AreaCmd || unplaced(t.Role) && !adapter
 			},
 			Guidance: Guidance{
-				Design:    "The context depends on code outside every context, internal/jimu and internal/pkg, so a concept the contexts share is missing an owner",
-				Principle: "contexts share runtime through internal/jimu, generic code through internal/pkg and business concepts through contracts, and each owns the rest of its code",
-				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, a runtime capability into a module of internal/jimu, and generic code, such as a clock, into internal/pkg",
+				Design:    "The context depends on code outside every context and internal/pkg, so a concept the contexts share is missing an owner",
+				Principle: "contexts share components through internal/pkg and business concepts through contracts, each owns the rest of its code, and its adapters alone read the wire contract of another program",
+				Change:    "Move a business concept into the context that owns it and reach it through that context's contract, what the process starts into a module of internal/pkg/runtime, and a component several packages reuse, such as a clock, into internal/pkg; reach another program of the module from a Port adapter in infrastructure",
 			},
 		},
 	}, nil),
@@ -203,16 +216,16 @@ var domainUseCase = Guidance{
 var domainDenylist = Rule{
 	ID:        "arch/domain-denylist",
 	Kind:      KindDesign,
-	Checks:    "domain imports its own packages, `internal/pkg`, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/jimu`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; a test support package (`*test`) in domain imports the test support packages of `internal/jimu`; `arch/context-isolation` reports another context's task contract",
+	Checks:    "domain imports its own packages, the shared components of `internal/pkg`, value and algorithm libraries, and components `event`, `fsm`, `validation`; contracts, `go-jimu/contrib`, `internal/pkg/runtime`, `internal/pkg/clients`, components runtime packages, `database/sql`, `net/http`, `log`, `log/slog` and RPC, ORM, broker, DI or OTel SDKs belong to outer layers; a file that uses the values alone of `net/http` (`Header`, `Cookie`, `Request`, `Response`, the status and method constants) or of `log/slog` (`Value`, `Attr`, `LogValuer` and their constructors) is free; a test support package (`*test`) in domain imports the test support packages of `internal/pkg/runtime`; `arch/context-isolation` reports another context's task contract",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
-	Cost:      CostSyntax,
+	Cost:      CostTypes,
 	Scope:     ScopePackage,
 	Analyzer: importPolicy("arch/domain-denylist", "Domain holds business rules and value types only.", []importRow{
-		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaRuntime)), Guidance: Guidance{
-			Design:    "Domain depends on a runtime implementation, so the business capability it needs lacks a port",
+		{from: inLayer(project.LayerDomain), to: outsideTestSupport(toArea(project.AreaRuntime, project.AreaClients)), Guidance: Guidance{
+			Design:    "Domain depends on a runtime implementation or another system's client, so the business capability it needs lacks a port",
 			Principle: domainPrinciple,
-			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime in infrastructure; generic code, such as a clock, moves to internal/pkg, which domain imports",
+			Change:    "Declare a Domain-owned Port named after the authority, with a method for each capability the domain needs, and implement it with the runtime module or the client in infrastructure; a component domain calls directly, such as a clock, lives in internal/pkg beside them",
 		}},
 		{from: inLayer(project.LayerDomain), to: func(s Source, t Target) bool { return toContract(s, t) && !otherTask(s, t) }, Guidance: Guidance{
 			Design:    "Domain speaks a contract's published language, so the translation into domain terms is missing",

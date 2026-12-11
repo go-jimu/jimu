@@ -139,7 +139,7 @@ func Read(dir, running string) (Environment, error) {
 		}
 	}
 	for _, c := range skeleton.Capabilities {
-		if _, err := os.Stat(filepath.Join(dir, "internal", "jimu", c.Package)); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "internal", "pkg", "runtime", c.Package)); err == nil {
 			env.Capabilities = append(env.Capabilities, c.Name)
 		}
 	}

@@ -236,7 +236,7 @@ import (
 	"example.com/acme/shop/internal/business/billing/application/query"
 	"example.com/acme/shop/internal/business/billing/infrastructure"
 	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
-	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
+	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
 	"example.com/idl/gen/billing/v1/billingv1connect"
 	"go.uber.org/fx"
 )
@@ -439,7 +439,7 @@ func invoiceLineReadModelFromDO(data *invoiceLineDO) query.InvoiceLine {
 -- internal/business/billing/infrastructure/do.go --
 package infrastructure
 
-import "example.com/acme/shop/internal/jimu/database"
+import "example.com/acme/shop/internal/pkg/runtime/database"
 
 // invoiceLineDO is a row of `billing`; quoted column names keep xorm from
 // reading `version` as its own optimistic lock.
@@ -463,7 +463,7 @@ import (
 	"testing"
 
 	"example.com/acme/shop/internal/business/billing/domain"
-	"example.com/acme/shop/internal/jimu/database/mysqltest"
+	"example.com/acme/shop/internal/pkg/runtime/database/mysqltest"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 )
 
@@ -558,7 +558,7 @@ import (
 	"time"
 
 	"example.com/acme/shop/internal/business/billing/domain"
-	"example.com/acme/shop/internal/jimu/database"
+	"example.com/acme/shop/internal/pkg/runtime/database"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/samber/oops"
 )
@@ -776,10 +776,10 @@ import (
 	"time"
 
 	"example.com/acme/shop/internal/business/billing"
-	"example.com/acme/shop/internal/jimu"
-	"example.com/acme/shop/internal/jimu/connectrpc"
-	"example.com/acme/shop/internal/jimu/database"
-	"example.com/acme/shop/internal/jimu/eventbus"
+	"example.com/acme/shop/internal/pkg/runtime"
+	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
+	"example.com/acme/shop/internal/pkg/runtime/database"
+	"example.com/acme/shop/internal/pkg/runtime/eventbus"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -800,16 +800,16 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
+// context, with runtime.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		jimu.Module,
+		runtime.Module,
 		billing.Module,
-		jimu.Lifecycle,
+		runtime.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -838,7 +838,7 @@ func main() {
 }
 -- migrations/mysql/schema.sql --
 -- The complete current schema of the MySQL database. Each table names its
--- owner: the bounded context or internal/jimu capability that alone maps it.
+-- owner: the bounded context or internal/pkg/runtime capability that alone maps it.
 -- A change edits this file and appends the statements that make it to a
 -- patch in patches/, headed by Intent, Compatibility and Reversal comments;
 -- make integration checks that the patches rebuild this file.

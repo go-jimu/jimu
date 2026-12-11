@@ -1,6 +1,6 @@
 added: tasks
 get: github.com/go-jimu/contrib/task/asynq@v1.0.0 github.com/hibiken/asynq@v0.26.0
-build: ./cmd/server ./internal/jimu/...
+build: ./cmd/server ./internal/pkg/runtime/...
 fill: 
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
@@ -13,11 +13,11 @@ import (
 	"os"
 	"time"
 
-	"example.com/acme/shop/internal/jimu"
-	"example.com/acme/shop/internal/jimu/connectrpc"
-	"example.com/acme/shop/internal/jimu/database"
-	"example.com/acme/shop/internal/jimu/eventbus"
-	"example.com/acme/shop/internal/jimu/task"
+	"example.com/acme/shop/internal/pkg/runtime"
+	"example.com/acme/shop/internal/pkg/runtime/connectrpc"
+	"example.com/acme/shop/internal/pkg/runtime/database"
+	"example.com/acme/shop/internal/pkg/runtime/eventbus"
+	"example.com/acme/shop/internal/pkg/runtime/task"
 	"github.com/go-jimu/components/config/loader"
 	"github.com/go-jimu/components/logging"
 	otelobs "github.com/go-jimu/contrib/observe/otel"
@@ -39,16 +39,16 @@ type Option struct {
 const configDirectory = "./configs/server"
 
 // application lists the shared runtime, each capability, and each bounded
-// context, with jimu.Lifecycle last so every RPC, Event, Message, and Task
+// context, with runtime.Lifecycle last so every RPC, Event, Message, and Task
 // Handler is bound before the runtimes start.
 func application(option Option) fx.Option {
 	return fx.Options(
 		fx.Supply(option),
 		fx.Provide(logging.New),
 		fx.WithLogger(fxLogger),
-		jimu.Module,
+		runtime.Module,
 		task.Module,
-		jimu.Lifecycle,
+		runtime.Lifecycle,
 		fx.StartTimeout(15*time.Second),
 		fx.StopTimeout(30*time.Second),
 	)
@@ -115,7 +115,7 @@ task:
 # Tasks in the order context
 
 A task is work the context hands to a worker: it runs after the request,
-is retried, and may run more than once. `internal/jimu/task` is the runtime
+is retried, and may run more than once. `internal/pkg/runtime/task` is the runtime
 and provides `task.Enqueuer`, `task.Registrar` and `*task.SchemaRegistry`.
 The context defines the task, enqueues it and handles it. Write the
 angle-bracket names for the task at hand.

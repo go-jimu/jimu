@@ -1,4 +1,4 @@
-want: order/application imports net/http\. The use case calls another system over HTTP itself
+want: order/application imports net/http and uses http\.Client\. The use case calls another system over HTTP itself
 
 diff --git a/internal/business/order/application/stock.go b/internal/business/order/application/stock.go
 new file mode 100644

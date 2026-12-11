@@ -1,4 +1,4 @@
-want: order/domain imports net/http \(net/http\)\. The domain model describes how a capability is reached instead of what the business needs, so a port is missing
+want: order/domain imports net/http \(net/http\) and uses http\.Client\. The domain model describes how a capability is reached instead of what the business needs, so a port is missing
 
 diff --git a/internal/business/order/domain/stock.go b/internal/business/order/domain/stock.go
 new file mode 100644

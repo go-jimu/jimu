@@ -5,21 +5,21 @@ import (
 	"go.uber.org/fx"
 
 	"example.com/svc/internal/business/order"
-	"example.com/svc/internal/jimu"
+	"example.com/svc/internal/pkg/runtime"
 )
 
 func application() fx.Option {
 	return fx.Options(
-		jimu.Module,
+		runtime.Module,
 		order.Module,
-		jimu.Lifecycle, // allowed
+		runtime.Lifecycle, // allowed
 	)
 }
 
 func broken() fx.Option {
 	return fx.Options(
-		jimu.Module,
-		jimu.Lifecycle, // want `jimu.Lifecycle comes before order.Module`
+		runtime.Module,
+		runtime.Lifecycle, // want `runtime.Lifecycle comes before order.Module`
 		order.Module,
 	)
 }

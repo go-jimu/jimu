@@ -1,9 +1,9 @@
-want: internal/jimu/connectrpc imports example\.com/acme/shop/gen/order/private/v1/orderv1connect\. Shared runtime depends on one context
+want: internal/pkg/runtime/connectrpc imports example\.com/acme/shop/gen/order/private/v1/orderv1connect\. Shared runtime depends on one context
 
-diff --git a/internal/jimu/connectrpc/interceptor.go b/internal/jimu/connectrpc/interceptor.go
+diff --git a/internal/pkg/runtime/connectrpc/interceptor.go b/internal/pkg/runtime/connectrpc/interceptor.go
 index f35478e..b8d6af2 100644
---- a/internal/jimu/connectrpc/interceptor.go
-+++ b/internal/jimu/connectrpc/interceptor.go
+--- a/internal/pkg/runtime/connectrpc/interceptor.go
++++ b/internal/pkg/runtime/connectrpc/interceptor.go
 @@ -10,6 +10,7 @@ import (
  
  	"connectrpc.com/connect/v2"

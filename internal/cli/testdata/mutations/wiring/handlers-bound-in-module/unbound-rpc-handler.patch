@@ -8,7 +8,7 @@ index 8bb392f..74fe7d8 100644
  	"example.com/acme/shop/internal/business/billing/application/query"
  	"example.com/acme/shop/internal/business/billing/infrastructure"
  	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
--	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
+-	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
 -	"example.com/idl/gen/billing/v1/billingv1connect"
  	"go.uber.org/fx"
  )

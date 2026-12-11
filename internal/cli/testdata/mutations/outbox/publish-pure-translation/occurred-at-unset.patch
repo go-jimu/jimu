@@ -208,7 +208,7 @@ index 197ddd8..16e9d8e 100644
  	"example.com/acme/shop/internal/business/order/infrastructure"
 +	"example.com/acme/shop/internal/business/order/infrastructure/publication"
  	orderconnectrpc "example.com/acme/shop/internal/business/order/transport/connectrpc"
- 	sharedconnectrpc "example.com/acme/shop/internal/jimu/connectrpc"
+ 	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
  	"go.uber.org/fx"
 @@ -22,6 +23,7 @@ var Module = fx.Module(
  		query.NewOrders,

@@ -1,0 +1,38 @@
+want: internal/business/order/domain imports internal/pkg/clock, which imports log/slog and uses slog\.Debug\. Domain reports through a logger
+
+diff --git a/internal/pkg/clock/clock.go b/internal/pkg/clock/clock.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/clock/clock.go
+@@ -0,0 +1,14 @@
++// Package clock is where the service reads the time.
++package clock
++
++import (
++	"log/slog"
++	"time"
++)
++
++// Now returns the current time in UTC and logs the reading.
++func Now() time.Time {
++	now := time.Now().UTC()
++	slog.Debug("clock read", slog.Time("now", now))
++	return now
++}
+diff --git a/internal/business/order/domain/placed.go b/internal/business/order/domain/placed.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/business/order/domain/placed.go
+@@ -0,0 +1,10 @@
++package domain
++
++import (
++	"time"
++
++	"example.com/acme/shop/internal/pkg/clock"
++)
++
++// placedAt is when an Order is placed.
++func placedAt() time.Time { return clock.Now() }

@@ -1,10 +1,10 @@
-want: package internal/jimu/util has a generic name
+want: package internal/pkg/runtime/util has a generic name
 
-diff --git a/internal/jimu/util/util.go b/internal/jimu/util/util.go
+diff --git a/internal/pkg/runtime/util/util.go b/internal/pkg/runtime/util/util.go
 new file mode 100644
 index 0000000..aba7678
 --- /dev/null
-+++ b/internal/jimu/util/util.go
++++ b/internal/pkg/runtime/util/util.go
 @@ -0,0 +1,7 @@
 +// Package util holds small helpers the runtime modules share.
 +package util

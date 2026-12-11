@@ -4,7 +4,7 @@ package app
 import (
 	"go.uber.org/fx"
 
-	"example.com/svc/internal/jimu/scheduler"
+	"example.com/svc/internal/pkg/runtime/scheduler"
 )
 
 // Options composes the runtime modules.

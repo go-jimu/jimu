@@ -1,0 +1,31 @@
+want: internal/pkg/runtime/database returns lock\.Locker from NewLocker, an interface of internal/pkg\. A shared component's interface is implemented where providers are adapted
+
+diff --git a/internal/pkg/lock/lock.go b/internal/pkg/lock/lock.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/lock/lock.go
+@@ -0,0 +1,7 @@
++// Package lock serialises work on a key.
++package lock
++
++// Locker serialises work on a key.
++type Locker interface {
++	Lock(key string) (release func())
++}
+diff --git a/internal/pkg/runtime/database/lock.go b/internal/pkg/runtime/database/lock.go
+new file mode 100644
+index 0000000..0000001
+--- /dev/null
++++ b/internal/pkg/runtime/database/lock.go
+@@ -0,0 +1,10 @@
++package database
++
++import "example.com/acme/shop/internal/pkg/lock"
++
++type advisoryLock struct{}
++
++func (advisoryLock) Lock(string) func() { return func() {} }
++
++// NewLocker returns a lock the database keeps.
++func NewLocker() lock.Locker { return advisoryLock{} }

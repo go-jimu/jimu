@@ -1,15 +1,15 @@
-want: internal/jimu/eventbus imports example\.com/acme/shop/internal/business/order/domain\. Shared runtime depends on one context
+want: internal/pkg/runtime/eventbus imports example\.com/acme/shop/internal/business/order/domain\. Shared runtime depends on one context
 
-diff --git a/internal/jimu/eventbus/eventbus.go b/internal/jimu/eventbus/eventbus.go
+diff --git a/internal/pkg/runtime/eventbus/eventbus.go b/internal/pkg/runtime/eventbus/eventbus.go
 index 64b52a4..b44f0f7 100644
---- a/internal/jimu/eventbus/eventbus.go
-+++ b/internal/jimu/eventbus/eventbus.go
+--- a/internal/pkg/runtime/eventbus/eventbus.go
++++ b/internal/pkg/runtime/eventbus/eventbus.go
 @@ -12,6 +12,7 @@ import (
  	"log/slog"
  	"time"
  
 +	orderdomain "example.com/acme/shop/internal/business/order/domain"
- 	"example.com/acme/shop/internal/jimu/telemetry"
+ 	"example.com/acme/shop/internal/pkg/runtime/telemetry"
  	"github.com/go-jimu/components/event"
  	"github.com/go-jimu/components/event/inmem"
 @@ -74,7 +75,10 @@ func NewBestEffort(

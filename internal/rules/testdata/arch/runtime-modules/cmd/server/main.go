@@ -5,10 +5,10 @@ import (
 	"go.uber.org/fx"
 
 	"example.com/svc/internal/app"
-	"example.com/svc/internal/jimu"
-	"example.com/svc/internal/jimu/messagebus"
+	"example.com/svc/internal/pkg/runtime"
+	"example.com/svc/internal/pkg/runtime/messagebus"
 )
 
 func main() {
-	fx.New(jimu.Module, messagebus.Module, app.Options()).Run()
+	fx.New(runtime.Module, messagebus.Module, app.Options()).Run()
 }

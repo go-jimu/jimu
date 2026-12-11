@@ -65,8 +65,52 @@ location.
 ## Service layout
 
 What lint expects of a service, independent of the directories `new` and
-`add` happen to generate:
+`add` happen to generate.
 
+A directory is a declaration: code placed in a context's `domain` claims to
+be that context's model, and code placed in `internal/pkg/clients` claims
+to be a client several contexts share. Lint holds code to what its place
+declares, which it reads from structure (who imports whom, which entry
+runs it), from behaviour (whether it does IO) and from consistency across
+the service. Whether the declaration is right is a question of meaning and
+belongs to the design: whether a concept is business, which context owns
+the relationship to another system, whether a program has a domain model at
+all. ddd-expert decides those in the strategic and tactical design and its
+auditor holds code to them; each item below says which of its conditions a
+rule holds, and the rest are held by the design and its review
+(go-jimu/jimu#61).
+
+Code is placed by three questions, in this order:
+
+1. Does the service process run it? If another program of the module does,
+   it belongs to that program (Programs).
+2. Does it carry a context's language or make a business decision? Then it
+   belongs to the context that owns it (Contexts, No shared kernel).
+3. Otherwise it is shared and neutral, and lives in `internal/pkg`: a
+   module of `runtime` when the process starts or composes it, a package
+   of `clients` when it speaks to another system for several contexts, and
+   a package of its own otherwise.
+
+- **Programs.** A module holds one service and may hold other programs: a
+  program is an entry under `cmd` and the code it runs. An entry that
+  composes a runtime module or a context is an entry of the service, and
+  this layout describes the service. Another program, such as an agent the
+  service uploads to a sandbox or a command-line client, has its code
+  beside `internal/business` and `internal/pkg` under a name of its own. It
+  imports no context and no runtime module, and shares with the service
+  only a wire contract: a package both programs import, which imports what
+  domain may. In the design it is another Bounded Context and the wire
+  contract its Published Language, so a context reaches it from a Port
+  adapter in infrastructure or handles what it sends in transport. Code
+  whose core is IO, such as a proxy's connection handling, has no domain
+  model for the layers to guard and is written as such a program instead of
+  a context whose `domain` imports the network. `arch/program-boundary`
+  holds the structure: a package outside the service's homes that the
+  service runs is reported unless another program runs it too and it
+  imports what domain may, and a package of another program that imports a
+  context or a runtime module is reported. Before this rule a package
+  under any `internal/<name>` passed every rule as long as no context
+  imported it.
 - **Contexts.** `internal/business/<ctx>` holds the context's root package
   (its module, which an entry under `cmd` composes, its wiring and nothing
   else) and four layer packages: `domain`, `application`, `infrastructure`,
@@ -79,7 +123,10 @@ What lint expects of a service, independent of the directories `new` and
   The layers are the context's own. The rest of the service, whichever
   package it is, reaches a context through the module of its root package
   and through its published contracts; a context imports, of the module's
-  own packages, itself, `internal/jimu`, `internal/pkg` and contracts.
+  own packages, itself, `internal/pkg` and contracts, and its
+  infrastructure and transport also the wire contract of another program.
+  A process that spans contexts, such as a saga, is a context of its own
+  that reaches the others through Ports.
 - **Roles by behaviour, not directory.** A handler is recognised by the
   registration interface its type implements (connect handler,
   `event.Handler`, message and task handlers) or by the method it hands to a
@@ -126,40 +173,98 @@ What lint expects of a service, independent of the directories `new` and
   participants such as `DispatchAll`, and domain code, Ports the context's
   `domain` package implements included; every other Port runs before
   `Within` or after commit, in a must-run Event Handler.
-- **Runtime: `internal/jimu`.** It holds what lets business code run and
-  makes no business decision: initialisation and composition of
+- **Shared components: `internal/pkg`.** It holds what the service's own
+  packages reuse, which is what the name means in Go, and none of it makes
+  a business decision: its names lie outside every context's ubiquitous
+  language, it holds no business value, and only an engineer would ask to
+  change it. Two of its directories have a meaning of their own, `runtime`
+  and `clients`; every other package is one the service names, such as a
+  clock the tests replace, decimal arithmetic, or the response helpers two
+  transports share. The placing of code here is a convention, kept so that
+  one directory answers one question, and no design principle asks for
+  these names.
+  - Layer rules look through these packages: a layer that imports one is
+    held to what that package imports, followed for as long as the imports
+    stay among them. So domain imports a clock or decimal arithmetic, and a
+    domain or application package that imports a helper built on
+    `net/http` is reported as if it imported `net/http` itself
+    (`arch/pkg-shared`, in a full run). A package only outer layers import
+    is free to use what they may.
+  - A package here imports no context, runtime module, client, entry or
+    contract of the service, and leaves fx to the runtime: it exports a
+    constructor and a runtime module provides the value the process has
+    one of, such as `fx.Provide(clock.NewSystem)`.
+  - An interface declared here is no Port: a Port names another context or
+    system and lives in `domain` or `application`. A call on such an
+    interface may run inside `Within` because it does no IO, which holds
+    only while its implementations stand beside it. A capability whose
+    implementation needs a provider, such as a distributed lock or a
+    sequence a store hands out, reaches another system, so each context
+    that needs it declares a Port and adapts it in infrastructure.
+    `arch/pkg-shared` reports a runtime module, a client or an adapter
+    that returns such an interface.
+  - It stays small, because a context split into its own service takes a
+    copy of what it uses. A value a company chooses, such as a default
+    page size, comes from configuration; the mechanism lives here.
+  - Its generic code is not a Generic Subdomain. A subdomain that every
+    business has, such as notification, has a language and decisions of
+    its own and is a context.
+  - v0.5.0 held `internal/pkg` to code domain may import and kept the
+    runtime in `internal/jimu`. That narrowed a name every Go reader
+    knows and left a client several contexts share without a home, so
+    the service moved it into the runtime, which starts nothing of it
+    (go-jimu/jimu#61). The earlier layout, in which the runtime filled
+    `internal/pkg` and application was barred from all of it, made a
+    service restate a clock as an Application interface that the
+    transaction rules took for a Port (go-jimu/jimu#58); looking through
+    the packages keeps what that change gained.
+- **Runtime: `internal/pkg/runtime`.** It holds what lets business code run
+  and makes no business decision: initialisation and composition of
   infrastructure (database, Kafka, Redis, telemetry, the connect server, an
   authentication interceptor) and capability components built on those
-  (event bus, outbox, task, idempotency). Each top-level package exports a
-  `Module` that an entry composes. It reaches a context only through what
-  that context's module registers, and uses a message contract from
-  another module, such as the identity contract its issuer publishes,
-  directly; an RPC contract from another module belongs to the context
-  that serves it from transport or calls it through a Port adapter in
-  infrastructure. Domain and application
-  import none of it; transport, infrastructure and other runtime modules
-  may. It is the service's own code: `new` writes its first version and the
-  service changes and extends it. The directory carries jimu's name
-  because a general name brings a general meaning: `internal/pkg` reads in
-  Go as code any package may share, so a service put there what was
-  neither runtime nor business, the rules kept application from it, and
-  the service restated it as an Application interface that the transaction
-  rules took for a Port to another system (go-jimu/jimu#58).
-- **Generic code: `internal/pkg`.** It holds generic code, which every
-  layer imports, domain and application included: a clock the tests
-  replace, decimal arithmetic. Code is generic when it could be published
-  as an open-source module unchanged. Four tests say the same thing: its
-  names lie outside every context's ubiquitous language; it holds neither
-  business values nor a company's defaults; only an engineer would ask to
-  change it; and a service of another business could use it as it is. So
-  that domain may import it, it imports what domain may: value and
-  algorithm libraries and its own packages, and none of the contexts,
-  `internal/jimu`, contracts, loggers, clients, drivers or fx. A runtime
-  module provides what the process needs one of, such as
-  `fx.Provide(clock.NewSystem)`. An interface declared here is no Port: a
-  Port names another context or system and lives in `domain` or
-  `application`. It stays small and free of dependencies, because a
-  context split into its own service takes a copy of it.
+  (event bus, outbox, task, idempotency). These are mechanisms: what
+  passes through them is the service's own, where a system reached
+  through a client has a model of its own. Each top-level package exports
+  a `Module` that an entry composes, and the root package composes what
+  every service has and provides the instances of shared components and
+  clients. It reaches a context only through what that context's module
+  registers, and uses a message contract from another module, such as the
+  identity contract its issuer publishes, directly; an RPC contract from
+  another module belongs to the context that serves it from transport or
+  calls it through a Port adapter in infrastructure. Domain and
+  application import none of it; transport, infrastructure and other
+  runtime modules may. It is the service's own code: `new` writes its
+  first version, the service changes and extends it, and it follows the
+  template, so a release of a component reaches a service through it.
+- **Clients: `internal/pkg/clients/<system>`.** A client of a system that
+  has a model of its own, such as a payment provider or a code host, which
+  the adapters of several contexts use. It is a library that speaks that
+  system's language: its wire types, its signing and token exchange, its
+  calls. It exports a constructor, leaves fx to the runtime, which
+  provides the one instance that holds the service's credential, and
+  imports no context and no runtime module. It translates nothing: each
+  context declares its Port, and its adapter in infrastructure maps the
+  client's types to its own, as it would map a generated contract, while
+  transport reads what the system sends. A name here, such as the
+  provider's `Refund`, belongs to that system's language and may repeat a
+  domain's. Two conditions lint cannot read decide whether code belongs
+  here. The first is who owns the relationship to the system: when one
+  context does and the others go through it, the client is that context's
+  adapter and lives in its infrastructure. `arch/clients-shared` warns
+  about a client a single context imports, which is the evidence lint
+  has. The second is that it decides nothing for the business, such as
+  when to refund. Database, cache and broker clients stay with the
+  runtime modules that open them (`arch/provider-placement`).
+- **Behaviour, not path.** A layer rule names a library for what using it
+  does. `net/http` and `log/slog` hold values beside the code that does
+  IO, and a service whose business is HTTP, or a secret that prints
+  itself redacted, needs the values: `http.Header`, `http.Cookie`,
+  `http.Request`, `http.Response` and the status and method constants;
+  `slog.Value`, `slog.Attr` and `slog.LogValuer` with their constructors.
+  Domain, application and the shared components use these, and the rules
+  report the import when the file uses anything else of the package, such
+  as `http.Client` or `slog.Info`. Every other library a rule names is
+  named whole until a service shows the values it needs.
 - **No shared kernel.** A business concept belongs to the context that
   owns it. Shared Kernel answers a problem this convention does not have
   and costs what it expects to need: it spares two teams the translation
@@ -192,12 +297,13 @@ What lint expects of a service, independent of the directories `new` and
     `PersonFrom(ctx)`, stays with the runtime module that puts it there:
     transport reads it and passes it in the command, so a use case's
     signature shows its inputs.
-  - `arch/pkg-generic` holds the first test: a type of `internal/pkg`
-    named as a domain type is reported. The other tests
-    have no check that reads them, so this document states them and the
-    review of a service holds them. A list of the packages `internal/pkg`
-    may hold would make each new one a reviewed act; it is left out while
-    the name check shows whether agents need it.
+  - `arch/pkg-shared` holds the first test: a type of a shared component,
+    outside `runtime` and `clients`, named as a domain type is reported,
+    since domain may import it. The other tests have no check that reads
+    them, so this document states them and the review of a service holds
+    them. A list of the packages `internal/pkg` may hold would make each
+    new one a reviewed act; it is left out while the name check shows
+    whether agents need it.
 - **The database.** A service has one transactional database, MySQL or
   PostgreSQL: a use case commits its Aggregates, the outbox, the
   idempotency records and the inbox in one local transaction, which one
@@ -228,7 +334,7 @@ What lint expects of a service, independent of the directories `new` and
   database alone (go-jimu/jimu#51).
 - **Test code.** Test code is a `_test.go` file or a test support package:
   a package whose directory name ends in `test`, such as
-  `internal/jimu/database/mysqltest`, `ordertest` or `net/http/httptest`,
+  `internal/pkg/runtime/database/mysqltest`, `ordertest` or `net/http/httptest`,
   which holds what several tests share (a fixture, a fake, a harness).
   Rules about layers, providers, transactions and domain objects leave
   test support packages free, as they leave `_test.go` files, because a
@@ -243,7 +349,7 @@ What lint expects of a service, independent of the directories `new` and
   (go-jimu/template#56).
 - **Identity across services.** The caller's identity travels as a contract
   (published language) owned by the service that issues it. Inside a
-  service one runtime module (such as `internal/jimu/actor`) verifies it,
+  service one runtime module (such as `internal/pkg/runtime/actor`) verifies it,
   holds the one Go type for it and puts it in the context; transport reads
   it there and passes each context's own caller type in the command.
 
@@ -300,8 +406,9 @@ behaviour and makes it more available.
 
   For example: `arch/domain-denylist [error]:
   internal/business/order/domain/order.go:5:8: internal/business/order/domain
-  imports net/http (net/http). The domain model describes how a capability
-  is reached instead of what the business needs, so a port is missing:
+  imports net/http (net/http) and uses http.Client. The domain model
+  describes how a capability is reached instead of what the business
+  needs, so a port is missing:
   domain expresses business capabilities and rules in its own language.
   Declare a Domain-owned Port named after the authority, with a method
   for each capability the domain needs (such as a Billing Port with

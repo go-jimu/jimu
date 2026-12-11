@@ -271,7 +271,7 @@ const doPrinciple = "infrastructure owns the persistence model and translates it
 var doHasTableName = Rule{
 	ID:        "xorm/do-has-table-name",
 	Kind:      KindDesign,
-	Checks:    "structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/jimu` and implement `TableName() string`; query result shapes are free of it",
+	Checks:    "structs xorm reads and writes as table rows (`Insert`, `Update`, `Get` by key) live in infrastructure or `internal/pkg/runtime` and implement `TableName() string`; query result shapes are free of it",
 	Severity:  SeverityError,
 	Mechanism: MechTag,
 	Cost:      CostTypes,

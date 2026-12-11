@@ -326,7 +326,7 @@ func (m *Model) HasContext(name string) bool {
 	return err == nil && info.IsDir()
 }
 
-// RuntimePackages returns the first path elements of the internal/jimu packages the run loaded, sorted.
+// RuntimePackages returns the first path elements of the internal/pkg/runtime packages the run loaded, sorted.
 func (m *Model) RuntimePackages() []string {
 	return sortedKeys(m.pkgs)
 }

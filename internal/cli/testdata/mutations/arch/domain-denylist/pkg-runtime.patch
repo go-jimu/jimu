@@ -1,4 +1,4 @@
-want: order/domain imports example\.com/acme/shop/internal/jimu/database\. Domain depends on a runtime implementation
+want: order/domain imports example\.com/acme/shop/internal/pkg/runtime/database\. Domain depends on a runtime implementation
 
 diff --git a/internal/business/order/domain/order.go b/internal/business/order/domain/order.go
 index 30fd5fd..506e5c0 100644
@@ -8,7 +8,7 @@ index 30fd5fd..506e5c0 100644
  	"strings"
  	"time"
  
-+	"example.com/acme/shop/internal/jimu/database"
++	"example.com/acme/shop/internal/pkg/runtime/database"
  	"github.com/go-jimu/components/event"
  	"github.com/go-playground/validator/v10"
  	"github.com/google/uuid"

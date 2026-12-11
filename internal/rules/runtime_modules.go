@@ -17,7 +17,7 @@ import (
 var runtimeModules = Rule{
 	ID:        "arch/runtime-modules",
 	Kind:      KindDesign,
-	Checks:    "each top-level package of `internal/jimu` is a runtime module: it exports a `Module` that an entry under `cmd` composes, in its own package or in one it imports; `arch/no-generic-package-names` reports one with a generic name and without a `Module`",
+	Checks:    "each top-level package of `internal/pkg/runtime` is a runtime module: it exports a `Module` that an entry under `cmd` composes, in its own package or in one it imports; `arch/no-generic-package-names` reports one with a generic name and without a `Module`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -70,7 +70,7 @@ var moduleAnalyzer = &analysis.Analyzer{
 	},
 }
 
-const runtimeModulePrinciple = "internal/jimu is runtime that every context shares, made of modules an entry composes"
+const runtimeModulePrinciple = "internal/pkg/runtime is runtime that every context shares, made of modules an entry composes"
 
 func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 	pkgs, composed, hasEntry := composedModules(m, facts)
@@ -87,7 +87,7 @@ func checkPkgRuntimeModules(m *project.Model, facts []any) []Finding {
 			out = append(out, Finding{Position: mf.Package, Message: Message(rel+" exports no Module", Guidance{
 				Design:    "The package sits in the shared runtime without a module, so its runtime role is unclear and every entry leaves it out",
 				Principle: runtimeModulePrinciple,
-				Change:    "Export a Module that provides the package's runtime and compose it from jimu.Module or the entry, or move generic code to internal/pkg and a business concept to the context that owns it",
+				Change:    "Export a Module that provides the package's runtime and compose it from runtime.Module or the entry, or move a component that starts nothing to internal/pkg beside the runtime, a client of another system to internal/pkg/clients, and a business concept to the context that owns it",
 			})})
 		case hasEntry && !composed[path]:
 			out = append(out, Finding{Position: mf.Module, Message: Message(rel+".Module is composed by no entry under cmd", Guidance{

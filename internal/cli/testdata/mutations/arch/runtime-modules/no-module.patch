@@ -1,10 +1,10 @@
-want: internal/jimu/clock exports no Module\. The package sits in the shared runtime without a module
+want: internal/pkg/runtime/clock exports no Module\. The package sits in the shared runtime without a module
 
-diff --git a/internal/jimu/clock/clock.go b/internal/jimu/clock/clock.go
+diff --git a/internal/pkg/runtime/clock/clock.go b/internal/pkg/runtime/clock/clock.go
 new file mode 100644
 index 0000000..6168a36
 --- /dev/null
-+++ b/internal/jimu/clock/clock.go
++++ b/internal/pkg/runtime/clock/clock.go
 @@ -0,0 +1,9 @@
 +// Package clock tells the time in UTC, so every context stamps times alike.
 +package clock

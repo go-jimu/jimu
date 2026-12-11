@@ -19,14 +19,14 @@ func TestClassify(t *testing.T) {
 		{module + "/internal/business/order/infrastructure/publication", project.Role{Area: project.AreaBusiness, Context: "order", Layer: project.LayerInfrastructure, Sub: "publication"}},
 		{module + "/internal/business/order/utils", project.Role{Area: project.AreaBusiness, Context: "order", Layer: project.LayerUnknown, Sub: "utils"}},
 		{module + "/internal/business", project.Role{Area: project.AreaBusiness}},
-		{module + "/internal/jimu", project.Role{Area: project.AreaRuntime}},
-		{module + "/internal/jimu/database/mysqltest", project.Role{Area: project.AreaRuntime, Sub: "database/mysqltest"}},
+		{module + "/internal/pkg/runtime", project.Role{Area: project.AreaRuntime}},
+		{module + "/internal/pkg/runtime/database/mysqltest", project.Role{Area: project.AreaRuntime, Sub: "database/mysqltest"}},
 		{module + "/internal/pkg/clock", project.Role{Area: project.AreaPkg, Sub: "clock"}},
 		{module + "/cmd/server", project.Role{Area: project.AreaCmd, Sub: "server"}},
 		{module + "/gen/order/private/v1", project.Role{Area: project.AreaGen, Sub: "order/private/v1"}},
 		{module + "/internal/tools", project.Role{Area: project.AreaOther, Sub: "internal/tools"}},
 		{module + "/internal/business/order/domain_test", project.Role{Area: project.AreaBusiness, Context: "order", Layer: project.LayerDomain}},
-		{"example.com/svcother/internal/jimu", project.Role{Area: project.AreaExternal}},
+		{"example.com/svcother/internal/pkg/runtime", project.Role{Area: project.AreaExternal}},
 		{"net/http", project.Role{Area: project.AreaExternal}},
 	}
 	for _, tt := range tests {

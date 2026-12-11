@@ -17,7 +17,7 @@ var lifecycleMethods = map[string]bool{"Start": true, "Close": true, "Shutdown":
 var portNoLifecycleMethods = Rule{
 	ID:        "ddd/port-no-lifecycle-methods",
 	Kind:      KindDesign,
-	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` that take nothing but a context belong to the runtime in `internal/jimu`, while one that takes a business value is a business operation; a handle a port method returns, such as a subscription, may have `Close`",
+	Checks:    "domain and application ports name business capabilities; `Start`, `Close` and `Shutdown` that take nothing but a context belong to the runtime in `internal/pkg/runtime`, while one that takes a business value is a business operation; a handle a port method returns, such as a subscription, may have `Close`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -51,8 +51,8 @@ func checkPortLifecycle(pass *analysis.Pass, _ *project.Model, role project.Role
 			}
 			reportAt(pass, pos, "port "+ts.Name.Name+" declares "+method.Name(), Guidance{
 				Design:    "The port mixes a runtime concern into a business capability",
-				Principle: "ports name what the business needs, and the runtime in internal/jimu owns starting and stopping",
-				Change:    "Keep " + ts.Name.Name + " to its business methods and register the adapter's lifecycle in internal/jimu (jimu.Contribute or an fx hook)",
+				Principle: "ports name what the business needs, and the runtime in internal/pkg/runtime owns starting and stopping",
+				Change:    "Keep " + ts.Name.Name + " to its business methods and register the adapter's lifecycle in internal/pkg/runtime (runtime.Contribute or an fx hook)",
 			})
 		}
 	}
