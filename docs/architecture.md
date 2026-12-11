@@ -390,6 +390,12 @@ the rule.
   compiling shape, in generic names, of what the rule accepts. The first
   three issues from a service each asked for that form (go-jimu/jimu#57,
   #58, #59); the sections they read held the reason alone.
+- `workflow` says where code outside a context's layers goes, before it is
+  written. `new` writes `internal/jimu` and the contexts and leaves
+  `internal/pkg` to the service: a generated package there would be a
+  place waiting to be filled, and an agent that has generic code would
+  otherwise learn of the directory only from a finding, after it had
+  restated the code as an interface in a layer.
 - A section holds what an agent would otherwise get wrong, and leaves out
   what it already knows or reads from the service: a general Go or DDD
   fact, a command's own output, a directory listing. This is a test for

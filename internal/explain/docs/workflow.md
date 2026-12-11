@@ -18,6 +18,20 @@ is written.
 - Event handlers, message handlers, tasks and further use cases are written
   by hand, following that guide.
 
+## Where code goes
+
+Code outside a use case's own layers has one of three homes, decided before
+it is written:
+
+- A business concept, a rule or a value with a business name: the context
+  that owns it, under `internal/business/<ctx>`.
+- Code that runs, connects or adapts a provider (a client, a server, a
+  logger, anything fx starts): a module of `internal/jimu`.
+- Generic code that domain or application calls, such as a clock a test
+  replaces or decimal arithmetic: a package of `internal/pkg`, which the
+  service creates when it first has such code. `go tool jimu explain
+  arch/pkg-generic` gives the test for generic and the code.
+
 ## Done
 
 A change is done when `make verify` passes. When SQL, the schema or a repository
