@@ -15,7 +15,7 @@ index 0000000..3c5fd5c
 +  PRIMARY KEY (`code`)
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Currencies of billings';
 diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
 index 4086a2f..d211155 100644
@@ -23,7 +23,7 @@ index 4086a2f..d211155 100644
 +++ b/migrations/mysql/schema.sql
 @@ -89,3 +89,15 @@ CREATE TABLE `billing` (
    DEFAULT CHARSET=utf8mb4
-   COLLATE=utf8mb4_unicode_ci
+   COLLATE=utf8mb4_0900_bin
    COMMENT='Billing Aggregate persistence';
 +
 +-- Owner: billing
@@ -35,5 +35,5 @@ index 4086a2f..d211155 100644
 +  PRIMARY KEY (`code`)
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Currencies of billings';

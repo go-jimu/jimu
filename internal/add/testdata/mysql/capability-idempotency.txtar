@@ -1,5 +1,5 @@
 added: idempotency
-get: github.com/go-jimu/contrib/idempotency/xorm@v1.0.1
+get: github.com/go-jimu/contrib/idempotency/mysql@v1.0.5
 build: ./cmd/server ./internal/pkg/runtime/...
 fill: 
 -- migrations/mysql/patches/0001_add_idempotency.sql --
@@ -99,10 +99,10 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort Event Handlers.
+  # The best-effort Event Handlers; kept within the shared 30s stop timeout.
   buffer-size: 1024
   workers: 4
-  handler-timeout: 10s
+  handler-timeout: 5s
 mysql:
   host: ${MYSQL_HOST:localhost}
   port: ${MYSQL_PORT:3306}
@@ -139,7 +139,7 @@ idempotency:
 
 -- Owner: idempotency
 -- Idempotency records of requests that carry a request ID. Mirrors
--- contrib/idempotency/xorm Store.Schema; change both together.
+-- contrib/idempotency/mysql Store.Schema; change both together.
 CREATE TABLE `idempotency_records` (
   scope       VARCHAR(191) NOT NULL,
   idem_key    VARCHAR(191) NOT NULL,

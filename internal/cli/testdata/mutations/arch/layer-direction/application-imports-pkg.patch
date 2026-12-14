@@ -1,7 +1,7 @@
 want: application/query imports example\.com/acme/shop/internal/pkg/runtime/database\. The use case depends on a runtime implementation
 
 diff --git a/internal/business/order/application/query/dto.go b/internal/business/order/application/query/dto.go
-index 9ab043c..b991994 100644
+index 9ab043c..3ca7a00 100644
 --- a/internal/business/order/application/query/dto.go
 +++ b/internal/business/order/application/query/dto.go
 @@ -1,7 +1,10 @@
@@ -29,15 +29,18 @@ index cf1af5b..56806b1 100644
 +	return query.Order{ID: data.ID, Name: data.Name, CreatedAt: data.CreatedAt}
  }
 diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
-index 6e7f160..9341140 100644
+index 6357640..cdb5d31 100644
 --- a/internal/business/order/infrastructure/query_repository.go
 +++ b/internal/business/order/infrastructure/query_repository.go
-@@ -28,7 +28,7 @@ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order,
- 		return query.Order{}, errs.Wrap(err)
- 	}
+@@ -32,9 +32,9 @@ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order,
  	data := new(orderDO)
--	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
-+	found, err := session.Cols("id", "name", "created_at").Where("id = ?", id).Get(data)
- 	if err != nil {
- 		return query.Order{}, errs.Wrap(err)
+ 	err = session.QueryRowContext(
+ 		ctx,
+-		"SELECT id, name FROM `order` WHERE id = ?",
++		"SELECT id, name, created_at FROM `order` WHERE id = ?",
+ 		id,
+-	).Scan(&data.ID, &data.Name)
++	).Scan(&data.ID, &data.Name, &data.CreatedAt)
+ 	if errors.Is(err, sql.ErrNoRows) {
+ 		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
  	}

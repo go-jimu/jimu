@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.26.x
+          check-latest: true
       # buf is needed once the service has local contracts.
       - name: Install buf
         if: ${{ hashFiles('buf.yaml') != '' }}
@@ -46,6 +47,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.26.x
+          check-latest: true
       - name: Integration
         env:
           SCHEMA_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
@@ -289,10 +291,10 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort Event Handlers.
+  # The best-effort Event Handlers; kept within the shared 30s stop timeout.
   buffer-size: 1024
   workers: 4
-  handler-timeout: 10s
+  handler-timeout: 5s
 # The Relay of the must-run Event Handlers. A record's Event Handler must
 # finish within lease: its ctx ends there, and the record is retried.
 outbox:
@@ -373,9 +375,10 @@ require (
 	github.com/XSAM/otelsql v0.44.0
 	github.com/go-jimu/components v1.0.6
 	github.com/go-jimu/contrib/observe/otel v1.0.0
-	github.com/go-jimu/contrib/transaction/xorm v1.0.0
+	github.com/go-jimu/contrib/transaction/mysql v1.0.4
 	github.com/go-jimu/jimu v0.1.0
 	github.com/go-sql-driver/mysql v1.11.0
+	github.com/huandu/go-sqlbuilder v1.46.2
 	github.com/samber/oops v1.23.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/mysql v0.45.0
@@ -385,10 +388,9 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/fx v1.23.0
 	google.golang.org/protobuf v1.36.12
-	xorm.io/xorm v1.4.3
-	github.com/go-jimu/contrib/event/outbox/xorm v1.0.2
-	github.com/go-jimu/contrib/idempotency/xorm v1.0.1
-	github.com/go-jimu/contrib/message/inbox/xorm v1.0.1
+	github.com/go-jimu/contrib/event/outbox/mysql v1.0.6
+	github.com/go-jimu/contrib/idempotency/mysql v1.0.5
+	github.com/go-jimu/contrib/message/inbox/mysql v1.0.5
 	github.com/go-jimu/contrib/message/kafka v1.0.3
 	github.com/twmb/franz-go v1.22.4
 	github.com/twmb/franz-go/plugin/kotel v1.7.1
@@ -1408,12 +1410,11 @@ import (
 	"time"
 
 	"github.com/samber/oops"
-	"xorm.io/xorm/convert"
 )
 
 type (
 	// Timestamp is a time stored as Unix milliseconds in a BIGINT NOT NULL
-	// column; a scanned Time is in the local time zone.
+	// column; a scanned Time is in UTC.
 	Timestamp struct {
 		Time time.Time
 	}
@@ -1427,12 +1428,10 @@ type (
 )
 
 var (
-	_ sql.Scanner        = (*Timestamp)(nil)
-	_ driver.Valuer      = Timestamp{}
-	_ convert.Conversion = (*Timestamp)(nil)
-	_ sql.Scanner        = (*NullTimestamp)(nil)
-	_ driver.Valuer      = NullTimestamp{}
-	_ convert.Conversion = (*NullTimestamp)(nil)
+	_ sql.Scanner   = (*Timestamp)(nil)
+	_ driver.Valuer = Timestamp{}
+	_ sql.Scanner   = (*NullTimestamp)(nil)
+	_ driver.Valuer = NullTimestamp{}
 )
 
 var (
@@ -1440,7 +1439,7 @@ var (
 	// decimal text, or is NULL for a [Timestamp].
 	ErrUnexpectedType = errors.New("unexpected data type")
 	// UnixEpoch is the time stored as 0, such as an undeleted row's deleted_at.
-	UnixEpoch = time.UnixMilli(0)
+	UnixEpoch = time.UnixMilli(0).UTC()
 )
 
 // NewTimestamp returns t as a [Timestamp].
@@ -1472,16 +1471,6 @@ func (ts *Timestamp) Scan(src any) error {
 	return nil
 }
 
-// ToDB returns the time in Unix milliseconds as decimal text.
-func (ts Timestamp) ToDB() ([]byte, error) {
-	return strconv.AppendInt(nil, ts.Time.UnixMilli(), 10), nil
-}
-
-// FromDB reads Unix milliseconds from decimal text.
-func (ts *Timestamp) FromDB(data []byte) error {
-	return ts.Scan(data)
-}
-
 // Value returns the time in Unix milliseconds, or nil when ts is invalid.
 func (ts NullTimestamp) Value() (driver.Value, error) {
 	if !ts.Valid {
@@ -1505,35 +1494,17 @@ func (ts *NullTimestamp) Scan(src any) error {
 	return nil
 }
 
-// ToDB returns the time in Unix milliseconds as decimal text, or nil when ts is
-// invalid.
-func (ts NullTimestamp) ToDB() ([]byte, error) {
-	if !ts.Valid {
-		return nil, nil
-	}
-	return strconv.AppendInt(nil, ts.Time.UnixMilli(), 10), nil
-}
-
-// FromDB reads Unix milliseconds from decimal text; nil leaves ts invalid.
-func (ts *NullTimestamp) FromDB(data []byte) error {
-	if data == nil {
-		*ts = NullTimestamp{}
-		return nil
-	}
-	return ts.Scan(data)
-}
-
-// parseMillis reads Unix milliseconds from an integer or decimal text.
+// parseMillis reads Unix milliseconds from an integer or decimal text in UTC.
 func parseMillis(src any) (time.Time, error) {
 	switch v := src.(type) {
 	case int64:
-		return time.UnixMilli(v), nil
+		return time.UnixMilli(v).UTC(), nil
 	case []byte:
 		ms, err := strconv.ParseInt(string(v), 10, 64)
 		if err != nil {
 			return time.Time{}, oops.With("source_type", "[]byte").Join(ErrUnexpectedType, err)
 		}
-		return time.UnixMilli(ms), nil
+		return time.UnixMilli(ms).UTC(), nil
 	default:
 		return time.Time{}, oops.With("source_type", fmt.Sprintf("%T", src)).Wrap(ErrUnexpectedType)
 	}
@@ -1543,6 +1514,7 @@ package database_test
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -1552,8 +1524,8 @@ import (
 // at has sub-millisecond precision, which storage drops.
 var at = time.Date(2026, 12, 8, 15, 33, 10, 123_456_789, time.UTC)
 
-// A Timestamp round-trips as Unix milliseconds through database/sql and through
-// xorm's Conversion.
+// A Timestamp round-trips as Unix milliseconds through database/sql as an
+// integer and as decimal text.
 func TestTimestampRoundTrip(t *testing.T) {
 	want := at.Truncate(time.Millisecond)
 
@@ -1562,22 +1534,22 @@ func TestTimestampRoundTrip(t *testing.T) {
 		t.Fatalf("Value() = %v, %v, want %d", value, err, want.UnixMilli())
 	}
 	var scanned database.Timestamp
-	if err = scanned.Scan(value); err != nil || !scanned.Time.Equal(want) {
-		t.Fatalf("Scan(%v) = %v, %v, want %v", value, scanned.Time, err, want)
+	if err = scanned.Scan(value); err != nil || !scanned.Time.Equal(want) || scanned.Time.Location() != time.UTC {
+		t.Fatalf("Scan(%v) = %v (%v), %v, want %v (UTC)", value, scanned.Time, scanned.Time.Location(), err, want)
 	}
 
-	data, err := database.NewTimestamp(at).ToDB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var converted database.Timestamp
-	if err = converted.FromDB(data); err != nil || !converted.Time.Equal(want) {
-		t.Fatalf("FromDB(%q) = %v, %v, want %v", data, converted.Time, err, want)
+	text := strconv.AppendInt(nil, want.UnixMilli(), 10)
+	var fromText database.Timestamp
+	if err = fromText.Scan(text); err != nil || !fromText.Time.Equal(want) || fromText.Time.Location() != time.UTC {
+		t.Fatalf("Scan(%q) = %v (%v), %v, want %v (UTC)", text, fromText.Time, fromText.Time.Location(), err, want)
 	}
 }
 
-// UnixEpoch is stored as 0.
+// UnixEpoch is stored as 0 in UTC.
 func TestUnixEpochIsZero(t *testing.T) {
+	if database.UnixEpoch.Location() != time.UTC {
+		t.Fatalf("UnixEpoch location = %v, want UTC", database.UnixEpoch.Location())
+	}
 	if value, _ := database.NewTimestamp(database.UnixEpoch).Value(); value != int64(0) {
 		t.Fatalf("Value() of UnixEpoch = %v, want 0", value)
 	}
@@ -1591,14 +1563,10 @@ func TestTimestampRejectsUnexpectedValues(t *testing.T) {
 			t.Errorf("Scan(%#v) = %v, want %v", src, err, database.ErrUnexpectedType)
 		}
 	}
-	var ts database.Timestamp
-	if err := ts.FromDB(nil); !errors.Is(err, database.ErrUnexpectedType) {
-		t.Errorf("FromDB(nil) = %v, want %v", err, database.ErrUnexpectedType)
-	}
 }
 
-// A NullTimestamp maps the zero time and NULL to invalid on both paths, and a
-// reused value read as NULL forgets its time.
+// A NullTimestamp maps the zero time and NULL to invalid, and a reused value
+// read as NULL forgets its time.
 func TestNullTimestamp(t *testing.T) {
 	invalid := database.NewNullTimestamp(time.Time{})
 	if invalid.Valid {
@@ -1606,9 +1574,6 @@ func TestNullTimestamp(t *testing.T) {
 	}
 	if value, err := invalid.Value(); value != nil || err != nil {
 		t.Fatalf("Value() of invalid = %v, %v, want nil", value, err)
-	}
-	if data, err := invalid.ToDB(); data != nil || err != nil {
-		t.Fatalf("ToDB() of invalid = %q, %v, want nil", data, err)
 	}
 
 	want := at.Truncate(time.Millisecond)
@@ -1621,42 +1586,39 @@ func TestNullTimestamp(t *testing.T) {
 	if err = scanned.Scan(value); err != nil || !scanned.Valid || !scanned.Time.Equal(want) {
 		t.Fatalf("Scan(%v) = %+v, %v, want valid %v", value, scanned, err, want)
 	}
-	data, err := valid.ToDB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var converted database.NullTimestamp
-	if err = converted.FromDB(data); err != nil || !converted.Valid || !converted.Time.Equal(want) {
-		t.Fatalf("FromDB(%q) = %+v, %v, want valid %v", data, converted, err, want)
+	text := strconv.AppendInt(nil, want.UnixMilli(), 10)
+	var fromText database.NullTimestamp
+	if err = fromText.Scan(text); err != nil || !fromText.Valid || !fromText.Time.Equal(want) {
+		t.Fatalf("Scan(%q) = %+v, %v, want valid %v", text, fromText, err, want)
 	}
 
 	if err = scanned.Scan(nil); err != nil || scanned != (database.NullTimestamp{}) {
 		t.Fatalf("Scan(nil) = %+v, %v, want invalid", scanned, err)
 	}
-	if err = converted.FromDB(nil); err != nil || converted != (database.NullTimestamp{}) {
-		t.Fatalf("FromDB(nil) = %+v, %v, want invalid", converted, err)
-	}
 }
 -- internal/pkg/runtime/database/database.go --
-// Package database opens the business MySQL database: the shared xorm
-// engine over a traced connection pool, the go-jimu transaction Manager over
-// it, and the column types of its tables.
+// Package database opens the business MySQL database: the shared database/sql
+// connection pool, traced, the go-jimu transaction DB and Manager over it, and
+// the column types of its tables.
 //
 // It is the service's one transactional database: a use case commits its
 // Aggregates, the outbox, the idempotency records and the inbox in one local
 // transaction, which one database alone gives. So the service uses the
-// go-jimu transaction adapters of MySQL alone, transaction/xorm and
-// transaction/mysql, and migrations/mysql holds its schema. A store with no
-// transaction adapter, such as an analytics database, may sit beside it.
+// go-jimu transaction adapter of MySQL alone, transaction/mysql, and
+// migrations/mysql holds its schema. A store with no transaction adapter, such
+// as an analytics database, may sit beside it.
 //
 // The schema is migrations/<db>/schema.sql with its reviewed patches, applied
 // by the migration step: every data object field maps a column of its table
-// there, each contrib store's table matches the store's Schema(), and xorm's
-// Sync, Sync2, SyncWithOptions, CreateTables and CreateTable serve tests and
-// test support packages only, since they would alter the database outside
-// that schema.
+// there, and each contrib store's table matches the store's Schema(). The
+// stores' CreateTable serves tests and test support packages only, since it
+// would alter the database outside that schema.
 //
-// The engine stays open on stop: MySQL rolls back any transaction still open
+// Repositories write SQL (and use github.com/huandu/go-sqlbuilder for dynamic
+// clauses or batch statements) and run each statement on the Executor of
+// DB.Session, which joins the use case's transaction.
+//
+// The pool stays open on stop: MySQL rolls back any transaction still open
 // when the process exits, so closing the pool would only risk closing it under
 // work still draining.
 //
@@ -1673,6 +1635,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net"
 	"strconv"
@@ -1681,13 +1644,11 @@ import (
 
 	"github.com/XSAM/otelsql"
 	"github.com/go-jimu/components/transaction"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/go-sql-driver/mysql"
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
-	"xorm.io/xorm"
-	"xorm.io/xorm/core"
 )
 
 // Option configures the MySQL connection pool; durations use Go syntax.
@@ -1703,7 +1664,7 @@ type Option struct {
 	MaxLifetime  string `json:"max-lifetime" yaml:"max-lifetime" toml:"max-lifetime"`
 }
 
-// Validate checks the option before NewMySQLDriver opens the engine.
+// Validate checks the option before NewPool opens the pool.
 func (o Option) Validate() error {
 	if o.Host == "" {
 		return oops.New("mysql host is required")
@@ -1756,14 +1717,14 @@ func (o Option) DSN() (string, error) {
 	return cfg.FormatDSN(), nil
 }
 
-// NewMySQLDriver creates the shared xorm engine over a pool traced with
-// tracerProvider and pings it on start.
-func NewMySQLDriver(
+// NewPool creates the shared MySQL connection pool traced with tracerProvider
+// and pings it on start.
+func NewPool(
 	lifecycle fx.Lifecycle,
 	option Option,
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
-) (*xorm.Engine, error) {
+) (*sql.DB, error) {
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
@@ -1777,41 +1738,32 @@ func NewMySQLDriver(
 			With("database", option.Database).
 			Wrap(err)
 	}
-	engine, err := xorm.NewEngineWithDB("mysql", dsn, core.FromDB(pool))
-	if err != nil {
-		_ = pool.Close()
-		return nil, oops.With("host", option.Host).
-			With("database", option.Database).
-			Wrap(err)
-	}
-	engine.SetLogger(NewXormSlog(logger))
-	engine.ShowSQL(false)
-	engine.SetMaxIdleConns(option.MaxIdleConns)
-	engine.SetMaxOpenConns(option.MaxOpenConns)
+	pool.SetMaxIdleConns(option.MaxIdleConns)
+	pool.SetMaxOpenConns(option.MaxOpenConns)
 
 	maxIdleTime, err := time.ParseDuration(option.MaxIdleTime)
 	if err != nil {
-		_ = engine.Close()
+		_ = pool.Close()
 		return nil, oops.With("option", "max-idle-time").
 			With("value", option.MaxIdleTime).
 			Wrap(err)
 	}
 	maxLifetime, err := time.ParseDuration(option.MaxLifetime)
 	if err != nil {
-		_ = engine.Close()
+		_ = pool.Close()
 		return nil, oops.With("option", "max-lifetime").
 			With("value", option.MaxLifetime).
 			Wrap(err)
 	}
-	engine.SetConnMaxIdleTime(maxIdleTime)
-	engine.SetConnMaxLifetime(maxLifetime)
+	pool.SetConnMaxIdleTime(maxIdleTime)
+	pool.SetConnMaxLifetime(maxLifetime)
 
 	lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			pingContext, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			if err := engine.PingContext(pingContext); err != nil {
-				_ = engine.Close()
+			if err := pool.PingContext(pingContext); err != nil {
+				_ = pool.Close()
 				return oops.With("host", option.Host).
 					With("port", option.Port).
 					With("database", option.Database).
@@ -1827,196 +1779,29 @@ func NewMySQLDriver(
 			return nil
 		},
 	})
-	return engine, nil
+	return pool, nil
 }
 
-// NewDB wraps the engine so repositories take their session from DB.Session and
+// NewDB wraps the pool so repositories take their Executor from DB.Session and
 // write in the use case's transaction.
-func NewDB(engine *xorm.Engine) (*jimuxorm.DB, error) {
-	return jimuxorm.New(engine)
+func NewDB(pool *sql.DB) (*jimumysql.DB, error) {
+	return jimumysql.New(pool)
 }
 
 // NewTransactor returns db's transaction Manager, whose Within use cases run
 // their writes in.
-func NewTransactor(db *jimuxorm.DB) transaction.Transactor {
+func NewTransactor(db *jimumysql.DB) transaction.Transactor {
 	return db.Manager()
-}
--- internal/pkg/runtime/database/logger.go --
-package database
-
-import (
-	"context"
-	"fmt"
-	"log/slog"
-
-	"xorm.io/xorm/log"
-)
-
-// XormSlog is the xorm log.Logger that writes through slog; its level is the
-// slog handler's, so SetLevel changes nothing.
-type XormSlog struct {
-	logger *slog.Logger
-	isShow bool
-}
-
-var _ log.Logger = (*XormSlog)(nil)
-
-// NewXormSlog returns the xorm logger of logger.
-func NewXormSlog(logger *slog.Logger) *XormSlog {
-	logger = logger.With(slog.String("component", "xorm"))
-	return &XormSlog{logger: logger, isShow: true}
-}
-
-func (l *XormSlog) Debug(v ...any) {
-	l.logger.Debug(fmt.Sprint(v...))
-}
-
-func (l *XormSlog) Debugf(format string, v ...any) {
-	l.logger.Debug(fmt.Sprintf(format, v...))
-}
-
-// Error logs at Error the failures xorm reports instead of returning, such as a
-// failed write-back after an insert.
-func (l *XormSlog) Error(v ...any) {
-	l.logger.Error(
-		"xorm reported an error",
-		slog.String("detail", fmt.Sprint(v...)),
-	)
-}
-
-func (l *XormSlog) Errorf(format string, v ...any) {
-	l.logger.Error(
-		"xorm reported an error",
-		slog.String("detail", fmt.Sprintf(format, v...)),
-	)
-}
-
-func (l *XormSlog) Info(v ...any) {
-	l.logger.Info(fmt.Sprint(v...))
-}
-
-func (l *XormSlog) Infof(format string, v ...any) {
-	l.logger.Info(fmt.Sprintf(format, v...))
-}
-
-func (l *XormSlog) Warn(v ...any) {
-	l.logger.Warn(fmt.Sprint(v...))
-}
-
-func (l *XormSlog) Warnf(format string, v ...any) {
-	l.logger.Warn(fmt.Sprintf(format, v...))
-}
-
-// Level returns the most verbose level the slog handler enables, or LOG_OFF.
-func (l *XormSlog) Level() log.LogLevel {
-	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
-		if l.logger.Enabled(context.TODO(), level) {
-			switch level {
-			case slog.LevelDebug:
-				return log.LOG_DEBUG
-			case slog.LevelInfo:
-				return log.LOG_INFO
-			case slog.LevelWarn:
-				return log.LOG_WARNING
-			case slog.LevelError:
-				return log.LOG_ERR
-			}
-		}
-	}
-	return log.LOG_OFF
-}
-
-func (l *XormSlog) SetLevel(level log.LogLevel) {
-	l.logger.Warn("cannot set level for slog after created")
-}
-
-// ShowSQL sets SQL logging to show[0], or on when show is empty.
-func (l *XormSlog) ShowSQL(show ...bool) {
-	l.isShow = len(show) == 0 || show[0]
-}
-
-func (l *XormSlog) IsShowSQL() bool {
-	return l.isShow
-}
--- internal/pkg/runtime/database/logger_test.go --
-package database
-
-import (
-	"bytes"
-	"log/slog"
-	"strings"
-	"testing"
-
-	"xorm.io/xorm/log"
-)
-
-// Failures xorm reports through Error reach the log at Error.
-func TestXormSlogReportsErrorsAtErrorLevel(t *testing.T) {
-	var logs bytes.Buffer
-	logger := NewXormSlog(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
-
-	logger.Error("scan failed")
-	logger.Errorf("insert failed: %v", "version")
-
-	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("logged %d lines, want 2: %q", len(lines), logs.String())
-	}
-	for _, line := range lines {
-		if !strings.Contains(line, `"level":"ERROR"`) {
-			t.Fatalf("xorm error logged as %q, want level ERROR", line)
-		}
-	}
-}
-
-// Level reports the most verbose level the handler enables.
-func TestXormSlogLevelIsTheLowestEnabledLevel(t *testing.T) {
-	for _, tc := range []struct {
-		enabled slog.Level
-		want    log.LogLevel
-	}{
-		{slog.LevelDebug, log.LOG_DEBUG},
-		{slog.LevelInfo, log.LOG_INFO},
-		{slog.LevelWarn, log.LOG_WARNING},
-		{slog.LevelError, log.LOG_ERR},
-	} {
-		logger := NewXormSlog(slog.New(slog.NewJSONHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: tc.enabled})))
-		if got := logger.Level(); got != tc.want {
-			t.Errorf("Level() with %s enabled = %v, want %v", tc.enabled, got, tc.want)
-		}
-	}
-}
-
-// ShowSQL with no argument turns SQL logging on instead of panicking.
-func TestXormSlogShowSQL(t *testing.T) {
-	logger := NewXormSlog(slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
-	logger.ShowSQL(false)
-	if logger.IsShowSQL() {
-		t.Fatal("ShowSQL(false) left SQL logging on")
-	}
-	logger.ShowSQL()
-	if !logger.IsShowSQL() {
-		t.Fatal("ShowSQL() left SQL logging off")
-	}
-}
-
-// xorm's records name their component.
-func TestXormSlogNamesItsComponent(t *testing.T) {
-	var logs bytes.Buffer
-	NewXormSlog(slog.New(slog.NewJSONHandler(&logs, nil))).Info("ping")
-	if !strings.Contains(logs.String(), `"component":"xorm"`) {
-		t.Fatalf("xorm log %q has no xorm component", logs.String())
-	}
 }
 -- internal/pkg/runtime/database/module.go --
 package database
 
 import "go.uber.org/fx"
 
-// Module provides the MySQL driver, the database handle and its Transactor.
+// Module provides the MySQL pool, the database handle and its Transactor.
 var Module = fx.Module(
 	"internal.database",
-	fx.Provide(NewMySQLDriver),
+	fx.Provide(NewPool),
 	fx.Provide(NewDB),
 	fx.Provide(NewTransactor),
 )
@@ -2237,15 +2022,15 @@ var physicalChecks = []physicalCheck{
 	{
 		`SELECT table_name, table_collation FROM information_schema.tables
 		 WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
-		 AND table_collation NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_0900_bin')`,
-		"table %s uses collation %s; business tables use utf8mb4_unicode_ci and store tables utf8mb4_0900_bin: declare DEFAULT CHARSET=utf8mb4 and one of them",
+		 AND table_collation <> 'utf8mb4_0900_bin'`,
+		"table %s uses collation %s; tables use utf8mb4_0900_bin: declare DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin",
 	},
 	{
 		`SELECT c.table_name, c.column_name, c.collation_name FROM information_schema.columns c
 		 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
 		 WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' AND c.collation_name IS NOT NULL
-		 AND c.collation_name NOT IN ('utf8mb4_unicode_ci', 'utf8mb4_0900_bin')`,
-		"column %s.%s uses collation %s; text columns take the table's utf8mb4 collation: drop the column's CHARACTER SET and COLLATE",
+		 AND c.collation_name NOT IN ('utf8mb4_0900_bin', 'utf8mb4_0900_ai_ci')`,
+		"column %s.%s uses collation %s; text columns inherit utf8mb4_0900_bin or declare COLLATE utf8mb4_0900_ai_ci when case-insensitive comparison is required",
 	},
 	{
 		`SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c
@@ -2371,15 +2156,13 @@ func lineDiff(want, got string) string {
 package mysqltest
 
 import (
-	"fmt"
+	"database/sql"
 	"strings"
 	"testing"
-
-	"xorm.io/xorm"
 )
 
 // DescribeTable lists table's collation, columns and indexes, one per line, without the table's name or comments.
-func DescribeTable(t *testing.T, engine *xorm.Engine, table string) string {
+func DescribeTable(t *testing.T, pool *sql.DB, table string) string {
 	t.Helper()
 	queries := []string{
 		`SELECT table_collation AS v FROM information_schema.tables
@@ -2394,15 +2177,27 @@ func DescribeTable(t *testing.T, engine *xorm.Engine, table string) string {
 	}
 	var lines []string
 	for _, query := range queries {
-		rows, err := engine.QueryString(query, table)
+		rows, err := pool.Query(query, table)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rows) == 0 {
-			t.Fatalf("no schema rows for table %s", table)
+		count := 0
+		for rows.Next() {
+			var value string
+			if err = rows.Scan(&value); err != nil {
+				_ = rows.Close()
+				t.Fatal(err)
+			}
+			lines = append(lines, value)
+			count++
 		}
-		for _, row := range rows {
-			lines = append(lines, fmt.Sprint(row["v"]))
+		if err = rows.Err(); err != nil {
+			_ = rows.Close()
+			t.Fatal(err)
+		}
+		_ = rows.Close()
+		if count == 0 {
+			t.Fatalf("no schema rows for table %s", table)
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -2423,6 +2218,7 @@ package mysqltest
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -2430,11 +2226,10 @@ import (
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" driver
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/mysql"
-	"xorm.io/xorm"
 )
 
-// NewEngine starts MySQL 8.4 with the schema loaded and stops it when t ends.
-func NewEngine(t *testing.T) *xorm.Engine {
+// NewPool starts MySQL 8.4 with the schema loaded and stops it when t ends.
+func NewPool(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()
 	_, file, _, _ := runtime.Caller(0)
@@ -2453,12 +2248,12 @@ func NewEngine(t *testing.T) *xorm.Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := xorm.NewEngine("mysql", dsn)
+	pool, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = engine.Close() })
-	return engine
+	t.Cleanup(func() { _ = pool.Close() })
+	return pool
 }
 -- internal/pkg/runtime/database/mysqltest/mysqltest_integration_test.go --
 //go:build integration
@@ -2471,10 +2266,10 @@ import (
 	"example.com/acme/order/internal/pkg/runtime/database/mysqltest"
 )
 
-// NewEngine serves a MySQL with migrations/mysql/schema.sql loaded.
+// NewPool serves a MySQL with migrations/mysql/schema.sql loaded.
 func TestMySQLLoadsTheSchema(t *testing.T) {
-	engine := mysqltest.NewEngine(t)
-	if err := engine.Ping(); err != nil {
+	pool := mysqltest.NewPool(t)
+	if err := pool.Ping(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2660,21 +2455,21 @@ ALTER TABLE `account` ADD COLUMN `email` varchar(48) NOT NULL DEFAULT '' COMMENT
 CREATE TABLE `account` (
   `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='Account';
 -- internal/pkg/runtime/database/mysqltest/testdata/replay/consistent.sql --
 -- schema.sql that the patch builds.
 CREATE TABLE `account` (
   `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
   `email` varchar(48) NOT NULL DEFAULT '' COMMENT 'Email address',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='Account';
 -- internal/pkg/runtime/database/mysqltest/testdata/replay/inconsistent.sql --
 -- schema.sql that widened email without a patch saying so.
 CREATE TABLE `account` (
   `id` varchar(36) NOT NULL COMMENT 'Account UUIDv7',
   `email` varchar(64) NOT NULL DEFAULT '' COMMENT 'Email address',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='Account';
 -- internal/pkg/runtime/database/mysqltest/testdata/violations.sql --
 -- One of each physical property the schema check rejects.
 CREATE TABLE `legacy` (
@@ -2685,7 +2480,7 @@ CREATE TABLE `legacy` (
 CREATE TABLE `account` (
   `id` varchar(36) NOT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE `payment` (
   `id` varchar(36) NOT NULL,
@@ -2699,7 +2494,7 @@ CREATE TABLE `payment` (
   PRIMARY KEY (`id`),
   KEY `idx_wide` (`account_id`, `state`, `paid_at`, `amount`, `a`, `b`),
   CONSTRAINT `fk_payment_account` FOREIGN KEY (`account_id`) REFERENCES `account` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TRIGGER `payment_touch` BEFORE INSERT ON `payment` FOR EACH ROW SET NEW.a = 1;
 
@@ -2858,7 +2653,7 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	lifecycle := fxtest.NewLifecycle(t)
-	engine, err := NewMySQLDriver(lifecycle, Option{
+	pool, err := NewPool(lifecycle, Option{
 		Host: host, Port: int(port.Num()), User: "jimu", Password: "jimu", Database: "jimu",
 		MaxOpenConns: 2, MaxIdleConns: 2, MaxIdleTime: "1m", MaxLifetime: "1m",
 	}, slog.New(slog.DiscardHandler), provider)
@@ -2866,10 +2661,11 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 		t.Fatal(err)
 	}
 	lifecycle.RequireStart()
-	t.Cleanup(func() { _ = engine.Close() })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	const secret = "argument-value-never-recorded"
-	if _, err = engine.Context(ctx).QueryString("SELECT ?", secret); err != nil {
+	var echoed string
+	if err = pool.QueryRowContext(ctx, "SELECT ?", secret).Scan(&echoed); err != nil {
 		t.Fatal(err)
 	}
 	if ended := recorder.Ended(); len(ended) != 0 {
@@ -2877,10 +2673,10 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 	}
 
 	callerCtx, caller := provider.Tracer("test").Start(ctx, "caller")
-	if _, err = engine.Context(callerCtx).QueryString("SELECT ?", secret); err != nil {
+	if err = pool.QueryRowContext(callerCtx, "SELECT ?", secret).Scan(&echoed); err != nil {
 		t.Fatal(err)
 	}
-	db, err := NewDB(engine)
+	db, err := NewDB(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2889,7 +2685,7 @@ func TestMySQLTracesStatementsUnderCallerSpan(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = session.Exec("DO ?", secret)
+		_, err = session.ExecContext(ctx, "DO ?", secret)
 		return err
 	})
 	if err != nil {
@@ -3314,8 +3110,8 @@ import (
 	"github.com/go-jimu/components/idempotency"
 	"github.com/go-jimu/components/observe"
 	"github.com/go-jimu/components/transaction"
-	idempotencyxorm "github.com/go-jimu/contrib/idempotency/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	idempotencymysql "github.com/go-jimu/contrib/idempotency/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
@@ -3379,7 +3175,7 @@ func (c Config) parse() (policy, error) {
 // idempotency.DoWithin use cases in transactor and tracing each with observer.
 func NewGuard(
 	config Config,
-	db *jimuxorm.DB,
+	db *jimumysql.DB,
 	transactor transaction.Transactor,
 	logger *slog.Logger,
 	observer observe.Observer,
@@ -3388,7 +3184,7 @@ func NewGuard(
 	if err != nil {
 		return nil, err
 	}
-	store, err := idempotencyxorm.New(db)
+	store, err := idempotencymysql.New(db)
 	if err != nil {
 		return nil, err
 	}
@@ -3456,19 +3252,19 @@ import (
 	"testing"
 
 	"example.com/acme/order/internal/pkg/runtime/database/mysqltest"
-	idempotencyxorm "github.com/go-jimu/contrib/idempotency/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	idempotencymysql "github.com/go-jimu/contrib/idempotency/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 )
 
 // schema.sql builds idempotency_records as the contrib Store's own Schema does.
 func TestMySQLIdempotencySchemaMatchesStore(t *testing.T) {
-	engine := mysqltest.NewEngine(t)
-	db, err := jimuxorm.New(engine)
+	pool := mysqltest.NewPool(t)
+	db, err := jimumysql.New(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const probe = "idempotency_records_schema_probe"
-	store, err := idempotencyxorm.New(db, idempotencyxorm.WithTable(probe))
+	store, err := idempotencymysql.New(db, idempotencymysql.WithTable(probe))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3476,9 +3272,9 @@ func TestMySQLIdempotencySchemaMatchesStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, want := mysqltest.DescribeTable(t, engine, idempotencyxorm.DefaultTable), mysqltest.DescribeTable(t, engine, probe)
+	got, want := mysqltest.DescribeTable(t, pool, idempotencymysql.DefaultTable), mysqltest.DescribeTable(t, pool, probe)
 	if got != want {
-		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", idempotencyxorm.DefaultTable, got, want)
+		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", idempotencymysql.DefaultTable, got, want)
 	}
 }
 -- internal/pkg/runtime/lifecycle.go --
@@ -3730,8 +3526,8 @@ import (
 	"github.com/go-jimu/components/message/inbox"
 	"github.com/go-jimu/components/observe"
 	"github.com/go-jimu/components/transaction"
-	inboxxorm "github.com/go-jimu/contrib/message/inbox/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	inboxmysql "github.com/go-jimu/contrib/message/inbox/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 )
 
@@ -3770,7 +3566,7 @@ func (c InboxConfig) parse() (retention, purgeInterval time.Duration, err error)
 // message in a use case's own transaction.
 func NewInbox(
 	config InboxConfig,
-	db *jimuxorm.DB,
+	db *jimumysql.DB,
 	transactor transaction.Transactor,
 	logger *slog.Logger,
 	observer observe.Observer,
@@ -3779,7 +3575,7 @@ func NewInbox(
 	if err != nil {
 		return nil, err
 	}
-	store, err := inboxxorm.New(db)
+	store, err := inboxmysql.New(db)
 	if err != nil {
 		return nil, err
 	}
@@ -4305,19 +4101,19 @@ import (
 	"testing"
 
 	"example.com/acme/order/internal/pkg/runtime/database/mysqltest"
-	inboxxorm "github.com/go-jimu/contrib/message/inbox/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	inboxmysql "github.com/go-jimu/contrib/message/inbox/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 )
 
 // schema.sql builds inbox_records as the contrib Store's own Schema does.
 func TestMySQLInboxSchemaMatchesStore(t *testing.T) {
-	engine := mysqltest.NewEngine(t)
-	db, err := jimuxorm.New(engine)
+	pool := mysqltest.NewPool(t)
+	db, err := jimumysql.New(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const probe = "inbox_records_schema_probe"
-	store, err := inboxxorm.New(db, inboxxorm.WithTable(probe))
+	store, err := inboxmysql.New(db, inboxmysql.WithTable(probe))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4325,9 +4121,9 @@ func TestMySQLInboxSchemaMatchesStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, want := mysqltest.DescribeTable(t, engine, inboxxorm.DefaultTable), mysqltest.DescribeTable(t, engine, probe)
+	got, want := mysqltest.DescribeTable(t, pool, inboxmysql.DefaultTable), mysqltest.DescribeTable(t, pool, probe)
 	if got != want {
-		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", inboxxorm.DefaultTable, got, want)
+		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", inboxmysql.DefaultTable, got, want)
 	}
 }
 -- internal/pkg/runtime/messagebus/tracing_test.go --
@@ -4470,8 +4266,8 @@ import (
 	eventoutbox "github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/observe"
 	"github.com/go-jimu/components/retry"
-	outboxxorm "github.com/go-jimu/contrib/event/outbox/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	outboxmysql "github.com/go-jimu/contrib/event/outbox/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
@@ -4540,7 +4336,7 @@ func (c Config) parse() (outboxPolicy, error) {
 // NewOutbox creates the Outbox on the business database, handing committed events to bestEffort.
 func NewOutbox(
 	config Config,
-	db *jimuxorm.DB,
+	db *jimumysql.DB,
 	registry *eventoutbox.Registry,
 	bestEffort *inmem.Dispatcher,
 	logger *slog.Logger,
@@ -4550,7 +4346,7 @@ func NewOutbox(
 	if err != nil {
 		return nil, err
 	}
-	store, err := outboxxorm.New(db)
+	store, err := outboxmysql.New(db)
 	if err != nil {
 		return nil, err
 	}
@@ -4599,19 +4395,19 @@ import (
 	"testing"
 
 	"example.com/acme/order/internal/pkg/runtime/database/mysqltest"
-	outboxxorm "github.com/go-jimu/contrib/event/outbox/xorm"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	outboxmysql "github.com/go-jimu/contrib/event/outbox/mysql"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 )
 
 // schema.sql builds outbox_records as the contrib Store's own Schema does.
 func TestMySQLOutboxSchemaMatchesStore(t *testing.T) {
-	engine := mysqltest.NewEngine(t)
-	db, err := jimuxorm.New(engine)
+	pool := mysqltest.NewPool(t)
+	db, err := jimumysql.New(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const probe = "outbox_records_schema_probe"
-	store, err := outboxxorm.New(db, outboxxorm.WithTable(probe))
+	store, err := outboxmysql.New(db, outboxmysql.WithTable(probe))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4619,9 +4415,9 @@ func TestMySQLOutboxSchemaMatchesStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, want := mysqltest.DescribeTable(t, engine, outboxxorm.DefaultTable), mysqltest.DescribeTable(t, engine, probe)
+	got, want := mysqltest.DescribeTable(t, pool, outboxmysql.DefaultTable), mysqltest.DescribeTable(t, pool, probe)
 	if got != want {
-		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", outboxxorm.DefaultTable, got, want)
+		t.Fatalf("schema.sql %s:\n%s\nStore.Schema:\n%s", outboxmysql.DefaultTable, got, want)
 	}
 }
 -- internal/pkg/runtime/telemetry/module.go --
@@ -4726,7 +4522,7 @@ func exporting() bool {
 
 -- Owner: outbox
 -- Outbox records, one per transaction and must-run handler. Mirrors
--- contrib/event/outbox/xorm Store.Schema; change both together.
+-- contrib/event/outbox/mysql Store.Schema; change both together.
 CREATE TABLE `outbox_records` (
   `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
   `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',
@@ -4754,7 +4550,7 @@ CREATE TABLE `outbox_records` (
 
 -- Owner: idempotency
 -- Idempotency records of requests that carry a request ID. Mirrors
--- contrib/idempotency/xorm Store.Schema; change both together.
+-- contrib/idempotency/mysql Store.Schema; change both together.
 CREATE TABLE `idempotency_records` (
   scope       VARCHAR(191) NOT NULL,
   idem_key    VARCHAR(191) NOT NULL,
@@ -4773,7 +4569,7 @@ CREATE TABLE `idempotency_records` (
 
 -- Owner: messagebus
 -- Inbox records, one per consumer and consumed message ID. Mirrors
--- contrib/message/inbox/xorm Store.Schema; change both together.
+-- contrib/message/inbox/mysql Store.Schema; change both together.
 CREATE TABLE `inbox_records` (
   consumer     VARCHAR(191) NOT NULL,
   message_id   VARCHAR(191) NOT NULL,

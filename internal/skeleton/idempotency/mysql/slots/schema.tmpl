@@ -1,7 +1,7 @@
 
 -- Owner: idempotency
 -- Idempotency records of requests that carry a request ID. Mirrors
--- contrib/idempotency/xorm Store.Schema; change both together.
+-- contrib/idempotency/mysql Store.Schema; change both together.
 CREATE TABLE `idempotency_records` (
   scope       VARCHAR(191) NOT NULL,
   idem_key    VARCHAR(191) NOT NULL,

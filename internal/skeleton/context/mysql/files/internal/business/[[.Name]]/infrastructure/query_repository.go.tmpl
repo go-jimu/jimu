@@ -2,21 +2,23 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"[[.Module]]/internal/business/[[.Name]]/application/query"
 	"[[.Module]]/internal/business/[[.Name]]/domain"
 	"github.com/samber/oops"
 )
 
 type [[.Var]]QueryRepository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ query.Repository = (*[[.Var]]QueryRepository)(nil)
 
 // New[[.Aggregate]]QueryRepository creates the MySQL query.Repository.
-func New[[.Aggregate]]QueryRepository(db *jimuxorm.DB) query.Repository {
+func New[[.Aggregate]]QueryRepository(db *jimumysql.DB) query.Repository {
 	return &[[.Var]]QueryRepository{db: db}
 }
 
@@ -28,12 +30,16 @@ func (r *[[.Var]]QueryRepository) Get(ctx context.Context, id string) (query.[[.
 		return query.[[.Aggregate]]{}, errs.Wrap(err)
 	}
 	data := new([[.Var]]DO)
-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT id, name FROM `[[.Name]]` WHERE id = ?",
+		id,
+	).Scan(&data.ID, &data.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return query.[[.Aggregate]]{}, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
 	if err != nil {
 		return query.[[.Aggregate]]{}, errs.Wrap(err)
-	}
-	if !found {
-		return query.[[.Aggregate]]{}, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
 	}
 	return [[.Var]]ReadModelFromDO(data), nil
 }

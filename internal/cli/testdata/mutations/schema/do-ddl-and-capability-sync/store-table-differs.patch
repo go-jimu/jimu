@@ -1,4 +1,4 @@
-want: table outbox_records differs from outboxxorm\.Store: missing trace
+want: table outbox_records differs from outboxmysql\.Store: missing trace
 
 diff --git a/migrations/mysql/patches/0003_drop_outbox_trace.sql b/migrations/mysql/patches/0003_drop_outbox_trace.sql
 new file mode 100644

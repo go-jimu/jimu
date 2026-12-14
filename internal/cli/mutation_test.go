@@ -16,10 +16,12 @@ import (
 const mutationDir = "testdata/mutations"
 
 var unmutated = map[string]string{
-	"contract/breaking":     "it compares two commits of a contract, where a mutation changes one tree; internal/rules/breaking_test.go covers it",
-	"health/components-v1":  "it reports a service on an older components major, on which the rules keyed on components stay inactive; its fixture covers it",
-	"health/retracted-deps": "it reads the module proxy; internal/lint/health_test.go covers it against a fake proxy",
-	"health/stale-deps":     "it reads the module proxy; internal/lint/health_test.go covers it against a fake proxy",
+	"contract/breaking":            "it compares two commits of a contract, where a mutation changes one tree; internal/rules/breaking_test.go covers it",
+	"health/components-v1":         "it reports a service on an older components major, on which the rules keyed on components stay inactive; its fixture covers it",
+	"health/retracted-deps":        "it reads the module proxy; internal/lint/health_test.go covers it against a fake proxy",
+	"health/stale-deps":            "it reads the module proxy; internal/lint/health_test.go covers it against a fake proxy",
+	"schema/table-owner-exclusive": "it activates only on services that use xorm, which the baseline service does not; its fixture in internal/rules/testdata covers it",
+	"xorm/do-has-table-name":       "it activates only on services that use xorm, which the baseline service does not; its fixture in internal/rules/testdata covers it",
 }
 
 type mutation struct {

@@ -17,6 +17,8 @@ func TestCategorize(t *testing.T) {
 		{"log/slog", []project.Category{project.CatLog}},
 		{"database/sql", []project.Category{project.CatSQL}},
 		{"xorm.io/xorm", []project.Category{project.CatDatabase}},
+		{"github.com/huandu/go-sqlbuilder", []project.Category{project.CatDatabase}},
+		{"github.com/XSAM/otelsql", []project.Category{project.CatDatabase}},
 		{"github.com/go-sql-driver/mysql", []project.Category{project.CatDatabase, project.CatDriver}},
 		{"github.com/twmb/franz-go/pkg/kgo", []project.Category{project.CatKafka}},
 		{"github.com/go-jimu/contrib/message/kafka", []project.Category{project.CatContrib, project.CatKafka}},

@@ -1,0 +1,22 @@
+want: internal/business/order/infrastructure calls sql\.Open
+
+diff --git a/internal/business/order/infrastructure/query_repository.go b/internal/business/order/infrastructure/query_repository.go
+index 6357640..9434550 100644
+--- a/internal/business/order/infrastructure/query_repository.go
++++ b/internal/business/order/infrastructure/query_repository.go
+@@ -25,12 +25,13 @@ func NewOrderQueryRepository(db *jimumysql.DB) query.Repository {
+ // Get returns one Order read model.
+ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order, error) {
+ 	errs := oops.With("order_id", id)
+-	session, err := r.db.Session(ctx)
++	pool, err := sql.Open("mysql", "")
+ 	if err != nil {
+ 		return query.Order{}, errs.Wrap(err)
+ 	}
++	defer func() { _ = pool.Close() }()
+ 	data := new(orderDO)
+-	err = session.QueryRowContext(
++	err = pool.QueryRowContext(
+ 		ctx,
+ 		"SELECT id, name FROM `order` WHERE id = ?",
+ 		id,

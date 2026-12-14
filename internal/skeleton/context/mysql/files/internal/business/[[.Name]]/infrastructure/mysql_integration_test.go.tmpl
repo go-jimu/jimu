@@ -7,14 +7,14 @@ import (
 	"errors"
 	"testing"
 
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"[[.Module]]/internal/business/[[.Name]]/domain"
 	"[[.Module]]/internal/pkg/runtime/database/mysqltest"
 )
 
 // The [[.Aggregate]] Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
 func TestMySQL(t *testing.T) {
-	db, err := jimuxorm.New(mysqltest.NewEngine(t))
+	db, err := jimumysql.New(mysqltest.NewPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}

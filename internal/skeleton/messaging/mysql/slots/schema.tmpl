@@ -1,7 +1,7 @@
 
 -- Owner: messagebus
 -- Inbox records, one per consumer and consumed message ID. Mirrors
--- contrib/message/inbox/xorm Store.Schema; change both together.
+-- contrib/message/inbox/mysql Store.Schema; change both together.
 CREATE TABLE `inbox_records` (
   consumer     VARCHAR(191) NOT NULL,
   message_id   VARCHAR(191) NOT NULL,

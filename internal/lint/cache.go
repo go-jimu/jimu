@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -198,6 +199,9 @@ func decodeEntry(e *entry, u *unit, pl *plan) bool {
 		data, ok := e.Facts[a.Name]
 		if !ok {
 			return false
+		}
+		if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+			continue
 		}
 		v := reflect.New(a.ResultType)
 		if err := json.Unmarshal(data, v.Interface()); err != nil {

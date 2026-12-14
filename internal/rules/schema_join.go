@@ -24,10 +24,10 @@ var tableOwnerExclusive = Rule{
 var sqlCrossOwner = Rule{
 	ID:        "schema/sql-cross-owner",
 	Kind:      KindDesign,
-	Checks:    "constant SQL in a context or an `internal/pkg/runtime` package names only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a string literal that starts a statement); test support packages are free",
+	Checks:    "constant SQL and `go-sqlbuilder` table calls in a context or an `internal/pkg/runtime` package name only tables that owner owns (heuristic: the table after `FROM`, `JOIN`, `INTO` or `UPDATE` in a constant string that starts a statement, or the table argument to a `go-sqlbuilder` table method); test support packages are free",
 	Severity:  SeverityError,
 	Mechanism: MechArtifact,
-	Cost:      CostArtifacts,
+	Cost:      CostTypes,
 	When:      []project.Capability{project.CapSchema},
 	Scope:     ScopeGlobal,
 	Global:    joinGlobal(persistenceAnalyzer, checkSQLCrossOwner),
@@ -66,7 +66,7 @@ func tablesByName(m *project.Model) map[string]schemaTable {
 func persistence(facts []any) []*persistenceFacts {
 	var out []*persistenceFacts
 	for _, f := range facts {
-		if p, ok := f.(*persistenceFacts); ok {
+		if p, ok := f.(*persistenceFacts); ok && p != nil {
 			out = append(out, p)
 		}
 	}

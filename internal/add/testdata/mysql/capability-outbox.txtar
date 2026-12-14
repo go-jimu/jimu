@@ -1,5 +1,5 @@
 added: outbox
-get: github.com/go-jimu/contrib/event/outbox/xorm@v1.0.2
+get: github.com/go-jimu/contrib/event/outbox/mysql@v1.0.6
 build: ./cmd/server ./internal/pkg/runtime/...
 fill: 
 -- migrations/mysql/patches/0001_add_outbox.sql --
@@ -108,10 +108,10 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort Event Handlers.
+  # The best-effort Event Handlers; kept within the shared 30s stop timeout.
   buffer-size: 1024
   workers: 4
-  handler-timeout: 10s
+  handler-timeout: 5s
 mysql:
   host: ${MYSQL_HOST:localhost}
   port: ${MYSQL_PORT:3306}
@@ -153,7 +153,7 @@ outbox:
 
 -- Owner: outbox
 -- Outbox records, one per transaction and must-run handler. Mirrors
--- contrib/event/outbox/xorm Store.Schema; change both together.
+-- contrib/event/outbox/mysql Store.Schema; change both together.
 CREATE TABLE `outbox_records` (
   `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
   `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',

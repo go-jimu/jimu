@@ -2,10 +2,10 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort Event Handlers.
+  # The best-effort Event Handlers; kept within the shared 30s stop timeout.
   buffer-size: 1024
   workers: 4
-  handler-timeout: 10s
+  handler-timeout: 5s
 [[slot "defaults"]]mysql:
   host: ${MYSQL_HOST:localhost}
   port: ${MYSQL_PORT:3306}

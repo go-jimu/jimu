@@ -1,5 +1,5 @@
 added: outbox messaging
-get: github.com/go-jimu/contrib/event/outbox/xorm@v1.0.2 github.com/go-jimu/contrib/message/inbox/xorm@v1.0.1 github.com/go-jimu/contrib/message/kafka@v1.0.3 github.com/twmb/franz-go@v1.22.4 github.com/twmb/franz-go/plugin/kotel@v1.7.1
+get: github.com/go-jimu/contrib/event/outbox/mysql@v1.0.6 github.com/go-jimu/contrib/message/inbox/mysql@v1.0.5 github.com/go-jimu/contrib/message/kafka@v1.0.3 github.com/twmb/franz-go@v1.22.4 github.com/twmb/franz-go/plugin/kotel@v1.7.1
 build: ./cmd/server ./internal/pkg/runtime/...
 fill: configs/server/defaults.yml: kafka.topics, one topic per Integration Message kind a Message Handler binds with message.Bind, in place of the placeholder
 -- migrations/mysql/patches/0001_add_outbox.sql --
@@ -123,10 +123,10 @@ logger:
   level: info
   output: console
 eventbus:
-  # The best-effort Event Handlers.
+  # The best-effort Event Handlers; kept within the shared 30s stop timeout.
   buffer-size: 1024
   workers: 4
-  handler-timeout: 10s
+  handler-timeout: 5s
 mysql:
   host: ${MYSQL_HOST:localhost}
   port: ${MYSQL_PORT:3306}
@@ -194,7 +194,7 @@ inbox:
 
 -- Owner: outbox
 -- Outbox records, one per transaction and must-run handler. Mirrors
--- contrib/event/outbox/xorm Store.Schema; change both together.
+-- contrib/event/outbox/mysql Store.Schema; change both together.
 CREATE TABLE `outbox_records` (
   `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
   `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',
@@ -222,7 +222,7 @@ CREATE TABLE `outbox_records` (
 
 -- Owner: messagebus
 -- Inbox records, one per consumer and consumed message ID. Mirrors
--- contrib/message/inbox/xorm Store.Schema; change both together.
+-- contrib/message/inbox/mysql Store.Schema; change both together.
 CREATE TABLE `inbox_records` (
   consumer     VARCHAR(191) NOT NULL,
   message_id   VARCHAR(191) NOT NULL,

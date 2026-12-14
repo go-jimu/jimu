@@ -1,5 +1,31 @@
 # Change log
 
+## v0.6.1
+
+Follows go-jimu/template's MySQL migration from xorm to `database/sql`,
+`contrib/transaction/mysql` and `github.com/huandu/go-sqlbuilder`, and closes
+the lint gaps that surface when a MySQL service runs without xorm.
+
+- Changed: the MySQL skeleton (`jimu new` and `jimu add`) uses `database/sql`,
+  `github.com/huandu/go-sqlbuilder`, `contrib/transaction/mysql`,
+  `contrib/event/outbox/mysql`, `contrib/idempotency/mysql` and
+  `contrib/message/inbox/mysql`, and drops xorm and `XormSlog`. Generated MySQL
+  tables use `utf8mb4_0900_bin`, matching `mysqltest` and the template.
+- Changed: `schema/sql-cross-owner` now folds compile-time constant string
+  concatenations (such as `"SELECT " + columns + " FROM ..."`) and reads table
+  arguments of `github.com/huandu/go-sqlbuilder` methods (`From`, `Join`,
+  `JoinWithOption`, `InsertInto`, `Update`, `DeleteFrom`, `Struct.*`); the rule
+  now requires types.
+- Changed: `github.com/huandu/go-sqlbuilder` and `github.com/XSAM/otelsql` are
+  categorized as database libraries, holding them to `arch/domain-denylist`,
+  `arch/core-no-contrib-or-sdk` and `arch/provider-placement`, and keeping
+  `*sqlbuilder.Struct` fields out of `ddd/one-port-per-authority`.
+- Changed: `tx/no-raw-db-in-business` now also flags `sql.Open`, `sql.OpenDB`,
+  `sql.Conn`, `sql.Tx`, `otelsql.Open` and `otelsql.OpenDB` in business code,
+  and defaults its guidance and go doc target to `contrib/transaction/mysql`.
+- Fixed: reading a cached `null` fact no longer passes a typed nil pointer to
+  global rules (which panicked `arch/runtime-modules` on a warm cache hit).
+
 ## v0.6.0
 
 `internal/pkg` holds what the service's packages reuse, as the name means

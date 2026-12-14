@@ -240,7 +240,7 @@ func uniqueValues(m *project.Model, row registryRow, facts []any) []Finding {
 	seen := map[token.Position]bool{}
 	for _, f := range facts {
 		rf, ok := f.(*registryFacts)
-		if !ok {
+		if !ok || rf == nil {
 			continue
 		}
 		for k, v := range rf.Returns {

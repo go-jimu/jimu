@@ -1,7 +1,7 @@
-want: orderToDO holds xorm\.DB
+want: orderToDO holds mysql\.DB
 
 diff --git a/internal/business/order/infrastructure/convert.go b/internal/business/order/infrastructure/convert.go
-index cf1af5b..4784995 100644
+index cf1af5b..3b3e541 100644
 --- a/internal/business/order/infrastructure/convert.go
 +++ b/internal/business/order/infrastructure/convert.go
 @@ -1,11 +1,13 @@
@@ -14,7 +14,7 @@ index cf1af5b..4784995 100644
  	"example.com/acme/shop/internal/business/order/application/query"
  	"example.com/acme/shop/internal/business/order/domain"
  	"github.com/go-jimu/components/event"
-+	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
++	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
  	"github.com/samber/oops"
  )
  
@@ -25,7 +25,7 @@ index cf1af5b..4784995 100644
 -func orderToDO(order *domain.Order) *orderDO {
 -	return &orderDO{ID: order.ID, Name: order.Name, Version: order.Version}
 +// rows is the database NewOrderRepository was created with.
-+var rows *jimuxorm.DB
++var rows *jimumysql.DB
 +
 +// orderToDO maps the Order to its row, keeping the created_at a stored row already has.
 +func orderToDO(order *domain.Order) (*orderDO, error) {
@@ -35,7 +35,7 @@ index cf1af5b..4784995 100644
 +	if err != nil {
 +		return nil, oops.Wrap(err)
 +	}
-+	if _, err := session.Cols("created_at").Where("id = ?", order.ID).Get(data); err != nil {
++	if err := session.QueryRowContext(context.Background(), "SELECT created_at FROM `order` WHERE id = ?", order.ID).Scan(&data.CreatedAt); err != nil {
 +		return nil, oops.Wrap(err)
 +	}
 +	return data, nil
@@ -43,18 +43,18 @@ index cf1af5b..4784995 100644
  
  // orderFromDO restores the Order of a row, reporting an invalid row as errCorruptOrder rather than domain.ErrInvalidOrder.
 diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
-index b0b70ed..048a083 100644
+index 78b74ec..fa513c2 100644
 --- a/internal/business/order/infrastructure/repository.go
 +++ b/internal/business/order/infrastructure/repository.go
-@@ -23,6 +23,7 @@ var _ domain.Repository = (*orderRepository)(nil)
+@@ -24,6 +24,7 @@ var _ domain.Repository = (*orderRepository)(nil)
  
  // NewOrderRepository creates the MySQL domain.Repository.
- func NewOrderRepository(db *jimuxorm.DB) domain.Repository {
+ func NewOrderRepository(db *jimumysql.DB) domain.Repository {
 +	rows = db
  	return &orderRepository{db: db}
  }
  
-@@ -57,7 +58,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+@@ -59,7 +60,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
  	if err != nil {
  		return errs.Wrap(err)
  	}

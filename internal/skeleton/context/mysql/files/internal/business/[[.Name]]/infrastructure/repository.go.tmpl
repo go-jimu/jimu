@@ -1,28 +1,29 @@
 // Package infrastructure implements the [[.Name]] context's ports on
-// MySQL through xorm. Data Objects are separate types, converted explicitly
-// in convert.go. Every statement runs on DB.Session(ctx), so it joins the use
-// case's transaction when there is one.
+// MySQL through database/sql. Data Objects are separate types, converted
+// explicitly in convert.go. Every statement runs on DB.Session(ctx), so it
+// joins the use case's transaction when there is one.
 package infrastructure
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"[[.Module]]/internal/business/[[.Name]]/domain"
 	"[[.Module]]/internal/pkg/runtime/database"
 	"github.com/samber/oops"
 )
 
 type [[.Var]]Repository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ domain.Repository = (*[[.Var]]Repository)(nil)
 
 // New[[.Aggregate]]Repository creates the MySQL domain.Repository.
-func New[[.Aggregate]]Repository(db *jimuxorm.DB) domain.Repository {
+func New[[.Aggregate]]Repository(db *jimumysql.DB) domain.Repository {
 	return &[[.Var]]Repository{db: db}
 }
 
@@ -34,15 +35,16 @@ func (r *[[.Var]]Repository) Get(ctx context.Context, id string) (*domain.[[.Agg
 		return nil, errs.Wrap(err)
 	}
 	data := new([[.Var]]DO)
-	found, err := session.
-		Cols("id", "name", "version", "created_at", "updated_at").
-		Where("id = ?", id).
-		Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT "+[[.Var]]Columns+" FROM `[[.Name]]` WHERE id = ?",
+		id,
+	).Scan(data.fields()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
+	}
 	if err != nil {
 		return nil, errs.Wrap(err)
-	}
-	if !found {
-		return nil, errs.Wrap(domain.Err[[.Aggregate]]NotFound)
 	}
 	return [[.Var]]FromDO(data)
 }
@@ -64,7 +66,15 @@ func (r *[[.Var]]Repository) Save(ctx context.Context, [[.Var]] *domain.[[.Aggre
 	if [[.Var]].Version == 0 {
 		data.Version = 1
 		data.CreatedAt = now
-		affected, err := session.Insert(data)
+		result, err := session.ExecContext(
+			ctx,
+			"INSERT INTO `[[.Name]]` ("+[[.Var]]Columns+") VALUES (?, ?, ?, ?, ?)",
+			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+		)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		affected, err := result.RowsAffected()
 		if err != nil {
 			return errs.Wrap(err)
 		}
@@ -74,11 +84,15 @@ func (r *[[.Var]]Repository) Save(ctx context.Context, [[.Var]] *domain.[[.Aggre
 		return nil
 	}
 
-	affected, err := session.
-		Cols("name", "updated_at").
-		Incr("version").
-		Where("id = ? AND version = ?", [[.Var]].ID, [[.Var]].Version).
-		Update(data)
+	result, err := session.ExecContext(
+		ctx,
+		"UPDATE `[[.Name]]` SET name = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
+		data.Name, data.UpdatedAt, [[.Var]].ID, [[.Var]].Version,
+	)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	affected, err := result.RowsAffected()
 	if err != nil {
 		return errs.Wrap(err)
 	}

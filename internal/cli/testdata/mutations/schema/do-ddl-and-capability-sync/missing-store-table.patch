@@ -1,4 +1,4 @@
-want: the service uses inboxxorm\.Store and no schema\.sql creates inbox_records
+want: the service uses inboxmysql\.Store and no schema\.sql creates inbox_records
 
 diff --git a/migrations/mysql/patches/0003_drop_inbox_records.sql b/migrations/mysql/patches/0003_drop_inbox_records.sql
 new file mode 100644
@@ -8,7 +8,7 @@ index 0000000..0f56d3b
 @@ -0,0 +1,4 @@
 +-- Intent: drop the inbox_records table, which no context reads.
 +-- Compatibility: running versions still write the table, so it deploys after the code that stops using it.
-+-- Reversal: recreate inbox_records from contrib/message/inbox/xorm Store.Schema.
++-- Reversal: recreate inbox_records from contrib/message/inbox/mysql Store.Schema.
 +DROP TABLE `inbox_records`;
 diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
 index 4086a2f..ee652f2 100644
@@ -20,7 +20,7 @@ index 4086a2f..ee652f2 100644
  
 --- Owner: messagebus
 --- Inbox records, one per consumer and consumed message ID. Mirrors
---- contrib/message/inbox/xorm Store.Schema; change both together.
+--- contrib/message/inbox/mysql Store.Schema; change both together.
 -CREATE TABLE `inbox_records` (
 -  consumer     VARCHAR(191) NOT NULL,
 -  message_id   VARCHAR(191) NOT NULL,

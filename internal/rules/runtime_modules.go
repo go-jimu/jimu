@@ -106,7 +106,7 @@ func composedModules(m *project.Model, facts []any) (map[string]*moduleFacts, ma
 	var entries []string
 	for _, f := range facts {
 		mf, ok := f.(*moduleFacts)
-		if !ok || !mf.Package.IsValid() {
+		if !ok || mf == nil || !mf.Package.IsValid() {
 			continue
 		}
 		if prev, seen := pkgs[mf.Path]; seen {
