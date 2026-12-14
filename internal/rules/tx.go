@@ -130,11 +130,8 @@ func reportRepeatedOpens(rep *reporter, r *txRegions) {
 				out = append(out, t.Fn)
 			}
 			return out
-		})
+		}).withRetry(retryFailEdges)
 		for _, open := range opens.Repeats(fn) {
-			if opens.Looped(open) && isRetryOpen(open) {
-				continue
-			}
 			found := callName(calleeFunc(open.Common())) + " opens a second transaction in " + fn.Name()
 			if opens.Looped(open) {
 				found = callName(calleeFunc(open.Common())) + " opens a transaction in a loop in " + fn.Name()

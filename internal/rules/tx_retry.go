@@ -7,22 +7,23 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func isRetryOpen(open ssa.CallInstruction) bool {
-	errVal := openErrValue(open)
+func retryFailEdges(call ssa.CallInstruction) []cfgEdge {
+	errVal := openErrValue(call)
 	if errVal == nil || errVal.Referrers() == nil {
-		return false
+		return nil
 	}
 	nilVal := map[ssa.Value]bool{}
 	known := map[ssa.Value]bool{}
-	var propagate func(ssa.Value, bool) bool
-	propagate = func(v ssa.Value, whenNil bool) bool {
+	var edges []cfgEdge
+	var propagate func(ssa.Value, bool)
+	propagate = func(v ssa.Value, whenNil bool) {
 		if known[v] {
-			return false
+			return
 		}
 		known[v] = true
 		nilVal[v] = whenNil
 		if v.Referrers() == nil {
-			return false
+			return
 		}
 		for _, ref := range *v.Referrers() {
 			switch ref := ref.(type) {
@@ -30,24 +31,23 @@ func isRetryOpen(open ssa.CallInstruction) bool {
 				if len(ref.Block().Succs) < 2 {
 					continue
 				}
-				succ := ref.Block().Succs[1]
+				nilSucc, errSucc := ref.Block().Succs[1], ref.Block().Succs[0]
 				if whenNil {
-					succ = ref.Block().Succs[0]
+					nilSucc, errSucc = ref.Block().Succs[0], ref.Block().Succs[1]
 				}
-				if !reaches([]*ssa.BasicBlock{succ}, open.Block()) {
-					return true
+				if !reaches([]*ssa.BasicBlock{nilSucc}, call.Block()) {
+					edges = append(edges, cfgEdge{from: ref.Block(), to: errSucc})
 				}
 			case *ssa.UnOp:
-				if ref.Op == token.NOT && propagate(ref, !whenNil) {
-					return true
+				if ref.Op == token.NOT {
+					propagate(ref, !whenNil)
 				}
 			case *ssa.Phi:
-				if phiWhenNil, ok := evalPhiWhenNil(ref, known, nilVal); ok && propagate(ref, phiWhenNil) {
-					return true
+				if phiWhenNil, ok := evalPhiWhenNil(ref, known, nilVal); ok {
+					propagate(ref, phiWhenNil)
 				}
 			}
 		}
-		return false
 	}
 	for _, ref := range *errVal.Referrers() {
 		switch ref := ref.(type) {
@@ -55,22 +55,20 @@ func isRetryOpen(open ssa.CallInstruction) bool {
 			if !isNilConst(ref.X) && !isNilConst(ref.Y) {
 				continue
 			}
-			if ref.Op == token.EQL && propagate(ref, true) {
-				return true
+			if ref.Op == token.EQL {
+				propagate(ref, true)
 			}
-			if ref.Op == token.NEQ && propagate(ref, false) {
-				return true
+			if ref.Op == token.NEQ {
+				propagate(ref, false)
 			}
 		case *ssa.Call:
 			callee := calleeFunc(&ref.Call)
-			if callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == "errors" && callee.Name() == "Is" {
-				if propagate(ref, false) {
-					return true
-				}
+			if callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == "errors" && (callee.Name() == "Is" || callee.Name() == "As") {
+				propagate(ref, false)
 			}
 		}
 	}
-	return false
+	return edges
 }
 
 func evalPhiWhenNil(phi *ssa.Phi, known, nilVal map[ssa.Value]bool) (bool, bool) {

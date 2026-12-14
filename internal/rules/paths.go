@@ -9,9 +9,15 @@ import "golang.org/x/tools/go/ssa"
 // callback, whose paths join the caller's at that instruction. A function
 // entered again while it runs, through recursion, contributes no counted
 // call, and results that depend on such an entry stay out of the memo.
+type cfgEdge struct {
+	from *ssa.BasicBlock
+	to   *ssa.BasicBlock
+}
+
 type pathCounter struct {
 	counted func(ssa.CallInstruction) bool
 	inline  func(ssa.Instruction) []*ssa.Function
+	retry   func(ssa.CallInstruction) []cfgEdge
 	memo    map[pathEntry]bool
 	busy    map[pathEntry]int
 	low     int
@@ -36,6 +42,11 @@ func newPathCounter(counted func(ssa.CallInstruction) bool, inline func(ssa.Inst
 		looping: map[*ssa.BasicBlock]bool{},
 		repeats: map[ssa.CallInstruction]bool{},
 	}
+}
+
+func (p *pathCounter) withRetry(fn func(ssa.CallInstruction) []cfgEdge) *pathCounter {
+	p.retry = fn
+	return p
 }
 
 // Repeats returns the counted calls reached from fn's entry with a counted call already behind them, in source order.
@@ -82,20 +93,31 @@ func (p *pathCounter) run(fn *ssa.Function, seen bool) bool {
 func (p *pathCounter) walk(fn *ssa.Function, seen bool) bool {
 	in := make([]bool, len(fn.Blocks))
 	queued := make([]bool, len(fn.Blocks))
+	retrySet := map[cfgEdge]bool{}
+	retryReset := map[cfgEdge]bool{}
 	in[0], queued[0] = seen, true
 	work := []*ssa.BasicBlock{fn.Blocks[0]}
 	out := false
 	for len(work) > 0 {
 		blk := work[len(work)-1]
 		work = work[:len(work)-1]
-		cur := p.block(blk, in[blk.Index])
+		cur := p.block(blk, in[blk.Index], retrySet, retryReset, func(from *ssa.BasicBlock) {
+			if from != blk && queued[from.Index] {
+				work = append(work, from)
+			}
+		})
 		if _, ret := blk.Instrs[len(blk.Instrs)-1].(*ssa.Return); ret {
 			out = out || cur
 		}
 		for _, succ := range blk.Succs {
-			if !queued[succ.Index] || cur && !in[succ.Index] {
+			edgeVal := cur
+			e := cfgEdge{from: blk, to: succ}
+			if retrySet[e] {
+				edgeVal = retryReset[e]
+			}
+			if !queued[succ.Index] || edgeVal && !in[succ.Index] {
 				queued[succ.Index] = true
-				in[succ.Index] = in[succ.Index] || cur
+				in[succ.Index] = in[succ.Index] || edgeVal
 				work = append(work, succ)
 			}
 		}
@@ -103,18 +125,44 @@ func (p *pathCounter) walk(fn *ssa.Function, seen bool) bool {
 	return out
 }
 
-func (p *pathCounter) block(blk *ssa.BasicBlock, seen bool) bool {
+func (p *pathCounter) block(blk *ssa.BasicBlock, seen bool, retrySet, retryReset map[cfgEdge]bool, requeue func(*ssa.BasicBlock)) bool {
 	looped := p.inLoop(blk)
+	recordRetry := func(call ssa.CallInstruction, before bool) bool {
+		if p.retry == nil {
+			return false
+		}
+		edges := p.retry(call)
+		for _, e := range edges {
+			prevSet := retrySet[e]
+			prevVal := retryReset[e]
+			retrySet[e] = true
+			if before {
+				retryReset[e] = true
+			}
+			if prevSet && !prevVal && retryReset[e] {
+				requeue(e.from)
+			}
+		}
+		return len(edges) > 0
+	}
 	for _, instr := range blk.Instrs {
 		if call, ok := instr.(ssa.CallInstruction); ok && p.counted(call) {
+			retried := recordRetry(call, seen)
 			if seen {
-				p.repeats[call] = p.repeats[call] || looped || p.loops > 0
+				callLooped := looped && !retried
+				p.repeats[call] = p.repeats[call] || callLooped || p.loops > 0
 			}
 			seen = true
 			continue
 		}
 		if fns := p.inline(instr); len(fns) > 0 {
-			if looped {
+			call, isCall := instr.(ssa.CallInstruction)
+			retried := false
+			if isCall {
+				retried = recordRetry(call, seen)
+			}
+			callLooped := looped && !retried
+			if callLooped {
 				p.loops++
 			}
 			next := seen
@@ -124,7 +172,7 @@ func (p *pathCounter) block(blk *ssa.BasicBlock, seen bool) bool {
 				}
 			}
 			seen = next
-			if looped {
+			if callLooped {
 				p.loops--
 			}
 		}

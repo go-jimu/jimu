@@ -176,3 +176,58 @@ func (a *Application) RetryCombined(ctx context.Context, id string) error {
 	}
 	return errA
 }
+
+// RetryViaHelper retries a transaction wrapped inside a same-package helper.
+func (a *Application) RetryViaHelper(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	for attempt := range 3 {
+		err := a.saveOnce(ctx, id)
+		if !errors.Is(err, errConflict) || attempt == 2 {
+			return err
+		}
+	}
+	return errConflict
+}
+
+func (a *Application) saveOnce(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: retried via caller helper loop on conflict only
+		return a.orders.Save(ctx, order)
+	})
+}
+
+// TwoPhaseWithRetry opens one transaction and then runs a second transaction through a retry helper.
+func (a *Application) TwoPhaseWithRetry(ctx context.Context, id string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
+		return err
+	}
+	return a.retrySecond(ctx, id)
+}
+
+func (a *Application) retrySecond(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	for attempt := range 3 {
+		err := a.saveSecond(ctx, id)
+		if !errors.Is(err, errConflict) || attempt == 2 {
+			return err
+		}
+	}
+	return errConflict
+}
+
+func (a *Application) saveSecond(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a second transaction in TwoPhaseWithRetry`
+		return a.orders.Save(ctx, order)
+	})
+}
