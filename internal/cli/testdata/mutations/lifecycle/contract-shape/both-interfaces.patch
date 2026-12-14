@@ -1,0 +1,22 @@
+want: hybridComponent implements both lifecycle\.Service and lifecycle\.Runner
+
+diff --git a/internal/pkg/runtime/hybrid.go b/internal/pkg/runtime/hybrid.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/pkg/runtime/hybrid.go
+@@ -0,0 +1,15 @@
++package runtime
++
++import "context"
++
++type hybridComponent struct{}
++
++// Start starts the component.
++func (*hybridComponent) Start(context.Context) error { return nil }
++
++// Run runs the component loop.
++func (*hybridComponent) Run(context.Context) error { return nil }
++
++// Shutdown stops the component.
++func (*hybridComponent) Shutdown(context.Context) error { return nil }

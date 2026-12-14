@@ -33,6 +33,14 @@ raises `PaymentStillPending`, whose handler schedules the next poll. Expiry
 raises an event, so compensation runs must-run; a callback from the other
 side, when offered, comes first.
 
+## outbox/dispatch-recorded-events
+
+Saving an aggregate after calling a domain method that records Domain Events,
+while leaving its events undrained, commits the state change and drops every
+reaction waiting on it. Does this use case emit business facts? Drain and
+dispatch the aggregate's events (`dispatcher.DispatchAll(ctx, agg.Events.Drain())`)
+inside the same `Within` callback right after `Save`.
+
 ## outbox/publish-pure-translation
 
 A translator that reads a clock or other state turns one fact into

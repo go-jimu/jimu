@@ -15,7 +15,7 @@ import (
 )
 
 // lookedThrough are the import policies a layer is held to for what it reaches through a shared component.
-var lookedThrough = []string{"arch/domain-denylist", "arch/layer-direction", "arch/core-no-contrib-or-sdk", "arch/provider-placement", "arch/contract-visibility"}
+var lookedThrough = []string{"arch/domain-denylist", "arch/layer-direction", "arch/core-no-contrib-or-sdk", "arch/provider-placement", "arch/contract-visibility", "obs/no-manual-span-in-business"}
 
 var pkgShared = Rule{
 	ID:        "arch/pkg-shared",

@@ -1,0 +1,14 @@
+want: business package starts an unsupervised goroutine with go
+
+diff --git a/internal/business/order/application/background.go b/internal/business/order/application/background.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/business/order/application/background.go
+@@ -0,0 +1,6 @@
++package application
++
++// notifyAsync spawns an unsupervised goroutine inside application.
++func notifyAsync() {
++	go func() {}()
++}
