@@ -323,14 +323,14 @@ Code is placed by three questions, in this order:
   is; a rule about the model holds on every database and reads the
   evidence that database leaves. xorm declares a mapping, in tags and
   `TableName()`, so rules read it: a Data Object's columns against its
-  table, and the tables a context maps. pgx declares none: the table and
-  its columns are in SQL text, which a repository may write in more than
-  one way, and a rule that recognised one of them would pass the others
-  unseen. So on PostgreSQL jimu does not look for a Data Object's table;
+  table, and the tables a context maps. `database/sql` and pgx declare none:
+  the table and its columns are in SQL text, which a repository may write in
+  more than one way, and a rule that recognised one of them would pass the
+  others unseen. So without xorm jimu does not look for a Data Object's table;
   a Data Object or a statement that drifted from its table fails the
   context's integration test, which `add` generates, and table ownership
-  is read from the SQL itself (`schema/sql-cross-owner`) on both
-  databases. `docs/rules.md` names in `When` the rules that apply on one
+  is read from SQL and `go-sqlbuilder` calls (`schema/sql-cross-owner`) on
+  both databases. `docs/rules.md` names in `When` the rules that apply on one
   database alone (go-jimu/jimu#51).
 - **Test code.** Test code is a `_test.go` file or a test support package:
   a package whose directory name ends in `test`, such as

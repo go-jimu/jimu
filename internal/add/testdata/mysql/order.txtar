@@ -412,17 +412,20 @@ package infrastructure
 
 import "example.com/acme/shop/internal/pkg/runtime/database"
 
-// orderDO is a row of `order`; quoted column names keep xorm from
-// reading `version` as its own optimistic lock.
+// orderDO is a row of `order`.
 type orderDO struct {
-	ID        string             `xorm:"'id' pk"`
-	Name      string             `xorm:"'name'"`
-	Version   int                `xorm:"'version'"`
-	CreatedAt database.Timestamp `xorm:"'created_at'"`
-	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+	ID        string
+	Name      string
+	Version   int
+	CreatedAt database.Timestamp
+	UpdatedAt database.Timestamp
 }
 
-func (orderDO) TableName() string { return "order" }
+const orderColumns = "id, name, version, created_at, updated_at"
+
+func (d *orderDO) fields() []any {
+	return []any{&d.ID, &d.Name, &d.Version, &d.CreatedAt, &d.UpdatedAt}
+}
 -- internal/business/order/infrastructure/mysql_integration_test.go --
 //go:build integration
 
@@ -435,12 +438,12 @@ import (
 
 	"example.com/acme/shop/internal/business/order/domain"
 	"example.com/acme/shop/internal/pkg/runtime/database/mysqltest"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 )
 
 // The Order Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
 func TestMySQL(t *testing.T) {
-	db, err := jimuxorm.New(mysqltest.NewEngine(t))
+	db, err := jimumysql.New(mysqltest.NewPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,21 +484,23 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"example.com/acme/shop/internal/business/order/application/query"
 	"example.com/acme/shop/internal/business/order/domain"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 )
 
 type orderQueryRepository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ query.Repository = (*orderQueryRepository)(nil)
 
 // NewOrderQueryRepository creates the MySQL query.Repository.
-func NewOrderQueryRepository(db *jimuxorm.DB) query.Repository {
+func NewOrderQueryRepository(db *jimumysql.DB) query.Repository {
 	return &orderQueryRepository{db: db}
 }
 
@@ -507,41 +512,46 @@ func (r *orderQueryRepository) Get(ctx context.Context, id string) (query.Order,
 		return query.Order{}, errs.Wrap(err)
 	}
 	data := new(orderDO)
-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT id, name FROM `order` WHERE id = ?",
+		id,
+	).Scan(&data.ID, &data.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
+	}
 	if err != nil {
 		return query.Order{}, errs.Wrap(err)
-	}
-	if !found {
-		return query.Order{}, errs.Wrap(domain.ErrOrderNotFound)
 	}
 	return orderReadModelFromDO(data), nil
 }
 -- internal/business/order/infrastructure/repository.go --
 // Package infrastructure implements the order context's ports on
-// MySQL through xorm. Data Objects are separate types, converted explicitly
-// in convert.go. Every statement runs on DB.Session(ctx), so it joins the use
-// case's transaction when there is one.
+// MySQL through database/sql. Data Objects are separate types, converted
+// explicitly in convert.go. Every statement runs on DB.Session(ctx), so it
+// joins the use case's transaction when there is one.
 package infrastructure
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"example.com/acme/shop/internal/business/order/domain"
 	"example.com/acme/shop/internal/pkg/runtime/database"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 )
 
 type orderRepository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ domain.Repository = (*orderRepository)(nil)
 
 // NewOrderRepository creates the MySQL domain.Repository.
-func NewOrderRepository(db *jimuxorm.DB) domain.Repository {
+func NewOrderRepository(db *jimumysql.DB) domain.Repository {
 	return &orderRepository{db: db}
 }
 
@@ -553,15 +563,16 @@ func (r *orderRepository) Get(ctx context.Context, id string) (*domain.Order, er
 		return nil, errs.Wrap(err)
 	}
 	data := new(orderDO)
-	found, err := session.
-		Cols("id", "name", "version", "created_at", "updated_at").
-		Where("id = ?", id).
-		Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT "+orderColumns+" FROM `order` WHERE id = ?",
+		id,
+	).Scan(data.fields()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errs.Wrap(domain.ErrOrderNotFound)
+	}
 	if err != nil {
 		return nil, errs.Wrap(err)
-	}
-	if !found {
-		return nil, errs.Wrap(domain.ErrOrderNotFound)
 	}
 	return orderFromDO(data)
 }
@@ -583,7 +594,15 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
 	if order.Version == 0 {
 		data.Version = 1
 		data.CreatedAt = now
-		affected, err := session.Insert(data)
+		result, err := session.ExecContext(
+			ctx,
+			"INSERT INTO `order` ("+orderColumns+") VALUES (?, ?, ?, ?, ?)",
+			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+		)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		affected, err := result.RowsAffected()
 		if err != nil {
 			return errs.Wrap(err)
 		}
@@ -593,11 +612,15 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
 		return nil
 	}
 
-	affected, err := session.
-		Cols("name", "updated_at").
-		Incr("version").
-		Where("id = ? AND version = ?", order.ID, order.Version).
-		Update(data)
+	result, err := session.ExecContext(
+		ctx,
+		"UPDATE `order` SET name = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
+		data.Name, data.UpdatedAt, order.ID, order.Version,
+	)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	affected, err := result.RowsAffected()
 	if err != nil {
 		return errs.Wrap(err)
 	}
@@ -906,7 +929,7 @@ CREATE TABLE `order` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
-  COLLATE=utf8mb4_unicode_ci
+  COLLATE=utf8mb4_0900_bin
   COMMENT='Order Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
@@ -998,5 +1021,5 @@ CREATE TABLE `order` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
-  COLLATE=utf8mb4_unicode_ci
+  COLLATE=utf8mb4_0900_bin
   COMMENT='Order Aggregate persistence';

@@ -16,7 +16,7 @@ index 0000000..e37958c
 +  PRIMARY KEY (`billing_id`, `seq`)
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Billing lines, saved with the Billing Aggregate';
 diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
 index 4086a2f..250e338 100644
@@ -24,7 +24,7 @@ index 4086a2f..250e338 100644
 +++ b/migrations/mysql/schema.sql
 @@ -89,3 +89,16 @@ CREATE TABLE `billing` (
    DEFAULT CHARSET=utf8mb4
-   COLLATE=utf8mb4_unicode_ci
+   COLLATE=utf8mb4_0900_bin
    COMMENT='Billing Aggregate persistence';
 +
 +-- Owner: invoicing
@@ -37,5 +37,5 @@ index 4086a2f..250e338 100644
 +  PRIMARY KEY (`billing_id`, `seq`)
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Billing lines, saved with the Billing Aggregate';

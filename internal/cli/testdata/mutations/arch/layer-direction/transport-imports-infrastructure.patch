@@ -1,20 +1,15 @@
 want: transport/connectrpc imports example\.com/acme/shop/internal/business/order/infrastructure\. The handler reaches past the use case into an adapter
 
 diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
-index b0b70ed..0527364 100644
+index 78b74ec..ac63360 100644
 --- a/internal/business/order/infrastructure/repository.go
 +++ b/internal/business/order/infrastructure/repository.go
-@@ -7,14 +7,19 @@ package infrastructure
- import (
- 	"context"
- 	"database/sql"
-+	"errors"
- 	"time"
+@@ -12,10 +12,14 @@ import (
  
  	"example.com/acme/shop/internal/business/order/domain"
  	"example.com/acme/shop/internal/pkg/runtime/database"
 +	"github.com/go-sql-driver/mysql"
- 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+ 	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
  	"github.com/samber/oops"
  )
  
@@ -22,12 +17,12 @@ index b0b70ed..0527364 100644
 +var ErrOrderExists = errors.New("order exists")
 +
  type orderRepository struct {
- 	db *jimuxorm.DB
+ 	db *jimumysql.DB
  }
-@@ -65,6 +70,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
- 		data.Version = 1
- 		data.CreatedAt = now
- 		affected, err := session.Insert(data)
+@@ -71,6 +75,10 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 			"INSERT INTO `order` ("+orderColumns+") VALUES (?, ?, ?, ?, ?)",
+ 			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+ 		)
 +		var duplicate *mysql.MySQLError
 +		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
 +			return errs.Wrap(ErrOrderExists)

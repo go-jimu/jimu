@@ -1,10 +1,10 @@
 want: constant SQL in billing names table order, whose -- Owner: is order
 
 diff --git a/internal/business/billing/infrastructure/query_repository.go b/internal/business/billing/infrastructure/query_repository.go
-index 7f5971e..d6e6e48 100644
+index 3e2448a..a5353be 100644
 --- a/internal/business/billing/infrastructure/query_repository.go
 +++ b/internal/business/billing/infrastructure/query_repository.go
-@@ -20,6 +20,9 @@ func NewBillingQueryRepository(db *jimuxorm.DB) query.Repository {
+@@ -22,6 +22,9 @@ func NewBillingQueryRepository(db *jimumysql.DB) query.Repository {
  	return &billingQueryRepository{db: db}
  }
  
@@ -14,12 +14,16 @@ index 7f5971e..d6e6e48 100644
  // Get returns one Billing read model.
  func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Billing, error) {
  	errs := oops.With("billing_id", id)
-@@ -28,7 +31,7 @@ func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Bill
+@@ -30,11 +33,7 @@ func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Bill
  		return query.Billing{}, errs.Wrap(err)
  	}
  	data := new(billingDO)
--	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
-+	found, err := session.SQL(billingOfOrderSQL, id).Get(data)
- 	if err != nil {
- 		return query.Billing{}, errs.Wrap(err)
+-	err = session.QueryRowContext(
+-		ctx,
+-		"SELECT id, name FROM `billing` WHERE id = ?",
+-		id,
+-	).Scan(&data.ID, &data.Name)
++	err = session.QueryRowContext(ctx, billingOfOrderSQL, id).Scan(&data.ID, &data.Name)
+ 	if errors.Is(err, sql.ErrNoRows) {
+ 		return query.Billing{}, errs.Wrap(domain.ErrBillingNotFound)
  	}

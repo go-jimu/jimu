@@ -58,12 +58,14 @@ alone maps the table, the `-- Owner:` moves to it.
 
 ## schema/sql-cross-owner
 
-Constant SQL in a context or runtime package naming another owner's table
-reads across the boundary `schema/table-owner-exclusive` guards for xorm
-DOs, and is answered the same way; on PostgreSQL, where SQL alone names
-tables, it holds table ownership by itself. The scan reads the table after `FROM`, `JOIN`, `INTO` and `UPDATE` in
-string literals, so prose such as "data from invoice" can match: record
-such a finding as an exemption.
+Constant SQL or a `go-sqlbuilder` table call in a context or runtime package
+naming another owner's table reads across the boundary
+`schema/table-owner-exclusive` guards for xorm DOs, and is answered the same
+way; without xorm (`database/sql` on MySQL and `pgx` on PostgreSQL), where SQL
+alone names tables, it holds table ownership by itself. The scan reads the table
+after `FROM`, `JOIN`, `INTO` and `UPDATE` in constant strings and the table
+arguments of `go-sqlbuilder` calls, so prose such as "data from invoice" can
+match: record such a finding as an exemption.
 
 ## schema/columns-by-table-role
 

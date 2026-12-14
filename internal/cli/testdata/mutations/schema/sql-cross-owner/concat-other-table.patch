@@ -1,0 +1,18 @@
+want: constant SQL in billing names table order, whose -- Owner: is order
+
+diff --git a/internal/business/billing/infrastructure/query_repository.go b/internal/business/billing/infrastructure/query_repository.go
+index 3e2448a..0b72fec 100644
+--- a/internal/business/billing/infrastructure/query_repository.go
++++ b/internal/business/billing/infrastructure/query_repository.go
+@@ -32,9 +32,9 @@ func (r *billingQueryRepository) Get(ctx context.Context, id string) (query.Bill
+ 	data := new(billingDO)
+ 	err = session.QueryRowContext(
+ 		ctx,
+-		"SELECT id, name FROM `billing` WHERE id = ?",
++		"SELECT "+billingColumns+" FROM `order` WHERE id = ?",
+ 		id,
+-	).Scan(&data.ID, &data.Name)
++	).Scan(data.fields()...)
+ 	if errors.Is(err, sql.ErrNoRows) {
+ 		return query.Billing{}, errs.Wrap(domain.ErrBillingNotFound)
+ 	}

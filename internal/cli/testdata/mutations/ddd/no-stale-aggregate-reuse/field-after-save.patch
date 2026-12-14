@@ -1,13 +1,13 @@
 want: domain\.Order changes a field after Save
 
 diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
-index b0b70ed..53b6191 100644
+index 78b74ec..3ea1baf 100644
 --- a/internal/business/order/infrastructure/repository.go
 +++ b/internal/business/order/infrastructure/repository.go
-@@ -23,7 +23,7 @@ var _ domain.Repository = (*orderRepository)(nil)
+@@ -24,7 +24,7 @@ var _ domain.Repository = (*orderRepository)(nil)
  
  // NewOrderRepository creates the MySQL domain.Repository.
- func NewOrderRepository(db *jimuxorm.DB) domain.Repository {
+ func NewOrderRepository(db *jimumysql.DB) domain.Repository {
 -	return &orderRepository{db: db}
 +	return versionedRepository{Repository: &orderRepository{db: db}}
  }

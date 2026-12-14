@@ -241,7 +241,7 @@ func (r symbolRef) resolve(m *project.Model) string {
 func entries(facts []any) []*entryFacts {
 	var out []*entryFacts
 	for _, f := range facts {
-		if e, ok := f.(*entryFacts); ok {
+		if e, ok := f.(*entryFacts); ok && e != nil {
 			out = append(out, e)
 		}
 	}

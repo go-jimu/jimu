@@ -441,17 +441,20 @@ package infrastructure
 
 import "example.com/acme/shop/internal/pkg/runtime/database"
 
-// invoiceLineDO is a row of `billing`; quoted column names keep xorm from
-// reading `version` as its own optimistic lock.
+// invoiceLineDO is a row of `billing`.
 type invoiceLineDO struct {
-	ID        string             `xorm:"'id' pk"`
-	Name      string             `xorm:"'name'"`
-	Version   int                `xorm:"'version'"`
-	CreatedAt database.Timestamp `xorm:"'created_at'"`
-	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+	ID        string
+	Name      string
+	Version   int
+	CreatedAt database.Timestamp
+	UpdatedAt database.Timestamp
 }
 
-func (invoiceLineDO) TableName() string { return "billing" }
+const invoiceLineColumns = "id, name, version, created_at, updated_at"
+
+func (d *invoiceLineDO) fields() []any {
+	return []any{&d.ID, &d.Name, &d.Version, &d.CreatedAt, &d.UpdatedAt}
+}
 -- internal/business/billing/infrastructure/mysql_integration_test.go --
 //go:build integration
 
@@ -464,12 +467,12 @@ import (
 
 	"example.com/acme/shop/internal/business/billing/domain"
 	"example.com/acme/shop/internal/pkg/runtime/database/mysqltest"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 )
 
 // The InvoiceLine Aggregate round-trips through MySQL, a stale save is refused, and the read side finds it.
 func TestMySQL(t *testing.T) {
-	db, err := jimuxorm.New(mysqltest.NewEngine(t))
+	db, err := jimumysql.New(mysqltest.NewPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,21 +513,23 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"example.com/acme/shop/internal/business/billing/application/query"
 	"example.com/acme/shop/internal/business/billing/domain"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 )
 
 type invoiceLineQueryRepository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ query.Repository = (*invoiceLineQueryRepository)(nil)
 
 // NewInvoiceLineQueryRepository creates the MySQL query.Repository.
-func NewInvoiceLineQueryRepository(db *jimuxorm.DB) query.Repository {
+func NewInvoiceLineQueryRepository(db *jimumysql.DB) query.Repository {
 	return &invoiceLineQueryRepository{db: db}
 }
 
@@ -536,41 +541,46 @@ func (r *invoiceLineQueryRepository) Get(ctx context.Context, id string) (query.
 		return query.InvoiceLine{}, errs.Wrap(err)
 	}
 	data := new(invoiceLineDO)
-	found, err := session.Cols("id", "name").Where("id = ?", id).Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT id, name FROM `billing` WHERE id = ?",
+		id,
+	).Scan(&data.ID, &data.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return query.InvoiceLine{}, errs.Wrap(domain.ErrInvoiceLineNotFound)
+	}
 	if err != nil {
 		return query.InvoiceLine{}, errs.Wrap(err)
-	}
-	if !found {
-		return query.InvoiceLine{}, errs.Wrap(domain.ErrInvoiceLineNotFound)
 	}
 	return invoiceLineReadModelFromDO(data), nil
 }
 -- internal/business/billing/infrastructure/repository.go --
 // Package infrastructure implements the billing context's ports on
-// MySQL through xorm. Data Objects are separate types, converted explicitly
-// in convert.go. Every statement runs on DB.Session(ctx), so it joins the use
-// case's transaction when there is one.
+// MySQL through database/sql. Data Objects are separate types, converted
+// explicitly in convert.go. Every statement runs on DB.Session(ctx), so it
+// joins the use case's transaction when there is one.
 package infrastructure
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"example.com/acme/shop/internal/business/billing/domain"
 	"example.com/acme/shop/internal/pkg/runtime/database"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	jimumysql "github.com/go-jimu/contrib/transaction/mysql"
 	"github.com/samber/oops"
 )
 
 type invoiceLineRepository struct {
-	db *jimuxorm.DB
+	db *jimumysql.DB
 }
 
 var _ domain.Repository = (*invoiceLineRepository)(nil)
 
 // NewInvoiceLineRepository creates the MySQL domain.Repository.
-func NewInvoiceLineRepository(db *jimuxorm.DB) domain.Repository {
+func NewInvoiceLineRepository(db *jimumysql.DB) domain.Repository {
 	return &invoiceLineRepository{db: db}
 }
 
@@ -582,15 +592,16 @@ func (r *invoiceLineRepository) Get(ctx context.Context, id string) (*domain.Inv
 		return nil, errs.Wrap(err)
 	}
 	data := new(invoiceLineDO)
-	found, err := session.
-		Cols("id", "name", "version", "created_at", "updated_at").
-		Where("id = ?", id).
-		Get(data)
+	err = session.QueryRowContext(
+		ctx,
+		"SELECT "+invoiceLineColumns+" FROM `billing` WHERE id = ?",
+		id,
+	).Scan(data.fields()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errs.Wrap(domain.ErrInvoiceLineNotFound)
+	}
 	if err != nil {
 		return nil, errs.Wrap(err)
-	}
-	if !found {
-		return nil, errs.Wrap(domain.ErrInvoiceLineNotFound)
 	}
 	return invoiceLineFromDO(data)
 }
@@ -612,7 +623,15 @@ func (r *invoiceLineRepository) Save(ctx context.Context, invoiceLine *domain.In
 	if invoiceLine.Version == 0 {
 		data.Version = 1
 		data.CreatedAt = now
-		affected, err := session.Insert(data)
+		result, err := session.ExecContext(
+			ctx,
+			"INSERT INTO `billing` ("+invoiceLineColumns+") VALUES (?, ?, ?, ?, ?)",
+			data.ID, data.Name, data.Version, data.CreatedAt, data.UpdatedAt,
+		)
+		if err != nil {
+			return errs.Wrap(err)
+		}
+		affected, err := result.RowsAffected()
 		if err != nil {
 			return errs.Wrap(err)
 		}
@@ -622,11 +641,15 @@ func (r *invoiceLineRepository) Save(ctx context.Context, invoiceLine *domain.In
 		return nil
 	}
 
-	affected, err := session.
-		Cols("name", "updated_at").
-		Incr("version").
-		Where("id = ? AND version = ?", invoiceLine.ID, invoiceLine.Version).
-		Update(data)
+	result, err := session.ExecContext(
+		ctx,
+		"UPDATE `billing` SET name = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
+		data.Name, data.UpdatedAt, invoiceLine.ID, invoiceLine.Version,
+	)
+	if err != nil {
+		return errs.Wrap(err)
+	}
+	affected, err := result.RowsAffected()
 	if err != nil {
 		return errs.Wrap(err)
 	}
@@ -762,7 +785,7 @@ CREATE TABLE `billing` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
-  COLLATE=utf8mb4_unicode_ci
+  COLLATE=utf8mb4_0900_bin
   COMMENT='InvoiceLine Aggregate persistence';
 -- cmd/server/main.go --
 // Command server runs the service from the repository root: it loads
@@ -854,5 +877,5 @@ CREATE TABLE `billing` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
-  COLLATE=utf8mb4_unicode_ci
+  COLLATE=utf8mb4_0900_bin
   COMMENT='InvoiceLine Aggregate persistence';

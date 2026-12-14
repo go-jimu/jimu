@@ -15,9 +15,9 @@ func notTestSupport(s Source) bool { return !project.IsTestSupport(s.Path) }
 var noRawDBInBusiness = Rule{
 	ID:        "tx/no-raw-db-in-business",
 	Kind:      KindContract,
-	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/transaction/xorm"},
+	GoDoc:     GoDoc{Package: "github.com/go-jimu/contrib/transaction/mysql"},
 	GoDocIn:   func(m *project.Model) GoDoc { return GoDoc{Package: transactionAdapter(m).pkg} },
-	Checks:    "business code reaches the database through the `DB` of the contrib transaction adapter (`*jimuxorm.DB`, `*jimumysql.DB` or `*jimupgx.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/pkg/runtime/database`",
+	Checks:    "business code reaches the database through the `DB` of the contrib transaction adapter (`*jimumysql.DB`, `*jimupgx.DB` or `*jimuxorm.DB`) and `DB.Session(ctx)`; `*xorm.Engine`, `*sql.DB`, `*sql.Conn`, `*sql.Tx`, `sql.Open`, `sql.OpenDB`, `otelsql.Open`, `otelsql.OpenDB`, `*pgxpool.Pool`, `*pgx.Conn` and `pgx.Connect` stay in `internal/pkg/runtime/database`",
 	Severity:  SeverityError,
 	Mechanism: MechSymbol,
 	Cost:      CostTypes,
@@ -26,7 +26,7 @@ var noRawDBInBusiness = Rule{
 	Analyzer: func(m *project.Model) *analysis.Analyzer {
 		return symbolPolicy("tx/no-raw-db-in-business", "Business code joins the caller's transaction through the DB wrapper.", []symbolRow{
 			{
-				match: known("xorm.Engine", "sql.DB", "pgxpool.Pool", "pgx.Conn", "pgx.Connect", "pgx.ConnectConfig"),
+				match: known("xorm.Engine", "sql.DB", "sql.Conn", "sql.Tx", "sql.Open", "sql.OpenDB", "otelsql.Open", "otelsql.OpenDB", "pgxpool.Pool", "pgx.Conn", "pgx.Connect", "pgx.ConnectConfig"),
 				where: inArea(project.AreaBusiness),
 				Guidance: Guidance{
 					Design: "Statements on this handle run on the connection pool outside the use case's transaction, so their writes commit even when the transaction rolls back",
@@ -42,10 +42,10 @@ type adapter struct {
 	pkg   string
 }
 
-// transactionAdapter returns the contrib transaction adapter the service uses, by its import alias and package: the xorm one when the service uses none.
+// transactionAdapter returns the contrib transaction adapter the service uses, by its import alias and package: the mysql one when the service uses none.
 func transactionAdapter(m *project.Model) adapter {
-	for _, alias := range []string{"jimupgx", "jimumysql", "jimuxorm"} {
-		if s, ok := project.LookupSymbol(alias + ".DB"); ok && (m.Uses(alias+".DB") || alias == "jimuxorm") {
+	for _, alias := range []string{"jimupgx", "jimuxorm", "jimumysql"} {
+		if s, ok := project.LookupSymbol(alias + ".DB"); ok && (m.Uses(alias+".DB") || alias == "jimumysql") {
 			return adapter{alias: alias, pkg: s.Path}
 		}
 	}

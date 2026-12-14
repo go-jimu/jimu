@@ -173,8 +173,8 @@ fails when a layer fills a slot no file opens or two layers create one path,
 and a golden txtar file per combination of capabilities on each database pins
 the output.
 
-A service's transactional database is MySQL with xorm or PostgreSQL with
-pgx, chosen by `new --database`. A database is a copy of the files that differ,
+A service's transactional database is MySQL with `database/sql` and
+`go-sqlbuilder` or PostgreSQL with pgx, chosen by `new --database`. A database is a copy of the files that differ,
 and no more: each layer keeps what both databases share in `files/` and
 `slots/`, and gains a directory per database, laid out the same way, for the
 rest.

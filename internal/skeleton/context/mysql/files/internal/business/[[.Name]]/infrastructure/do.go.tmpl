@@ -2,14 +2,17 @@ package infrastructure
 
 import "[[.Module]]/internal/pkg/runtime/database"
 
-// [[.Var]]DO is a row of `[[.Name]]`; quoted column names keep xorm from
-// reading `version` as its own optimistic lock.
+// [[.Var]]DO is a row of `[[.Name]]`.
 type [[.Var]]DO struct {
-	ID        string             `xorm:"'id' pk"`
-	Name      string             `xorm:"'name'"`
-	Version   int                `xorm:"'version'"`
-	CreatedAt database.Timestamp `xorm:"'created_at'"`
-	UpdatedAt database.Timestamp `xorm:"'updated_at'"`
+	ID        string
+	Name      string
+	Version   int
+	CreatedAt database.Timestamp
+	UpdatedAt database.Timestamp
 }
 
-func ([[.Var]]DO) TableName() string { return "[[.Name]]" }
+const [[.Var]]Columns = "id, name, version, created_at, updated_at"
+
+func (d *[[.Var]]DO) fields() []any {
+	return []any{&d.ID, &d.Name, &d.Version, &d.CreatedAt, &d.UpdatedAt}
+}

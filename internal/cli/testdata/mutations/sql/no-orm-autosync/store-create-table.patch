@@ -1,0 +1,24 @@
+want: internal/pkg/runtime/outbox calls outboxmysql\.Store\.CreateTable
+
+diff --git a/internal/pkg/runtime/outbox/outbox.go b/internal/pkg/runtime/outbox/outbox.go
+index 377acd6..2bea918 100644
+--- a/internal/pkg/runtime/outbox/outbox.go
++++ b/internal/pkg/runtime/outbox/outbox.go
+@@ -7,6 +7,7 @@
+ package outbox
+ 
+ import (
++	"context"
+ 	"log/slog"
+ 	"time"
+ 
+@@ -100,6 +101,9 @@ func NewOutbox(
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if err = store.CreateTable(context.Background()); err != nil {
++		return nil, err
++	}
+ 	owner := config.Owner
+ 	if owner == "" {
+ 		owner = runtime.Hostname(logger)

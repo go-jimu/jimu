@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/XSAM/otelsql"
 	jimupgx "github.com/go-jimu/contrib/transaction/pgx"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,8 @@ type orderRepository struct {
 type legacyStore struct {
 	pool *pgxpool.Pool // want `uses pgxpool\.Pool`
 	raw  *sql.DB       // want `uses sql\.DB`
+	conn *sql.Conn     // want `uses sql\.Conn`
+	tx   *sql.Tx       // want `uses sql\.Tx`
 }
 
 type pgStore struct {
@@ -27,6 +30,8 @@ type pgStore struct {
 }
 
 func dial(ctx context.Context) (*pgx.Conn, error) { // want `uses pgx\.Conn`
+	_, _ = sql.Open("mysql", "")    // want `calls sql\.Open`
+	_, _ = otelsql.Open("mysql", "") // want `calls otelsql\.Open`
 	return pgx.Connect(ctx, "postgres://localhost") // want `calls pgx\.Connect`
 }
 

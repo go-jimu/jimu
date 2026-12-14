@@ -6,5 +6,5 @@ task:
   # How many tasks the worker runs at once.
   concurrency: 4
   # How long shutdown waits for running tasks; one still running returns to
-  # its queue and runs again.
-  shutdown-timeout: 8s
+  # its queue and runs again. Kept within the shared 30s stop timeout.
+  shutdown-timeout: 5s

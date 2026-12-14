@@ -17,7 +17,7 @@ index 0000000..54d2577
 +  CONSTRAINT `fk_billing_line_billing` FOREIGN KEY (`billing_id`) REFERENCES `billing` (`id`) ON DELETE CASCADE
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Billing lines, saved with the Billing Aggregate';
 diff --git a/migrations/mysql/schema.sql b/migrations/mysql/schema.sql
 index 4086a2f..c18db05 100644
@@ -25,7 +25,7 @@ index 4086a2f..c18db05 100644
 +++ b/migrations/mysql/schema.sql
 @@ -89,3 +89,17 @@ CREATE TABLE `billing` (
    DEFAULT CHARSET=utf8mb4
-   COLLATE=utf8mb4_unicode_ci
+   COLLATE=utf8mb4_0900_bin
    COMMENT='Billing Aggregate persistence';
 +
 +-- Owner: billing
@@ -39,5 +39,5 @@ index 4086a2f..c18db05 100644
 +  CONSTRAINT `fk_billing_line_billing` FOREIGN KEY (`billing_id`) REFERENCES `billing` (`id`) ON DELETE CASCADE
 +) ENGINE=InnoDB
 +  DEFAULT CHARSET=utf8mb4
-+  COLLATE=utf8mb4_unicode_ci
++  COLLATE=utf8mb4_0900_bin
 +  COMMENT='Billing lines, saved with the Billing Aggregate';

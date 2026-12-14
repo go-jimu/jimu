@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -79,8 +80,17 @@ func collectPersistence(pass *analysis.Pass) (any, error) {
 						f.DOs[n.Name.Name] = cols
 					}
 				}
+			case *ast.BinaryExpr:
+				if n.Op == token.ADD && pass.TypesInfo != nil {
+					if s, ok := constString(pass, n); ok {
+						f.SQL = append(f.SQL, sqlTablesFromString(pass, n.Pos(), s)...)
+						return false
+					}
+				}
 			case *ast.BasicLit:
 				f.SQL = append(f.SQL, sqlTables(pass, n)...)
+			case *ast.CallExpr:
+				f.SQL = append(f.SQL, sqlBuilderTables(pass, n)...)
 			}
 			return true
 		})
@@ -198,12 +208,83 @@ func sqlTables(pass *analysis.Pass, lit *ast.BasicLit) []sqlRef {
 		return nil
 	}
 	s, err := strconv.Unquote(lit.Value)
-	if err != nil || !sqlStatementStart.MatchString(s) {
+	if err != nil {
+		return nil
+	}
+	return sqlTablesFromString(pass, lit.Pos(), s)
+}
+
+func sqlTablesFromString(pass *analysis.Pass, pos token.Pos, s string) []sqlRef {
+	if !sqlStatementStart.MatchString(s) {
 		return nil
 	}
 	var refs []sqlRef
 	for _, m := range sqlTableRef.FindAllStringSubmatch(s, -1) {
-		refs = append(refs, sqlRef{Table: m[1], Pos: pass.Fset.Position(lit.Pos())})
+		refs = append(refs, sqlRef{Table: m[1], Pos: pass.Fset.Position(pos)})
 	}
 	return refs
+}
+
+const sqlBuilderPackage = "github.com/huandu/go-sqlbuilder"
+
+func sqlBuilderTables(pass *analysis.Pass, call *ast.CallExpr) []sqlRef {
+	if pass.TypesInfo == nil {
+		return nil
+	}
+	fn, ok := calleeOf(pass.TypesInfo, call).(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != sqlBuilderPackage {
+		return nil
+	}
+	var refs []sqlRef
+	for _, arg := range sqlBuilderTableArgs(fn, call.Args) {
+		raw, ok := constString(pass, arg)
+		if !ok {
+			continue
+		}
+		if table := sqlBuilderTableName(raw); table != "" {
+			refs = append(refs, sqlRef{Table: table, Pos: pass.Fset.Position(arg.Pos())})
+		}
+	}
+	return refs
+}
+
+func sqlBuilderTableArgs(fn *types.Func, args []ast.Expr) []ast.Expr {
+	switch fn.Name() {
+	case "From", "DeleteFrom":
+		return args
+	case "Update":
+		if n := namedTypeOf(recvType(fn)); n != nil && n.Obj().Name() == "Struct" {
+			return firstArg(args)
+		}
+		return args
+	case "JoinWithOption":
+		if len(args) > 1 {
+			return args[1:2]
+		}
+		return nil
+	case "Join", "InsertInto", "InsertIgnoreInto", "ReplaceInto",
+		"SelectFrom", "SelectFromForTag", "UpdateForTag",
+		"InsertIntoForTag", "InsertIgnoreIntoForTag", "ReplaceIntoForTag":
+		return firstArg(args)
+	}
+	return nil
+}
+
+func firstArg(args []ast.Expr) []ast.Expr {
+	if len(args) == 0 {
+		return nil
+	}
+	return args[:1]
+}
+
+func sqlBuilderTableName(raw string) string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	name := fields[0]
+	if _, after, ok := strings.Cut(name, "."); ok {
+		name = after
+	}
+	return strings.Trim(name, "`\"")
 }

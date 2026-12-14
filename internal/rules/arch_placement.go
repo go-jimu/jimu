@@ -115,7 +115,7 @@ func exceptTestSupport(rows []importRow) []importRow {
 var providerPlacement = Rule{
 	ID:        "arch/provider-placement",
 	Kind:      KindDesign,
-	Checks:    "each library kind sits in the layers that adapt it: storage and cache clients (xorm, pgx, mysql, redis) in infrastructure and `internal/pkg/runtime`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg/runtime` and `cmd` (`arch/pkg-shared` reports it in the rest of `internal/pkg`); Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg/runtime` only; database drivers in `internal/pkg/runtime/database`; test support packages (`*test`) are exempt",
+	Checks:    "each library kind sits in the layers that adapt it: storage, SQL builder and cache clients (xorm, pgx, mysql, go-sqlbuilder, otelsql, redis) in infrastructure and `internal/pkg/runtime`; application reaches connect APIs through transport handlers and infrastructure Port adapters; fx in the context root package, `internal/pkg/runtime` and `cmd` (`arch/pkg-shared` reports it in the rest of `internal/pkg`); Kafka and asynq clients (`contrib/message/kafka` and `contrib/task/asynq` included), which components abstracts, in `internal/pkg/runtime` only; database drivers in `internal/pkg/runtime/database`; test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,

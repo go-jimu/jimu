@@ -17,7 +17,7 @@ index 4086a2f..ab76f5d 100644
 +++ b/migrations/mysql/schema.sql
 @@ -89,3 +89,7 @@ CREATE TABLE `billing` (
    DEFAULT CHARSET=utf8mb4
-   COLLATE=utf8mb4_unicode_ci
+   COLLATE=utf8mb4_0900_bin
    COMMENT='Billing Aggregate persistence';
 +
 +-- The billings that carry a name, for reports.

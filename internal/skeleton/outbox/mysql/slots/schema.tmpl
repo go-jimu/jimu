@@ -1,7 +1,7 @@
 
 -- Owner: outbox
 -- Outbox records, one per transaction and must-run handler. Mirrors
--- contrib/event/outbox/xorm Store.Schema; change both together.
+-- contrib/event/outbox/mysql Store.Schema; change both together.
 CREATE TABLE `outbox_records` (
   `id` varchar(64) NOT NULL COMMENT 'Record ID; message IDs are derived from it',
   `handler` varchar(191) NOT NULL COMMENT 'Must-run handler Name',
