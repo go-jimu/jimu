@@ -23,8 +23,27 @@ var bindings = fx.Options(
 		return task.Bind(schemas, registrar, task.Definition{}, reminders.Handle)
 	}),
 	fx.Invoke(register),
+	fx.Invoke(registerInterface),
+	fx.Invoke(registerBundle),
 )
 
 func register(handler *http.Handler) {
+	orderv1connect.RegisterOrderServiceHandler(handler)
+}
+
+func registerInterface(handler orderv1connect.OrderServiceHandler) {
+	orderv1connect.RegisterOrderServiceHandler(handler)
+}
+
+type bundleIn struct {
+	fx.In
+	Handler *http.Handler
+}
+
+func registerBundle(in bundleIn) {
+	registerHelper(in.Handler)
+}
+
+func registerHelper(handler *http.Handler) {
 	orderv1connect.RegisterOrderServiceHandler(handler)
 }

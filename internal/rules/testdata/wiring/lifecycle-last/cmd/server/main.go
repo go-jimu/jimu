@@ -24,6 +24,14 @@ func broken() fx.Option {
 	)
 }
 
+func brokenNested() fx.Option {
+	return fx.Options(
+		runtime.Module,
+		fx.Options(runtime.Lifecycle), // want `runtime.Lifecycle comes before order.Module`
+		order.Module,
+	)
+}
+
 func main() {
-	fx.New(application(), broken()).Run()
+	fx.New(application(), broken(), brokenNested()).Run()
 }

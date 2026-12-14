@@ -161,7 +161,7 @@ func checkContextRootExists(pass *analysis.Pass, m *project.Model, role project.
 var handlersBoundInModule = Rule{
 	ID:        "wiring/handlers-bound-in-module",
 	Kind:      KindDesign,
-	Checks:    "every handler type the context provides, recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers; a generated connect client is a client) or by an exported method a typed `Bind` takes (a context, then one `event.Event`, or a `message.Message` or `task.Task` with its payload), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` in the context root package; `fx.Provide` alone leaves it unbound",
+	Checks:    "every handler type the context provides (directly, through `fx.Annotate`/`fx.As`, `fx.Out` structs or `fx.Decorate`), recognised by the registration interface it implements (connect handler, `event.Handler`, message and task handlers; a generated connect client is a client) or by an exported method a typed `Bind` takes (a context, then one `event.Event`, or a `message.Message` or `task.Task` with its payload), reaches its registration function (`Register*Handler`, `Bind`, `Subscribe`) through `fx.Invoke` (including `fx.In` structs and same-package registration helpers) in the context root package; `fx.Provide` alone leaves it unbound",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostTypes,
@@ -171,38 +171,13 @@ var handlersBoundInModule = Rule{
 
 var handlerRegistration = regexp.MustCompile(`^(Register\w*|Bind|Subscribe)$`)
 
-type providedHandler struct {
-	arg    ast.Expr
-	name   string
-	result types.Type
-}
-
 func checkHandlersBound(pass *analysis.Pass, m *project.Model, role project.Role) {
 	if role.Layer != project.LayerRoot || role.Context == "" || pass.TypesInfo == nil {
 		return
 	}
-	files := productionFiles(pass)
-	var provided []providedHandler
-	var bound []types.Type
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			switch callee := calleeOf(pass.TypesInfo, call); {
-			case isSymbol(callee, "fx.Provide"):
-				provided = append(provided, providedHandlers(pass, m, call.Args)...)
-			case isSymbol(callee, "fx.Invoke"):
-				for _, arg := range call.Args {
-					bound = append(bound, boundTypes(pass, files, arg)...)
-				}
-			}
-			return true
-		})
-	}
-	for _, p := range provided {
-		if !containsType(bound, p.result) {
+	g := buildFxGraph(pass, m, productionFiles(pass))
+	for _, p := range g.provided {
+		if !g.isBound(p) {
 			reportAt(pass, p.arg.Pos(), p.name+" is provided, and no fx.Invoke passes its handler to a registration function", Guidance{
 				Design:    "The handler is provided and left unbound, so its route or subscription stays inactive",
 				Principle: modulePrinciple + ", binding every handler it provides",
@@ -210,22 +185,6 @@ func checkHandlersBound(pass *analysis.Pass, m *project.Model, role project.Role
 			})
 		}
 	}
-}
-
-func providedHandlers(pass *analysis.Pass, m *project.Model, args []ast.Expr) []providedHandler {
-	var out []providedHandler
-	for _, arg := range args {
-		fn, ok := referencedFunc(pass.TypesInfo, arg)
-		if !ok || fn.Pkg() == nil || !inModule(m, fn.Pkg().Path()) {
-			continue
-		}
-		sig := fn.Signature()
-		if sig.Results().Len() == 0 || !isHandlerType(sig.Results().At(0).Type(), pass.Pkg) {
-			continue
-		}
-		out = append(out, providedHandler{arg: arg, name: fn.Pkg().Name() + "." + fn.Name(), result: sig.Results().At(0).Type()})
-	}
-	return out
 }
 
 func referencedFunc(info *types.Info, expr ast.Expr) (*types.Func, bool) {
@@ -242,48 +201,6 @@ func referencedFunc(info *types.Info, expr ast.Expr) (*types.Func, bool) {
 	return fn, ok
 }
 
-func boundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr) []types.Type {
-	var body *ast.BlockStmt
-	switch e := ast.Unparen(arg).(type) {
-	case *ast.FuncLit:
-		body = e.Body
-	default:
-		if fn, ok := referencedFunc(pass.TypesInfo, e); ok {
-			for _, fd := range funcDecls(files) {
-				if pass.TypesInfo.Defs[fd.Name] == fn {
-					body = fd.Body
-				}
-			}
-		}
-	}
-	if body == nil {
-		return nil
-	}
-	var out []types.Type
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		callee := calleeOf(pass.TypesInfo, call)
-		if callee == nil || !handlerRegistration.MatchString(callee.Name()) {
-			return true
-		}
-		for _, a := range call.Args {
-			ast.Inspect(a, func(n ast.Node) bool {
-				if e, ok := n.(ast.Expr); ok {
-					if t := pass.TypesInfo.TypeOf(e); t != nil {
-						out = append(out, t)
-					}
-				}
-				return true
-			})
-		}
-		return true
-	})
-	return out
-}
-
 func containsType(ts []types.Type, t types.Type) bool {
 	for _, c := range ts {
 		if types.Identical(c, t) {
@@ -297,7 +214,7 @@ var lastInFxOptions = Rule{
 	ID:        "wiring/lifecycle-last",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: "./internal/pkg/runtime", Symbol: "Lifecycle"},
-	Checks:    "the entry's `Lifecycle` module comes after every capability and context module",
+	Checks:    "the entry's `Lifecycle` module comes after every capability and context module, nested `fx.Options` included",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
@@ -310,7 +227,9 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 		return
 	}
 	pkgPath := m.Module + "/internal/pkg/runtime"
-	for _, f := range productionFiles(pass) {
+	files := productionFiles(pass)
+	vars := localOptionVars(files)
+	for _, f := range files {
 		imports := importNames(f)
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -318,12 +237,12 @@ func checkLifecycleLast(pass *analysis.Pass, m *project.Model, role project.Role
 				return true
 			}
 			var lifecycle ast.Expr
-			for _, arg := range call.Args {
-				p, name, ok := selectorOf(imports, arg)
+			for _, arg := range flattenOptionArgs(imports, vars, call.Args, map[string]bool{}) {
+				isLife, isMod := isLifecycleOrModule(imports, pkgPath, arg)
 				switch {
-				case ok && p == pkgPath && name == "Lifecycle":
+				case isLife:
 					lifecycle = arg
-				case ok && lifecycle != nil && strings.HasSuffix(name, "Module"):
+				case isMod && lifecycle != nil:
 					reportAt(pass, lifecycle.Pos(), "runtime.Lifecycle comes before "+types.ExprString(arg), Guidance{
 						Design: "Lifecycle starts the runtimes when its module is reached, so the handlers of modules listed after it are unbound while requests and messages already arrive",
 						Change: "Place runtime.Lifecycle after " + types.ExprString(arg),
