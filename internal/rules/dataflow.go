@@ -269,3 +269,137 @@ func stepParamTaint(instr ssa.Instruction, tainted map[ssa.Value]bool, cells map
 		}
 	}
 }
+
+type resolvedFunc struct {
+	Fn       *ssa.Function
+	Bindings []ssa.Value
+}
+
+// resolveFuncValues traces local function values through closures, conversions, phis, alloc stores and local struct fields.
+func resolveFuncValues(v ssa.Value) []resolvedFunc {
+	const maxTargets = 16
+	seen := map[ssa.Value]bool{}
+	seenFn := map[*ssa.Function]bool{}
+	var out []resolvedFunc
+	var walk func(ssa.Value)
+	walk = func(cur ssa.Value) {
+		if cur == nil || seen[cur] || len(out) >= maxTargets {
+			return
+		}
+		seen[cur] = true
+		switch x := cur.(type) {
+		case *ssa.Function:
+			if !seenFn[x] {
+				seenFn[x] = true
+				out = append(out, resolvedFunc{Fn: x})
+			}
+		case *ssa.MakeClosure:
+			if fn, ok := x.Fn.(*ssa.Function); ok && !seenFn[fn] {
+				seenFn[fn] = true
+				out = append(out, resolvedFunc{Fn: fn, Bindings: x.Bindings})
+			}
+		case *ssa.ChangeType:
+			walk(x.X)
+		case *ssa.MakeInterface:
+			walk(x.X)
+		case *ssa.ChangeInterface:
+			walk(x.X)
+		case *ssa.Phi:
+			for _, e := range x.Edges {
+				walk(e)
+			}
+		case *ssa.UnOp:
+			if x.Op == token.MUL {
+				walk(x.X)
+			}
+		case *ssa.Alloc:
+			if x.Referrers() == nil {
+				return
+			}
+			for _, ref := range *x.Referrers() {
+				if st, ok := ref.(*ssa.Store); ok && st.Addr == x {
+					walk(st.Val)
+				}
+			}
+		case *ssa.FieldAddr:
+			alloc, ok := x.X.(*ssa.Alloc)
+			if !ok || alloc.Referrers() == nil {
+				return
+			}
+			for _, ref := range *alloc.Referrers() {
+				fa, ok := ref.(*ssa.FieldAddr)
+				if !ok || fa.Field != x.Field || fa.Referrers() == nil {
+					continue
+				}
+				for _, r := range *fa.Referrers() {
+					if st, ok := r.(*ssa.Store); ok && st.Addr == fa {
+						walk(st.Val)
+					}
+				}
+			}
+		}
+	}
+	walk(v)
+	return out
+}
+
+// resolveCallTargets returns the same-package functions a direct call, local function value or unexported same-package interface call may invoke.
+func resolveCallTargets(call ssa.CallInstruction, pkg *ssa.Package) []resolvedFunc {
+	common := call.Common()
+	if !common.IsInvoke() {
+		var out []resolvedFunc
+		for _, rf := range resolveFuncValues(common.Value) {
+			if followsIn(pkg, rf.Fn) {
+				out = append(out, rf)
+			}
+		}
+		return out
+	}
+	return resolveLocalInterfaceTargets(common, pkg)
+}
+
+func resolveLocalInterfaceTargets(common *ssa.CallCommon, pkg *ssa.Package) []resolvedFunc {
+	const maxImpls = 4
+	named := namedTypeOf(common.Value.Type())
+	if named == nil || named.Obj().Exported() || named.Obj().Pkg() != pkg.Pkg {
+		return nil
+	}
+	iface, ok := named.Underlying().(*types.Interface)
+	if !ok || common.Method == nil {
+		return nil
+	}
+	var out []resolvedFunc
+	for _, mem := range pkg.Members {
+		tp, ok := mem.(*ssa.Type)
+		if !ok || types.IsInterface(tp.Type()) {
+			continue
+		}
+		cand := concreteImplType(tp.Type(), iface)
+		if cand == nil {
+			continue
+		}
+		sel := pkg.Prog.MethodSets.MethodSet(cand).Lookup(pkg.Pkg, common.Method.Name())
+		if sel == nil {
+			continue
+		}
+		fn := pkg.Prog.MethodValue(sel)
+		if fn != nil && followsIn(pkg, fn) {
+			out = append(out, resolvedFunc{Fn: fn})
+		}
+		if len(out) > maxImpls {
+			return nil
+		}
+	}
+	return out
+}
+
+func concreteImplType(t types.Type, iface *types.Interface) types.Type {
+	if types.Implements(t, iface) {
+		return t
+	}
+	ptr := types.NewPointer(t)
+	if types.Implements(ptr, iface) {
+		return ptr
+	}
+	return nil
+}

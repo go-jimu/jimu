@@ -114,8 +114,10 @@ func (d *delegation) visit(f *ssa.Function) {
 
 func (d *delegation) visitCall(call ssa.CallInstruction) {
 	common := call.Common()
-	if fn, _ := funcValue(common.Value); fn != nil && fn.Parent() != nil {
-		d.inPlace[fn] = true
+	for _, rf := range resolveFuncValues(common.Value) {
+		if rf.Fn.Parent() != nil {
+			d.inPlace[rf.Fn] = true
+		}
 	}
 	switch {
 	case d.onReturned(common):
@@ -124,10 +126,14 @@ func (d *delegation) visitCall(call ssa.CallInstruction) {
 		d.useCases[call] = true
 		d.markReturned(call)
 	default:
-		if h := d.helper(call); h != nil {
+		for _, h := range d.helpers(call) {
+			offset := 0
+			if common.IsInvoke() && h.Signature.Recv() != nil {
+				offset = 1
+			}
 			for i, arg := range common.Args {
-				if i < len(h.Params) && d.traces(arg, map[ssa.Value]bool{}) {
-					d.returned[h.Params[i]] = true
+				if idx := i + offset; idx < len(h.Params) && d.traces(arg, map[ssa.Value]bool{}) {
+					d.returned[h.Params[idx]] = true
 				}
 			}
 			d.visit(h)
@@ -147,28 +153,23 @@ func (d *delegation) passBindings(mc *ssa.MakeClosure) {
 	}
 }
 
-func (d *delegation) inline(instr ssa.Instruction) *ssa.Function {
+func (d *delegation) inline(instr ssa.Instruction) []*ssa.Function {
 	if call, ok := instr.(ssa.CallInstruction); ok {
-		return d.helper(call)
+		return d.helpers(call)
 	}
 	return nil
 }
 
-func (d *delegation) helper(call ssa.CallInstruction) *ssa.Function {
-	callee := call.Common().StaticCallee()
-	if callee == nil || callee.Blocks == nil {
-		return nil
+func (d *delegation) helpers(call ssa.CallInstruction) []*ssa.Function {
+	var out []*ssa.Function
+	for _, t := range resolveCallTargets(call, d.pkg) {
+		callee := t.Fn
+		if recv := callee.Signature.Recv(); recv != nil && !call.Common().IsInvoke() && namedTypeOf(recv.Type()) != d.handler {
+			continue
+		}
+		out = append(out, callee)
 	}
-	if callee.Origin() != nil {
-		callee = callee.Origin()
-	}
-	if callee.Pkg != d.pkg {
-		return nil
-	}
-	if recv := callee.Signature.Recv(); recv != nil && namedTypeOf(recv.Type()) != d.handler {
-		return nil
-	}
-	return callee
+	return out
 }
 
 func (d *delegation) isUseCase(common *ssa.CallCommon) bool {

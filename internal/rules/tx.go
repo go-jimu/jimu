@@ -100,19 +100,19 @@ func reportRepeatedOpens(rep *reporter, r *txRegions) {
 		}
 		opens := newPathCounter(func(call ssa.CallInstruction) bool {
 			return topOpens[call]
-		}, func(instr ssa.Instruction) *ssa.Function {
+		}, func(instr ssa.Instruction) []*ssa.Function {
 			call, ok := instr.(ssa.CallInstruction)
 			if !ok || topOpens[call] {
 				return nil
 			}
-			if kind, _, _ := txCallback(call); kind != 0 {
+			if kind, _ := txCallbacks(call); kind != 0 {
 				return nil
 			}
-			callee, _ := funcValue(call.Common().Value)
-			if call.Common().IsInvoke() || callee == nil || !followsIn(r.SSA.Pkg, callee) {
-				return nil
+			var out []*ssa.Function
+			for _, t := range resolveCallTargets(call, r.SSA.Pkg) {
+				out = append(out, t.Fn)
 			}
-			return callee
+			return out
 		})
 		for _, open := range opens.Repeats(fn) {
 			if opens.Looped(open) && isRetryOpen(open) {
@@ -229,34 +229,40 @@ var singleAggregatePerWithin = Rule{
 			saves := newPathCounter(func(call ssa.CallInstruction) bool {
 				return isRepositorySave(call.Common())
 			}, regionInline(r.SSA.Pkg))
-			for _, save := range saves.Repeats(region.Callback) {
-				found := "a second Repository Save runs on the same path of the transaction"
-				if saves.Looped(save) {
-					found = "Repository Save runs in a loop inside the transaction"
+			for _, cb := range region.Callbacks {
+				for _, save := range saves.Repeats(cb) {
+					found := "a second Repository Save runs on the same path of the transaction"
+					if saves.Looped(save) {
+						found = "Repository Save runs in a loop inside the transaction"
+					}
+					rep.report(save.Pos(), found, g)
 				}
-				rep.report(save.Pos(), found, g)
 			}
 		}
 	}),
 }
 
-func regionInline(pkg *ssa.Package) func(ssa.Instruction) *ssa.Function {
-	return func(instr ssa.Instruction) *ssa.Function {
+func regionInline(pkg *ssa.Package) func(ssa.Instruction) []*ssa.Function {
+	return func(instr ssa.Instruction) []*ssa.Function {
 		call, ok := instr.(ssa.CallInstruction)
 		if !ok {
 			return nil
 		}
-		if kind, cb, _ := txCallback(call); kind != 0 {
-			if cb == nil || firstCtx(call.Common(), nil) == ctxDetached {
+		if kind, cbs := txCallbacks(call); kind != 0 {
+			if len(cbs) == 0 || firstCtx(call.Common(), nil) == ctxDetached {
 				return nil
 			}
-			return cb
+			var out []*ssa.Function
+			for _, cb := range cbs {
+				out = append(out, cb.Fn)
+			}
+			return out
 		}
-		callee, _ := funcValue(call.Common().Value)
-		if call.Common().IsInvoke() || callee == nil || !followsIn(pkg, callee) {
-			return nil
+		var out []*ssa.Function
+		for _, t := range resolveCallTargets(call, pkg) {
+			out = append(out, t.Fn)
 		}
-		return callee
+		return out
 	}
 }
 
@@ -332,7 +338,7 @@ var noExternalIOInWithin = Rule{
 }
 
 func joinsTransaction(site ssa.CallInstruction) bool {
-	kind, _, _ := txCallback(site)
+	kind, _ := txCallbacks(site)
 	return kind != 0
 }
 

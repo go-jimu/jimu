@@ -156,3 +156,31 @@ func (a *Application) splitLines(ctx context.Context, order *domain.Order) error
 	}
 	return a.invoices.Save(ctx, domain.NewInvoice(order.Lines[0]))
 }
+
+type localSaver interface {
+	save(ctx context.Context, order *domain.Order) error
+}
+
+type orderLocalSaver struct {
+	orders domain.Repository
+}
+
+func (s orderLocalSaver) save(ctx context.Context, order *domain.Order) error {
+	return s.orders.Save(ctx, order)
+}
+
+// PayThroughIndirectCallback saves twice through a local callback variable and an unexported local interface.
+func (a *Application) PayThroughIndirectCallback(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	var saver localSaver = orderLocalSaver{orders: a.orders}
+	cb := func(ctx context.Context) error {
+		if err := saver.save(ctx, order); err != nil {
+			return err
+		}
+		return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+	}
+	return a.tx.Within(ctx, cb)
+}

@@ -92,7 +92,7 @@ func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site 
 		if open == nil {
 			continue
 		}
-		if kind, _, _ := txCallback(open); kind != 0 {
+		if kind, _ := txCallbacks(open); kind != 0 {
 			return false
 		}
 		if !seen[open] {
@@ -157,13 +157,16 @@ var markDoneTail = Rule{
 			})
 		}
 		for _, region := range r.All {
-			if !isSymbol(region.Callback.Object(), "outbox.MarkDone") {
-				continue
+			for _, cb := range region.Callbacks {
+				if !isSymbol(cb.Object(), "outbox.MarkDone") {
+					continue
+				}
+				target := region
+				if outer := r.RegionOf(region.Open); outer != nil {
+					target = outer
+				}
+				reportAfterMarkDone(rep, fx, target)
 			}
-			if outer := r.RegionOf(region.Open); outer != nil {
-				region = outer
-			}
-			reportAfterMarkDone(rep, fx, region)
 		}
 	}),
 }
@@ -203,7 +206,7 @@ func (e *effects) after(open ssa.CallInstruction) ssa.CallInstruction {
 
 func (e *effects) call(call ssa.CallInstruction) bool {
 	common := call.Common()
-	if kind, _, _ := txCallback(call); kind != 0 {
+	if kind, _ := txCallbacks(call); kind != 0 {
 		return true
 	}
 	f := calleeFunc(common)
@@ -211,11 +214,12 @@ func (e *effects) call(call ssa.CallInstruction) bool {
 	if isDispatch(f) || isSymbol(f, "message.Publisher.Publish", "task.Enqueuer.Enqueue") || isRepositoryType(recv) || isOutboundPort(e.m, e.pkg.Pkg, recv) {
 		return true
 	}
-	callee, _ := funcValue(common.Value)
-	if common.IsInvoke() || callee == nil || !followsIn(e.pkg, callee) {
-		return false
+	for _, t := range resolveCallTargets(call, e.pkg) {
+		if e.holds(t.Fn) {
+			return true
+		}
 	}
-	return e.holds(callee)
+	return false
 }
 
 func (e *effects) holds(fn *ssa.Function) bool {
