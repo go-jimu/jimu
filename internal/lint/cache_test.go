@@ -247,3 +247,80 @@ func TestEditingArtifactsOrUnrelatedImportsKeepsPackageCache(t *testing.T) {
 		t.Errorf("after adding an unrelated import in c: cached %q, want a and b", res.Cached)
 	}
 }
+
+type legacyFact struct {
+	Tagged bool `json:"tagged"`
+}
+
+func (*legacyFact) AFact() {}
+
+func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	factRule := rules.Rule{
+		ID:        "fake/object-facts",
+		Severity:  rules.SeverityWarning,
+		Mechanism: rules.MechCustom,
+		Cost:      rules.CostTypes,
+		Scope:     rules.ScopePackage,
+		Analyzer: func(*project.Model) *analysis.Analyzer {
+			return &analysis.Analyzer{
+				Name:      "fake_object_facts",
+				Doc:       "Propagates legacy markers through ObjectFacts.",
+				FactTypes: []analysis.Fact{(*legacyFact)(nil)},
+				Run: func(pass *analysis.Pass) (any, error) {
+					for _, f := range pass.Files {
+						for _, d := range f.Decls {
+							fd, ok := d.(*ast.FuncDecl)
+							if ok && strings.HasPrefix(fd.Name.Name, "Legacy") {
+								if obj := pass.TypesInfo.Defs[fd.Name]; obj != nil {
+									pass.ExportObjectFact(obj, &legacyFact{Tagged: true})
+								}
+							}
+						}
+					}
+					for _, f := range pass.Files {
+						ast.Inspect(f, func(n ast.Node) bool {
+							call, ok := n.(*ast.CallExpr)
+							if !ok {
+								return true
+							}
+							sel, ok := call.Fun.(*ast.SelectorExpr)
+							if !ok {
+								return true
+							}
+							obj := pass.TypesInfo.Uses[sel.Sel]
+							var fact legacyFact
+							if obj != nil && pass.ImportObjectFact(obj, &fact) && fact.Tagged {
+								pass.Reportf(call.Pos(), "calls tagged %s", obj.Name())
+							}
+							return true
+						})
+					}
+					return nil, nil
+				},
+			}
+		},
+	}
+	runFact := func() *lint.Result {
+		t.Helper()
+		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{factRule}, Registry: []rules.Rule{factRule}, CacheDir: cache, Version: "v0.1.0"})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return res
+	}
+	cold := runFact()
+	if !slices.Contains(messages(cold), "fake/object-facts internal/business/b/domain/b.go calls tagged LegacyA") {
+		t.Fatalf("cold run missed cross-package ObjectFact: %q", messages(cold))
+	}
+	writeFiles(t, dir, map[string]string{
+		"internal/business/b/domain/b.go": "package domain\n\nimport a \"" + pkgA + "\"\n\nfunc B() { a.LegacyA() }\nfunc B2() {}\n",
+	})
+	warm := runFact()
+	if !slices.Equal(warm.Cached, []string{pkgA, pkgC}) || !slices.Equal(warm.Analysed, []string{pkgB}) {
+		t.Errorf("after editing b: cached %q, analysed %q; want a,c cached and b analysed", warm.Cached, warm.Analysed)
+	}
+	if !slices.Contains(messages(warm), "fake/object-facts internal/business/b/domain/b.go calls tagged LegacyA") {
+		t.Errorf("downstream package b missed cached ObjectFact from upstream package a: %q", messages(warm))
+	}
+}

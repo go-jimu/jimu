@@ -27,6 +27,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	if s == nil {
 		return
 	}
+	summaries := summariesOf(pass)
 	rep := newReporter(pass)
 	g := Guidance{
 		Design:    "The aggregate changes after its state was committed, so the change belongs to a later unit of work",
@@ -51,6 +52,8 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 					rep.report(instr.Pos(), name+" is saved a second time after Save", g)
 				case mutatesReceiver(m, callee) && receiverOf(instr.Common()) == st.agg:
 					rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate after Save", g)
+				case mutatesArgViaSummary(summaries, instr.Common(), callee, st.agg):
+					rep.report(instr.Pos(), callName(callee)+" changes "+name+" after Save", g)
 				}
 				for _, later := range runs[instr] {
 					if later.agg == st.agg {
@@ -152,6 +155,23 @@ func mutatesReceiver(m *project.Model, f *types.Func) bool {
 	}
 	res := f.Signature().Results()
 	return res.Len() == 0 || (res.Len() == 1 && types.Identical(res.At(0).Type(), types.Universe.Lookup("error").Type()))
+}
+
+func mutatesArgViaSummary(summaries *funcSummaries, common *ssa.CallCommon, callee *types.Func, agg ssa.Value) bool {
+	if callee == nil || summaries == nil {
+		return false
+	}
+	sub, ok := summaries.of(callee)
+	if !ok || sub.MutatesParams == 0 {
+		return false
+	}
+	offset := callArgOffset(common, callee)
+	for i := offset; i < len(common.Args) && i-offset < 64; i++ {
+		if sub.MutatesParams&(1<<(i-offset)) != 0 && canonical(common.Args[i]) == agg {
+			return true
+		}
+	}
+	return false
 }
 
 func canonical(v ssa.Value) ssa.Value {

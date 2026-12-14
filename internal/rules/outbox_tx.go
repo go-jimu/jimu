@@ -139,7 +139,7 @@ var markDoneTail = Rule{
 	Scope:     ScopePackage,
 	Analyzer: regionRule("outbox/markdone-tail", "The transaction that calls MarkDone completes the event.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
-		fx := &effects{m: m, pkg: r.SSA.Pkg, memo: map[*ssa.Function]bool{}}
+		fx := &effects{m: m, pkg: r.SSA.Pkg, summaries: r.Summaries, memo: map[*ssa.Function]bool{}}
 		for _, fn := range r.SSA.SrcFuncs {
 			eachCall(fn, func(call ssa.CallInstruction) {
 				if !isSymbol(calleeFunc(call.Common()), "outbox.MarkDone") {
@@ -188,9 +188,10 @@ func reportAfterMarkDone(rep *reporter, fx *effects, region *txRegion) {
 // defines it. A same-package function is an effect when its body, func
 // literals included, holds one; memo records each function's answer.
 type effects struct {
-	m    *project.Model
-	pkg  *ssa.Package
-	memo map[*ssa.Function]bool
+	m         *project.Model
+	pkg       *ssa.Package
+	summaries *funcSummaries
+	memo      map[*ssa.Function]bool
 }
 
 // after returns the first effect reachable from open before control returns to the head of a loop around it.
@@ -216,6 +217,11 @@ func (e *effects) call(call ssa.CallInstruction) bool {
 	}
 	for _, t := range resolveCallTargets(call, e.pkg) {
 		if e.holds(t.Fn) {
+			return true
+		}
+	}
+	if f != nil && f.Pkg() != e.pkg.Pkg {
+		if sub, ok := e.summaries.of(f); ok && sub.HasExternalEffect {
 			return true
 		}
 	}

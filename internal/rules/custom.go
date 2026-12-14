@@ -19,7 +19,7 @@ func customRule(id, doc string, check customCheck) func(*project.Model) *analysi
 }
 
 func ssaRule(id, doc string, check customCheck) func(*project.Model) *analysis.Analyzer {
-	return customAnalyzer(id, doc, []*analysis.Analyzer{buildssa.Analyzer}, check)
+	return customAnalyzer(id, doc, []*analysis.Analyzer{buildssa.Analyzer, funcSummaryAnalyzer}, check)
 }
 
 func customAnalyzer(id, doc string, requires []*analysis.Analyzer, check customCheck) func(*project.Model) *analysis.Analyzer {

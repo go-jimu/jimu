@@ -351,14 +351,18 @@ that every go doc target exists in the known-symbol index. jimu has no
   roles, SSA, shared SSA dataflow primitives (dominator back-edge pruning,
   `*ssa.Alloc` store redefinition kills, multi-hop value propagation, local
   indirect call resolution through function-value def-use and unexported
-  same-package interfaces) and transaction regions are computed once per
-  package and shared.
+  same-package interfaces), cross-package function summaries (exported as
+  standard `go/analysis` `ObjectFact` values across intra-module dependency
+  waves) and transaction regions are computed once per package and shared.
 - Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
   another directory, `off` disables it) by jimu version, rule set, the
   per-package slice of the project model (module, capabilities, components
   v1 status, transaction adapter, generated-code root, context layout) and
   the hash of the package's files and its dependencies (module versions,
   dependency module paths and contract classifications of its imports).
+  Each cache entry stores diagnostics, global-phase facts and exported
+  `go/analysis` object/package facts, so a cached upstream package supplies
+  its summaries to downstream packages without re-parsing source.
   Non-Go artifacts (`schema.sql`, patches, `defaults.yml`, `.proto`,
   `README.md`) and unrelated packages' imports stay out of the per-package
   key, so editing them never invalidates Go package cache entries. A run

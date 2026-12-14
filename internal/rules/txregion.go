@@ -60,10 +60,11 @@ type regionCall struct {
 
 // txRegions is the per-package result of the transaction-region analysis.
 type txRegions struct {
-	SSA     *buildssa.SSA
-	Regions []*txRegion
-	All     []*txRegion
-	member  map[ssa.CallInstruction]*txRegion
+	SSA       *buildssa.SSA
+	Summaries *funcSummaries
+	Regions   []*txRegion
+	All       []*txRegion
+	member    map[ssa.CallInstruction]*txRegion
 }
 
 // RegionOf returns the outermost region a call site runs in, or nil outside every transaction.
@@ -76,11 +77,13 @@ var regionBuilds atomic.Int64
 var txRegionAnalyzer = &analysis.Analyzer{
 	Name:       "jimu_txregions",
 	Doc:        "Finds transaction callbacks and the package code each one reaches.",
-	Requires:   []*analysis.Analyzer{buildssa.Analyzer},
+	Requires:   []*analysis.Analyzer{buildssa.Analyzer, funcSummaryAnalyzer},
 	ResultType: reflect.TypeFor[*txRegions](),
 	Run: func(pass *analysis.Pass) (any, error) {
 		regionBuilds.Add(1)
-		return buildRegions(pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA)), nil
+		res := buildRegions(pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA))
+		res.Summaries = summariesOf(pass)
+		return res, nil
 	},
 }
 

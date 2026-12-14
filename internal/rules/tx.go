@@ -81,6 +81,20 @@ var noNestedWithin = Rule{
 				})
 			}
 		}
+		for _, region := range r.Regions {
+			for _, c := range region.Calls {
+				if c.Ctx == ctxDetached || c.Callee == nil || c.Callee.Pkg() == r.SSA.Pkg.Pkg {
+					continue
+				}
+				if sub, ok := r.Summaries.of(c.Callee); ok && sub.OpensTx {
+					rep.report(c.Site.Pos(), callName(c.Callee)+" opens a transaction inside another transaction callback", Guidance{
+						Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
+						Principle: txPrinciple,
+						Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
+					})
+				}
+			}
+		}
 		reportRepeatedOpens(rep, r)
 	}),
 }
@@ -226,8 +240,24 @@ var singleAggregatePerWithin = Rule{
 			Change:    "Save the other aggregates from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when they must change atomically",
 		}
 		for _, region := range r.Regions {
+			for _, c := range region.Calls {
+				if c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg {
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.Saves >= 2 {
+						rep.report(c.Site.Pos(), "a second Repository Save runs on the same path of the transaction", g)
+					}
+				}
+			}
 			saves := newPathCounter(func(call ssa.CallInstruction) bool {
-				return isRepositorySave(call.Common())
+				if isRepositorySave(call.Common()) {
+					return true
+				}
+				callee := calleeFunc(call.Common())
+				if callee != nil && callee.Pkg() != r.SSA.Pkg.Pkg {
+					if sub, ok := r.Summaries.of(callee); ok && sub.Saves >= 1 {
+						return true
+					}
+				}
+				return false
 			}, regionInline(r.SSA.Pkg))
 			for _, cb := range region.Callbacks {
 				for _, save := range saves.Repeats(cb) {
@@ -280,7 +310,13 @@ var noBackgroundCtxInWithin = Rule{
 		rep := newReporter(pass)
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
-				if !takesTxCtx(c.Site.Common()) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
+				takes := takesTxCtx(c.Site.Common())
+				if !takes && c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg {
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.TxCtxParams != 0 {
+						takes = true
+					}
+				}
+				if !takes || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
 					continue
 				}
 				found := siteName(c.Site.Common()) + " inside a transaction callback gets a ctx from outside the callback"
@@ -331,6 +367,14 @@ var noExternalIOInWithin = Rule{
 						Principle: externalIOPrinciple,
 						Change:    "Call the Port before Within and pass its answer to the domain command, or call it after commit from a must-run Event Handler; a Port that writes in this transaction is a Repository and carries the Repository suffix, and the events of the aggregate go through event.Dispatcher as it is",
 					})
+				case c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg:
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.CallsExternalIO {
+						rep.report(c.Site.Pos(), callName(c.Callee)+" runs external IO inside a transaction callback", Guidance{
+							Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
+							Principle: externalIOPrinciple,
+							Change:    "Run the external call before Within and pass its answer to the domain command, or run it after commit from a must-run Event Handler",
+						})
+					}
 				}
 			}
 		}

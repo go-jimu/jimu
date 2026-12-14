@@ -29,8 +29,10 @@ const (
 )
 
 type entry struct {
-	Diagnostics []Diagnostic               `json:"diagnostics"`
-	Facts       map[string]json.RawMessage `json:"facts"`
+	Diagnostics  []Diagnostic               `json:"diagnostics"`
+	Facts        map[string]json.RawMessage `json:"facts"`
+	ObjectFacts  pkgObjectFacts             `json:"object_facts,omitempty"`
+	PackageFacts pkgPackageFacts            `json:"package_facts,omitempty"`
 }
 
 type store struct {
@@ -178,8 +180,9 @@ func (s *store) trim() {
 	}
 }
 
-func encodeEntry(u *unit, pl *plan) (*entry, error) {
-	e := &entry{Diagnostics: u.diags, Facts: map[string]json.RawMessage{}}
+func encodeEntry(u *unit, pl *plan, fs *factStore) (*entry, error) {
+	objs, pkgs := fs.snapshot(u.pkg.PkgPath, pl.factAnalyzers)
+	e := &entry{Diagnostics: u.diags, Facts: map[string]json.RawMessage{}, ObjectFacts: objs, PackageFacts: pkgs}
 	for a := range pl.facts {
 		data, err := json.Marshal(u.results[a])
 		if err != nil {
@@ -190,7 +193,7 @@ func encodeEntry(u *unit, pl *plan) (*entry, error) {
 	return e, nil
 }
 
-func decodeEntry(e *entry, u *unit, pl *plan) bool {
+func decodeEntry(e *entry, u *unit, pl *plan, fs *factStore) bool {
 	results := map[*analysis.Analyzer]any{}
 	for a := range pl.facts {
 		data, ok := e.Facts[a.Name]
@@ -208,5 +211,6 @@ func decodeEntry(e *entry, u *unit, pl *plan) bool {
 	}
 	u.diags = e.Diagnostics
 	u.results = results
+	fs.load(u.pkg.PkgPath, e.ObjectFacts, e.PackageFacts)
 	return true
 }

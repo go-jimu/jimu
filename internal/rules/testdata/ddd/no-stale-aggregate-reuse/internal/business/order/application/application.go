@@ -7,6 +7,7 @@ import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 
+	"example.com/svc/internal/business/order/application/mutate"
 	"example.com/svc/internal/business/order/domain"
 )
 
@@ -167,4 +168,17 @@ func (a *Application) PayRetryInWithin(ctx context.Context, id string) error {
 		}
 	}
 	return err
+}
+
+// PayMutateThroughHelper mutates a saved order through a cross-package helper.
+func (a *Application) PayMutateThroughHelper(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := a.orders.Save(ctx, order); err != nil {
+		return err
+	}
+	mutate.RenameOrder(order) // want `mutate.RenameOrder changes domain.Order after Save`
+	return nil
 }
