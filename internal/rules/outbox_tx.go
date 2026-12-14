@@ -10,7 +10,7 @@ import (
 var dispatchInsideTx = Rule{
 	ID:        "outbox/dispatch-inside-tx",
 	Kind:      KindDesign,
-	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, also opened through an interface restating `Transactor.Within`; an interface method with the name and signature of `event.Dispatcher`'s `Dispatch` or `DispatchAll` dispatches as they do; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
+	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, with `Save` running before `DispatchAll`, also opened through an interface restating `Transactor.Within`; an interface method with the name and signature of `event.Dispatcher`'s `Dispatch` or `DispatchAll` dispatches as they do; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -23,6 +23,11 @@ var dispatchInsideTx = Rule{
 			Principle: "a Domain Event commits with the aggregate that raised it",
 			Change:    "Call Save and then DispatchAll inside the same transaction callback",
 		}
+		orderGuide := Guidance{
+			Design:    "Events are dispatched before the aggregate is saved, so a failed Save or later change leaves dispatched events ahead of persistence",
+			Principle: "a Domain Event commits after the aggregate that raised it is saved",
+			Change:    "Call Save and then DispatchAll inside the same transaction callback",
+		}
 		for _, fn := range r.SSA.SrcFuncs {
 			if fn.Parent() != nil {
 				continue
@@ -31,16 +36,22 @@ var dispatchInsideTx = Rule{
 			if len(saves) == 0 || len(dispatches) == 0 {
 				continue
 			}
-			saveRegions := map[*txRegion]bool{}
+			saveRegions := map[*txRegion][]ssa.CallInstruction{}
 			for _, s := range saves {
-				saveRegions[r.RegionOf(s)] = true
+				reg := r.RegionOf(s)
+				saveRegions[reg] = append(saveRegions[reg], s)
 			}
 			unknown := map[ssa.CallInstruction]bool{}
 			for _, d := range dispatches {
-				if region := r.RegionOf(d); region == nil || !saveRegions[region] {
+				region := r.RegionOf(d)
+				if region == nil || len(saveRegions[region]) == 0 {
 					if !reportUnknownOpener(rep, unknown, d) {
 						rep.report(d.Pos(), "DispatchAll runs outside the transaction that saves the aggregate", g)
 					}
+					continue
+				}
+				if dispatchPrecedesAllSaves(d, saveRegions[region]) {
+					rep.report(d.Pos(), "DispatchAll runs before Save in the transaction", orderGuide)
 				}
 			}
 			for _, s := range saves {
@@ -50,6 +61,28 @@ var dispatchInsideTx = Rule{
 			}
 		}
 	}),
+}
+
+func dispatchPrecedesAllSaves(dispatch ssa.CallInstruction, saves []ssa.CallInstruction) bool {
+	anySameFn := false
+	for _, s := range saves {
+		if s.Parent() != dispatch.Parent() {
+			continue
+		}
+		anySameFn = true
+		if runsBefore(s, dispatch) {
+			return false
+		}
+	}
+	if !anySameFn {
+		return false
+	}
+	for _, s := range saves {
+		if s.Parent() == dispatch.Parent() && runsBefore(dispatch, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // reportUnknownOpener reports, once for each call in seen, the call that runs site's func literal when that call is no transaction the rules know, and reports whether site lies in such a func literal.
@@ -160,7 +193,7 @@ type effects struct {
 // after returns the first effect reachable from open before control returns to the head of a loop around it.
 func (e *effects) after(open ssa.CallInstruction) ssa.CallInstruction {
 	var found ssa.CallInstruction
-	eachAfterOnce(open, func(instr ssa.Instruction) {
+	forwardReach(open, reachOption{stopOnBackEdge: true}, func(instr ssa.Instruction) {
 		if c, ok := instr.(ssa.CallInstruction); ok && found == nil && e.call(c) {
 			found = c
 		}
@@ -197,39 +230,4 @@ func (e *effects) holds(fn *ssa.Function) bool {
 	}
 	e.memo[fn] = out
 	return out
-}
-
-// eachAfterOnce visits the instructions reachable from start without following an edge back to the head of a loop.
-func eachAfterOnce(start ssa.Instruction, visit func(ssa.Instruction)) {
-	after := false
-	for _, instr := range start.Block().Instrs {
-		if after {
-			visit(instr)
-		}
-		if instr == start {
-			after = true
-		}
-	}
-	seen := map[*ssa.BasicBlock]bool{}
-	var queue []*ssa.BasicBlock
-	push := func(from *ssa.BasicBlock) {
-		for _, succ := range from.Succs {
-			if !succ.Dominates(from) {
-				queue = append(queue, succ)
-			}
-		}
-	}
-	push(start.Block())
-	for len(queue) > 0 {
-		blk := queue[0]
-		queue = queue[1:]
-		if seen[blk] {
-			continue
-		}
-		seen[blk] = true
-		for _, instr := range blk.Instrs {
-			visit(instr)
-		}
-		push(blk)
-	}
 }

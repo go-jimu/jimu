@@ -42,7 +42,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	}
 	for _, st := range sites {
 		name := typeName(st.save.Common().Args[st.arg].Type())
-		eachAfter(st.at, st.agg, func(instr ssa.Instruction) {
+		forwardReach(st.at, reachOption{kill: redefines(st.agg)}, func(instr ssa.Instruction) {
 			switch instr := instr.(type) {
 			case ssa.CallInstruction:
 				callee := calleeFunc(instr.Common())
@@ -168,48 +168,6 @@ func canonical(v ssa.Value) ssa.Value {
 			v = x.X
 		default:
 			return v
-		}
-	}
-}
-
-// eachAfter visits the instructions that may run after start while value still names what it named there: a path ends where value is defined again, as a loop does for a value its body defines.
-func eachAfter(start ssa.Instruction, value ssa.Value, visit func(ssa.Instruction)) {
-	defines := func(instr ssa.Instruction) bool {
-		v, ok := instr.(ssa.Value)
-		return ok && v == value
-	}
-	after := false
-	for _, instr := range start.Block().Instrs {
-		if after {
-			if defines(instr) {
-				return
-			}
-			visit(instr)
-		}
-		if instr == start {
-			after = true
-		}
-	}
-	seen := map[*ssa.BasicBlock]bool{}
-	queue := append([]*ssa.BasicBlock(nil), start.Block().Succs...)
-	for len(queue) > 0 {
-		blk := queue[0]
-		queue = queue[1:]
-		if seen[blk] {
-			continue
-		}
-		seen[blk] = true
-		redefined := false
-		for _, instr := range blk.Instrs {
-			if redefined = defines(instr); redefined {
-				break
-			}
-			if instr != start {
-				visit(instr)
-			}
-		}
-		if !redefined {
-			queue = append(queue, blk.Succs...)
 		}
 	}
 }

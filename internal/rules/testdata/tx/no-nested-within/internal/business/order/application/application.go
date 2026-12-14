@@ -3,6 +3,7 @@ package application
 
 import (
 	"context"
+	"errors"
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/message/inbox"
@@ -122,4 +123,36 @@ func (a *Application) Either(ctx context.Context, id string, express bool) error
 		}
 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
 	})
+}
+
+// Batch opens a transaction on every turn of a loop.
+func (a *Application) Batch(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		order, err := domain.NewOrder(id)
+		if err != nil {
+			return err
+		}
+		if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil { // want `opens a transaction in a loop in Batch`
+			return err
+		}
+	}
+	return nil
+}
+
+// RetryConflict retries a rolled-back transaction on conflict and returns once it commits.
+func (a *Application) RetryConflict(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	for range 3 {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		err = a.tx.Within(ctx, func(ctx context.Context) error { // allowed: returns once committed, looping only on conflict
+			return a.orders.Save(ctx, order)
+		})
+		if !errors.Is(err, errConflict) {
+			return err
+		}
+	}
+	return errConflict
 }

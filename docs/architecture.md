@@ -348,8 +348,9 @@ that every go doc target exists in the known-symbol index. jimu has no
   (go-jimu/jimu#61).
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
-  roles, SSA and transaction regions are computed once per package and
-  shared.
+  roles, SSA, shared SSA dataflow primitives (dominator back-edge pruning,
+  `*ssa.Alloc` store redefinition kills, multi-hop value propagation) and
+  transaction regions are computed once per package and shared.
 - Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
   another directory, `off` disables it) by jimu version, rule set, the
   per-package slice of the project model (module, capabilities, components

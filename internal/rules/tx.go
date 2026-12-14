@@ -64,7 +64,7 @@ const txPrinciple = "one use case commits one aggregate in one transaction"
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
 	Kind:      KindDesign,
-	Checks:    "a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)`",
+	Checks:    "a use case opens one `Within`/`DoWithin` per execution path (a loop that continues after commit counts as many); work that commits on its own runs under `transaction.Detach(ctx)`",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -81,36 +81,118 @@ var noNestedWithin = Rule{
 				})
 			}
 		}
-		for _, open := range sequentialOpens(r) {
-			rep.report(open.Pos(), callName(calleeFunc(open.Common()))+" opens a second transaction in "+open.Parent().Name(), Guidance{
+		reportRepeatedOpens(rep, r)
+	}),
+}
+
+func reportRepeatedOpens(rep *reporter, r *txRegions) {
+	topOpens := map[ssa.CallInstruction]bool{}
+	fns := map[*ssa.Function]bool{}
+	for _, region := range r.Regions {
+		if region.Kind == txOpens && firstCtx(region.Open.Common(), nil) != ctxDetached {
+			topOpens[region.Open] = true
+			fns[region.Open.Parent()] = true
+		}
+	}
+	for _, fn := range r.SSA.SrcFuncs {
+		if !fns[fn] {
+			continue
+		}
+		opens := newPathCounter(func(call ssa.CallInstruction) bool {
+			return topOpens[call]
+		}, func(instr ssa.Instruction) *ssa.Function {
+			call, ok := instr.(ssa.CallInstruction)
+			if !ok || topOpens[call] {
+				return nil
+			}
+			if kind, _, _ := txCallback(call); kind != 0 {
+				return nil
+			}
+			callee, _ := funcValue(call.Common().Value)
+			if call.Common().IsInvoke() || callee == nil || !followsIn(r.SSA.Pkg, callee) {
+				return nil
+			}
+			return callee
+		})
+		for _, open := range opens.Repeats(fn) {
+			if opens.Looped(open) && isRetryOpen(open) {
+				continue
+			}
+			found := callName(calleeFunc(open.Common())) + " opens a second transaction in " + fn.Name()
+			if opens.Looped(open) {
+				found = callName(calleeFunc(open.Common())) + " opens a transaction in a loop in " + fn.Name()
+			}
+			rep.report(open.Pos(), found, Guidance{
 				Design:    "The function holds two units of work, so it is two use cases or one aggregate split across transactions",
 				Principle: txPrinciple,
 				Change:    "Merge the writes into the first callback, or split the use case so each one commits one aggregate",
 			})
 		}
-	}),
+	}
 }
 
-func sequentialOpens(r *txRegions) []ssa.CallInstruction {
-	byFn := map[*ssa.Function][]ssa.CallInstruction{}
-	for _, region := range r.Regions {
-		if region.Kind == txOpens && firstCtx(region.Open.Common(), nil) != ctxDetached {
-			fn := region.Open.Parent()
-			byFn[fn] = append(byFn[fn], region.Open)
-		}
+func isRetryOpen(open ssa.CallInstruction) bool {
+	errVal := openErrValue(open)
+	if errVal == nil || errVal.Referrers() == nil {
+		return false
 	}
-	var out []ssa.CallInstruction
-	for _, opens := range byFn {
-		for _, b := range opens {
-			for _, a := range opens {
-				if a != b && runsBefore(a, b) {
-					out = append(out, b)
-					break
+	for _, ref := range *errVal.Referrers() {
+		switch ref := ref.(type) {
+		case *ssa.BinOp:
+			if !isNilConst(ref.X) && !isNilConst(ref.Y) {
+				continue
+			}
+			for _, use := range *ref.Referrers() {
+				br, ok := use.(*ssa.If)
+				if !ok || len(br.Block().Succs) < 2 {
+					continue
+				}
+				nilSucc := br.Block().Succs[0]
+				if ref.Op == token.NEQ {
+					nilSucc = br.Block().Succs[1]
+				}
+				if !reaches([]*ssa.BasicBlock{nilSucc}, open.Block()) {
+					return true
+				}
+			}
+		case *ssa.Call:
+			callee := calleeFunc(&ref.Call)
+			if callee == nil || callee.Pkg() == nil || callee.Pkg().Path() != "errors" || callee.Name() != "Is" {
+				continue
+			}
+			for _, use := range *ref.Referrers() {
+				br, ok := use.(*ssa.If)
+				if ok && len(br.Block().Succs) >= 2 && !reaches([]*ssa.BasicBlock{br.Block().Succs[1]}, open.Block()) {
+					return true
 				}
 			}
 		}
 	}
-	return out
+	return false
+}
+
+func openErrValue(open ssa.CallInstruction) ssa.Value {
+	v := open.Value()
+	if v == nil {
+		return nil
+	}
+	if isErrorType(v.Type()) {
+		return v
+	}
+	if v.Referrers() == nil {
+		return nil
+	}
+	for _, ref := range *v.Referrers() {
+		if ex, ok := ref.(*ssa.Extract); ok && isErrorType(ex.Type()) {
+			return ex
+		}
+	}
+	return nil
+}
+
+func isNilConst(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil()
 }
 
 func runsBefore(a, b ssa.Instruction) bool {

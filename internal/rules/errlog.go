@@ -223,7 +223,7 @@ func kvKeys(imports map[string]string, args []ast.Expr, start int) []ast.Expr {
 var noLogAndReturn = Rule{
 	ID:        "log/no-log-and-return-or-silent-drop",
 	Kind:      KindStyle,
-	Checks:    "a path through a function logs an error or returns it: one that returns the error, or a call's result made from it, leaves logging to the caller that handles it, and one that handles the error, logging it and returning another result, logs it there; best-effort handlers that swallow an error log it",
+	Checks:    "a path through a function logs an error or returns it: one that returns the error, or a call's result wrapped from it across any depth of calls, leaves logging to the caller that handles it, and one that handles the error, logging it and returning another result, logs it there; best-effort handlers that swallow an error log it",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -318,25 +318,17 @@ func loggedErrors(args []ssa.Value) []ssa.Value {
 	return out
 }
 
-// returnedAfter reports whether a return that the log call reaches returns e, or a call's result made from it.
+// returnedAfter reports whether a return that the log call reaches returns e or any value wrapped from it.
 func returnedAfter(log ssa.CallInstruction, e ssa.Value) bool {
-	if e.Referrers() == nil {
-		return false
-	}
 	reached := reachableBlocks(log.Block())
-	for _, ref := range *e.Referrers() {
-		switch ref := ref.(type) {
-		case *ssa.Return:
-			if reached[ref.Block()] {
+	for v := range propagatedValues(e) {
+		refs := v.Referrers()
+		if refs == nil {
+			continue
+		}
+		for _, ref := range *refs {
+			if ret, ok := ref.(*ssa.Return); ok && reached[ret.Block()] {
 				return true
-			}
-		case *ssa.Call:
-			if ref.Referrers() != nil {
-				for _, r := range *ref.Referrers() {
-					if ret, ok := r.(*ssa.Return); ok && reached[ret.Block()] {
-						return true
-					}
-				}
 			}
 		}
 	}

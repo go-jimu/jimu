@@ -123,3 +123,17 @@ func (a *Application) Reopen(ctx context.Context, events Events, order *domain.O
 	}
 	return events.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
 }
+
+// DispatchBeforeSave dispatches events before saving the aggregate inside the same transaction.
+func (a *Application) DispatchBeforeSave(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.dispatcher.DispatchAll(ctx, order.Events.Drain()); err != nil { // want `DispatchAll runs before Save in the transaction`
+			return err
+		}
+		return a.orders.Save(ctx, order)
+	})
+}

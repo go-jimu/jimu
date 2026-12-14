@@ -27,3 +27,12 @@ func withTags(order *domain.Order, tags map[string]string) *orderDO {
 	data.Tags = tags // allowed: a function also taking plain values is no mapping
 	return data
 }
+
+func orderToDOClonedAfterRead(order *domain.Order) *orderDO {
+	lines := order.Lines
+	lines = slices.Clone(lines)
+	return &orderDO{
+		ID:    order.ID,
+		Lines: lines, // allowed: reassigned with a cloned slice before returning
+	}
+}
