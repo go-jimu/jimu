@@ -13,16 +13,16 @@ import (
 var noBareGoroutineInBusiness = Rule{
 	ID:        "wiring/no-bare-goroutine-in-business",
 	Kind:      KindDesign,
-	Checks:    "business packages (`internal/business/*`, test support packages exempt) run asynchronous work through `event`, `outbox`, `task` or supervised `lifecycle` components in `internal/pkg/runtime`, leaving `go` statements to `internal/pkg/runtime` and `cmd`",
+	Checks:    "`domain` and `application` packages (`*test` support packages exempt) run asynchronous work through `event`, `outbox`, `task` or supervised `lifecycle` components in `internal/pkg/runtime`, leaving `go` statements to `infrastructure`, `internal/pkg/runtime` and `cmd`",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSyntax,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("wiring/no-bare-goroutine-in-business", "Business packages leave goroutine supervision to runtime components.", checkNoBareGoroutine),
+	Analyzer:  customRule("wiring/no-bare-goroutine-in-business", "Domain and application packages leave goroutine supervision to runtime components.", checkNoBareGoroutine),
 }
 
 func checkNoBareGoroutine(pass *analysis.Pass, _ *project.Model, role project.Role) {
-	if role.Area != project.AreaBusiness || isTestSupport(pass.Pkg) {
+	if role.Area != project.AreaBusiness || (role.Layer != project.LayerDomain && role.Layer != project.LayerApplication) || isTestSupport(pass.Pkg) {
 		return
 	}
 	for _, f := range productionFiles(pass) {
@@ -148,7 +148,7 @@ func implementsEither(t types.Type, iface *types.Interface) bool {
 var noManualSpanInBusiness = Rule{
 	ID:        "obs/no-manual-span-in-business",
 	Kind:      KindDesign,
-	Checks:    "application and transport leave tracing to the runtime: `go.opentelemetry.io/otel/*` is imported in infrastructure and `internal/pkg/runtime` (`arch/domain-denylist` reports domain); test support packages (`*test`) are exempt",
+	Checks:    "application and transport leave tracing to the runtime: `go.opentelemetry.io/otel/*` is imported in infrastructure and `internal/pkg/runtime` (`arch/domain-denylist` reports domain; OTLP wire contracts under `go.opentelemetry.io/proto/*` are wire types); test support packages (`*test`) are exempt",
 	Severity:  SeverityError,
 	Mechanism: MechImport,
 	Cost:      CostSyntax,
@@ -156,7 +156,9 @@ var noManualSpanInBusiness = Rule{
 	Analyzer: importPolicy("obs/no-manual-span-in-business", "Application and transport leave tracing to the runtime.", exceptTestSupport([]importRow{
 		{
 			from: inLayer(project.LayerApplication, project.LayerTransport),
-			to:   toCategory(project.CatOTel),
+			to: func(_ Source, t Target) bool {
+				return t.Path == "go.opentelemetry.io/otel" || strings.HasPrefix(t.Path, "go.opentelemetry.io/otel/")
+			},
 			Guidance: Guidance{
 				Design:    "Business orchestration or transport handlers depend directly on the OpenTelemetry SDK, duplicating runtime spans and coupling business code to a telemetry library",
 				Principle: "infrastructure adapters and internal/pkg/runtime own tracing instrumentation while application and transport record business context through structured logs and observe contracts",

@@ -121,12 +121,20 @@ func unwrapAnnotate(info *types.Info, expr ast.Expr) (ast.Expr, []types.Type) {
 			continue
 		}
 		for _, a := range ac.Args {
+			if isFxSelfCall(info, a) {
+				continue
+			}
 			if t := fxAsTargetType(info, a); t != nil {
 				asTypes = append(asTypes, t)
 			}
 		}
 	}
 	return call.Args[0], asTypes
+}
+
+func isFxSelfCall(info *types.Info, expr ast.Expr) bool {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	return ok && isFxCall(calleeOf(info, call), "Self")
 }
 
 func fxAsTargetType(info *types.Info, expr ast.Expr) types.Type {
@@ -233,19 +241,18 @@ func extractBoundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr, see
 	case *ast.FuncLit:
 		body = e.Body
 	default:
-		if fn, ok := referencedFunc(pass.TypesInfo, e); ok && !seen[fn] {
-			seen[fn] = true
-			for _, fd := range funcDecls(files) {
-				if pass.TypesInfo.Defs[fd.Name] == fn {
-					body = fd.Body
-					break
-				}
+		if fn, ok := referencedFunc(pass.TypesInfo, e); ok {
+			orig := fn.Origin()
+			if !seen[orig] {
+				seen[orig] = true
+				body = localFuncBody(pass, files, orig)
 			}
 		}
 	}
 	if body == nil {
 		return nil
 	}
+	provenance := localVarTypes(pass.TypesInfo, body)
 	var out []types.Type
 	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -256,21 +263,128 @@ func extractBoundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr, see
 		if callee == nil {
 			return true
 		}
-		if handlerRegistration.MatchString(callee.Name()) {
+		fn, isFunc := callee.(*types.Func)
+		var orig *types.Func
+		if isFunc {
+			orig = fn.Origin()
+		}
+		registers := handlerRegistration.MatchString(callee.Name()) ||
+			(orig != nil && orig.Pkg() == pass.Pkg && helperRegisters(pass, files, orig, map[*types.Func]bool{}))
+		if registers {
 			for _, a := range call.Args {
-				ast.Inspect(a, func(node ast.Node) bool {
-					if e, ok := node.(ast.Expr); ok {
-						if t := pass.TypesInfo.TypeOf(e); t != nil {
-							out = append(out, t)
-						}
-					}
-					return true
-				})
+				out = append(out, exprAndProvenanceTypes(pass.TypesInfo, a, provenance)...)
 			}
+		}
+		if orig != nil && orig.Pkg() == pass.Pkg && !seen[orig] {
+			out = append(out, extractBoundTypes(pass, files, call.Fun, seen)...)
+		}
+		return true
+	})
+	return out
+}
+
+func localFuncBody(pass *analysis.Pass, files []*ast.File, fn *types.Func) *ast.BlockStmt {
+	for _, fd := range funcDecls(files) {
+		if pass.TypesInfo.Defs[fd.Name] == fn {
+			return fd.Body
+		}
+	}
+	return nil
+}
+
+func helperRegisters(pass *analysis.Pass, files []*ast.File, fn *types.Func, seen map[*types.Func]bool) bool {
+	orig := fn.Origin()
+	if seen[orig] {
+		return false
+	}
+	seen[orig] = true
+	body := localFuncBody(pass, files, orig)
+	if body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
 			return true
 		}
-		if fn, ok := callee.(*types.Func); ok && fn.Pkg() == pass.Pkg && !seen[fn] {
-			out = append(out, extractBoundTypes(pass, files, call.Fun, seen)...)
+		callee := calleeOf(pass.TypesInfo, call)
+		if callee == nil {
+			return true
+		}
+		if handlerRegistration.MatchString(callee.Name()) {
+			found = true
+			return false
+		}
+		if sub, ok := callee.(*types.Func); ok && sub.Pkg() == pass.Pkg && helperRegisters(pass, files, sub, seen) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func localVarTypes(info *types.Info, body *ast.BlockStmt) map[*types.Var][]types.Type {
+	out := map[*types.Var][]types.Type{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch s := n.(type) {
+		case *ast.AssignStmt:
+			if len(s.Lhs) == len(s.Rhs) {
+				for i, lhs := range s.Lhs {
+					recordVarProvenance(info, lhs, s.Rhs[i], out)
+				}
+			} else if len(s.Rhs) == 1 {
+				for _, lhs := range s.Lhs {
+					recordVarProvenance(info, lhs, s.Rhs[0], out)
+				}
+			}
+		case *ast.ValueSpec:
+			if len(s.Names) == len(s.Values) {
+				for i, name := range s.Names {
+					recordVarProvenance(info, name, s.Values[i], out)
+				}
+			} else if len(s.Values) == 1 {
+				for _, name := range s.Names {
+					recordVarProvenance(info, name, s.Values[0], out)
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func recordVarProvenance(info *types.Info, lhs ast.Expr, rhs ast.Expr, out map[*types.Var][]types.Type) {
+	id, ok := ast.Unparen(lhs).(*ast.Ident)
+	if !ok {
+		return
+	}
+	v, ok := info.Defs[id].(*types.Var)
+	if !ok {
+		v, ok = info.Uses[id].(*types.Var)
+		if !ok {
+			return
+		}
+	}
+	out[v] = append(out[v], exprAndProvenanceTypes(info, rhs, out)...)
+}
+
+func exprAndProvenanceTypes(info *types.Info, expr ast.Expr, provenance map[*types.Var][]types.Type) []types.Type {
+	var out []types.Type
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if id, ok := node.(*ast.Ident); ok {
+			if v, ok := info.Uses[id].(*types.Var); ok {
+				out = append(out, provenance[v]...)
+			}
+		}
+		if e, ok := node.(ast.Expr); ok {
+			if t := info.TypeOf(e); t != nil {
+				out = append(out, t)
+			}
 		}
 		return true
 	})

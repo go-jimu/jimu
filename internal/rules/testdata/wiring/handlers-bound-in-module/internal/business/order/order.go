@@ -32,6 +32,7 @@ var Module = fx.Module(
 		consumer.NewExpiries,  // want `consumer.NewExpiries is provided, and no fx.Invoke passes its handler`
 		http.NewOrderClient,   // allowed: a generated client calls a service, though it has the methods of its handler
 		fx.Annotate(http.NewHandler, fx.As(new(orderv1connect.OrderServiceHandler))), // allowed: bound through the interface via fx.As
+		fx.Annotate(reaction.NewReceipts, fx.As(fx.Self())),                         // allowed: wrapped locally and registered via generic bind helper
 		newBundle, // allowed: fx.Out field bound via fx.In helper
 	),
 	bindings,

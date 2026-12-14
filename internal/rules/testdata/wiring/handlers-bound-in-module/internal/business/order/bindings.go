@@ -1,6 +1,9 @@
 package order
 
 import (
+	"context"
+
+	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/message"
 	"github.com/go-jimu/components/task"
@@ -15,6 +18,10 @@ import (
 var bindings = fx.Options(
 	fx.Invoke(func(relay *outbox.Outbox, invoicing *reaction.Invoicing) error {
 		return outbox.Bind(relay, invoicing.Name(), invoicing.Handle)
+	}),
+	fx.Invoke(func(relay *outbox.Outbox, receipts *reaction.Receipts) error {
+		adapter := reaction.NewReceiptAdapter(receipts)
+		return bindEvent(relay, "order.receipts", adapter.Handle)
 	}),
 	fx.Invoke(func(payloads *message.PayloadRegistry, sub message.Subscriber, payments *consumer.Payments) error {
 		return message.Bind(payloads, sub, payments.Handle)
@@ -46,4 +53,8 @@ func registerBundle(in bundleIn) {
 
 func registerHelper(handler *http.Handler) {
 	orderv1connect.RegisterOrderServiceHandler(handler)
+}
+
+func bindEvent[E event.Event](relay *outbox.Outbox, name string, handle func(context.Context, E) error) error {
+	return outbox.Bind(relay, name, handle)
 }

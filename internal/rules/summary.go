@@ -21,6 +21,7 @@ type funcSummary struct {
 	HasExternalEffect bool   `json:"has_external_effect,omitempty"`
 	CallsExternalIO   bool   `json:"calls_external_io,omitempty"`
 	RecordsEvents     bool   `json:"records_events,omitempty"`
+	DrainsEvents      bool   `json:"drains_events,omitempty"`
 	TxCtxParams       uint64 `json:"tx_ctx_params,omitempty"`
 	MutatesParams     uint64 `json:"mutates_params,omitempty"`
 }
@@ -148,6 +149,7 @@ func summarizeFunc(pkg *ssa.Package, fn *ssa.Function, local map[*ssa.Function]f
 		if sub, ok := local[anon]; ok {
 			sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
 			sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
+			sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 		}
 	}
 	return sum
@@ -203,6 +205,9 @@ func foldCallSummary(
 	if isSymbol(callee, "event.Events.Add", "event.Collection.Add") {
 		sum.RecordsEvents = true
 	}
+	if isSymbol(callee, "event.Events.Drain", "event.Collection.Drain") || (callee != nil && callee.Name() == "Drain" && isEventSliceResult(callee.Signature().Results())) {
+		sum.DrainsEvents = true
+	}
 	if isSymbol(callee, "task.Enqueuer.Enqueue", "message.Publisher.Publish") {
 		sum.HasExternalEffect = true
 		sum.CallsExternalIO = true
@@ -247,6 +252,7 @@ func foldNestedTxSummary(sum *funcSummary, sub funcSummary, inCycle bool, direct
 	sum.MarksDone = sum.MarksDone || sub.MarksDone
 	sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
 	sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
+	sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 	if sub.Saves >= 2 || (sub.Saves == 1 && inCycle) {
 		*loopedSave = true
 	} else if sub.Saves == 1 {
@@ -271,6 +277,7 @@ func foldCalleeSummary(
 	sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
 	sum.CallsExternalIO = sum.CallsExternalIO || sub.CallsExternalIO
 	sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
+	sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 	if sub.Saves >= 2 || (sub.Saves == 1 && inCycle) {
 		*loopedSave = true
 	} else if sub.Saves == 1 {
@@ -330,4 +337,17 @@ func directIO(fn *types.Func) bool {
 		return false
 	}
 	return true
+}
+
+func isEventSliceResult(res *types.Tuple) bool {
+	for i := range res.Len() {
+		t := types.Unalias(res.At(i).Type())
+		if sl, ok := t.(*types.Slice); ok && isEventType(sl.Elem()) {
+			return true
+		}
+		if isEventType(t) {
+			return true
+		}
+	}
+	return false
 }

@@ -21,6 +21,9 @@ func regionRule(id, doc string, check regionCheck) func(*project.Model) *analysi
 			Doc:      doc,
 			Requires: []*analysis.Analyzer{txRegionAnalyzer},
 			Run: func(pass *analysis.Pass) (any, error) {
+				if isTestSupport(pass.Pkg) {
+					return nil, nil
+				}
 				regions, ok := pass.ResultOf[txRegionAnalyzer].(*txRegions)
 				if !ok || regions == nil {
 					return nil, nil
@@ -143,70 +146,6 @@ func reportRepeatedOpens(rep *reporter, r *txRegions) {
 			})
 		}
 	}
-}
-
-func isRetryOpen(open ssa.CallInstruction) bool {
-	errVal := openErrValue(open)
-	if errVal == nil || errVal.Referrers() == nil {
-		return false
-	}
-	for _, ref := range *errVal.Referrers() {
-		switch ref := ref.(type) {
-		case *ssa.BinOp:
-			if !isNilConst(ref.X) && !isNilConst(ref.Y) {
-				continue
-			}
-			for _, use := range *ref.Referrers() {
-				br, ok := use.(*ssa.If)
-				if !ok || len(br.Block().Succs) < 2 {
-					continue
-				}
-				nilSucc := br.Block().Succs[0]
-				if ref.Op == token.NEQ {
-					nilSucc = br.Block().Succs[1]
-				}
-				if !reaches([]*ssa.BasicBlock{nilSucc}, open.Block()) {
-					return true
-				}
-			}
-		case *ssa.Call:
-			callee := calleeFunc(&ref.Call)
-			if callee == nil || callee.Pkg() == nil || callee.Pkg().Path() != "errors" || callee.Name() != "Is" {
-				continue
-			}
-			for _, use := range *ref.Referrers() {
-				br, ok := use.(*ssa.If)
-				if ok && len(br.Block().Succs) >= 2 && !reaches([]*ssa.BasicBlock{br.Block().Succs[1]}, open.Block()) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func openErrValue(open ssa.CallInstruction) ssa.Value {
-	v := open.Value()
-	if v == nil {
-		return nil
-	}
-	if isErrorType(v.Type()) {
-		return v
-	}
-	if v.Referrers() == nil {
-		return nil
-	}
-	for _, ref := range *v.Referrers() {
-		if ex, ok := ref.(*ssa.Extract); ok && isErrorType(ex.Type()) {
-			return ex
-		}
-	}
-	return nil
-}
-
-func isNilConst(v ssa.Value) bool {
-	c, ok := v.(*ssa.Const)
-	return ok && c.IsNil()
 }
 
 func runsBefore(a, b ssa.Instruction) bool {

@@ -55,3 +55,9 @@ func (a *Application) HandleUnguarded(ctx context.Context, messageID string, ord
 		return a.orders.Save(ctx, order) // want `domain.Repository.Save runs after inbox.JoinTx without checking its duplicate result`
 	})
 }
+
+// Once forwards a caller's callback to inbox.JoinTx so callers run it inside their own Within.
+func Once(ctx context.Context, ib *inbox.Inbox, consumer, messageID string, fn func(context.Context) error) (bool, error) {
+	dup, err := ib.JoinTx(ctx, consumer, messageID, fn) // allowed: forwarding combinator
+	return !dup, err
+}

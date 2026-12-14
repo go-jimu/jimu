@@ -20,7 +20,7 @@ high-value contract and design rules (go-jimu/jimu#65).
   transaction callback and guards subsequent writes behind the `duplicate`
   result.
 - Added: `wiring/no-bare-goroutine-in-business` keeps unsupervised `go`
-  statements out of `internal/business/*` production code.
+  statements out of business `domain` and `application` production code.
 - Added: `lifecycle/contract-shape` ensures lifecycle components implement
   `lifecycle.Service` or `lifecycle.Runner` exclusively and leave goroutine
   startup out of `New*` constructors.

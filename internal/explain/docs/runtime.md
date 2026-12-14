@@ -30,9 +30,10 @@ through structured logs (`log/slog`) and `observe.Observer`.
 
 ## wiring/no-bare-goroutine-in-business
 
-A bare `go` statement inside `internal/business` runs outside `lifecycle.Group`,
-so shutdown drops in-flight work, panics crash the process and retries vanish.
-Is this work a reaction to a committed event, a deferred job or a process-wide
-background loop? Move event reactions to `event`/`outbox`, deferred work to
-`task`, and supervised loops to a `lifecycle.Runner` or `lifecycle.Service`
-under `internal/pkg/runtime`.
+A bare `go` statement inside `domain` or `application` runs outside
+`lifecycle.Group`, so shutdown drops in-flight work, panics crash the process
+and retries vanish. Is this work a reaction to a committed event, a deferred
+job, an I/O stream adapter or a process-wide background loop? Move event
+reactions to `event`/`outbox`, deferred work to `task`, protocol stream pumps
+to `infrastructure` and supervised loops to a `lifecycle.Runner` or
+`lifecycle.Service` under `internal/pkg/runtime`.

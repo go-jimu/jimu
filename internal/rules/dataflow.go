@@ -90,8 +90,8 @@ func ssaFuncOf(s *buildssa.SSA, fn *types.Func) *ssa.Function {
 	return nil
 }
 
-// propagatedValues returns every SSA value derived from root across calls, extracts, interface conversions, slices, alloc stores and non-loop phis.
-func propagatedValues(root ssa.Value) map[ssa.Value]bool {
+// propagatedErrorValues returns every error-carrying SSA value derived from root across error-returning calls, extracts, interface conversions, slices, alloc stores and non-loop phis.
+func propagatedErrorValues(root ssa.Value) map[ssa.Value]bool {
 	out := map[ssa.Value]bool{root: true}
 	queue := []ssa.Value{root}
 	enqueue := func(v ssa.Value) {
@@ -110,21 +110,29 @@ func propagatedValues(root ssa.Value) map[ssa.Value]bool {
 		for _, ref := range *refs {
 			switch ref := ref.(type) {
 			case *ssa.Call:
-				if ref.Call.Value != cur {
+				if ref.Call.Value != cur && carriesErrorType(ref.Type()) {
 					enqueue(ref)
 				}
 			case *ssa.Extract:
-				enqueue(ref)
+				if carriesErrorType(ref.Type()) {
+					enqueue(ref)
+				}
 			case *ssa.MakeInterface:
-				enqueue(ref)
+				if carriesErrorType(ref.Type()) {
+					enqueue(ref)
+				}
 			case *ssa.ChangeInterface:
-				enqueue(ref)
+				if carriesErrorType(ref.Type()) {
+					enqueue(ref)
+				}
 			case *ssa.ChangeType:
-				enqueue(ref)
+				if carriesErrorType(ref.Type()) {
+					enqueue(ref)
+				}
 			case *ssa.Slice:
 				enqueue(ref)
 			case *ssa.Phi:
-				if !phiFromLoop(ref) {
+				if !phiFromLoop(ref) && carriesErrorType(ref.Type()) {
 					enqueue(ref)
 				}
 			case *ssa.Store:
@@ -139,13 +147,34 @@ func propagatedValues(root ssa.Value) map[ssa.Value]bool {
 					}
 				}
 			case *ssa.UnOp:
-				if ref.Op == token.MUL && ref.X == cur {
+				if ref.Op == token.MUL && ref.X == cur && carriesErrorType(ref.Type()) {
 					enqueue(ref)
 				}
 			}
 		}
 	}
 	return out
+}
+
+func carriesErrorType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	errIface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	if isErrorType(t) || types.Implements(t, errIface) {
+		return true
+	}
+	if tup, ok := t.(*types.Tuple); ok {
+		for i := range tup.Len() {
+			if carriesErrorType(tup.At(i).Type()) {
+				return true
+			}
+		}
+	}
+	if n := namedTypeOf(t); n != nil && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/samber/oops" {
+		return true
+	}
+	return false
 }
 
 func phiFromLoop(phi *ssa.Phi) bool {

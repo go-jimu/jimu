@@ -156,3 +156,23 @@ func (a *Application) RetryConflict(ctx context.Context, id string) error {
 	}
 	return errConflict
 }
+
+// RetryCombined retries on either of two transient errors combined with ||.
+func (a *Application) RetryCombined(ctx context.Context, id string) error {
+	errA := errors.New("a")
+	errB := errors.New("b")
+	for attempt := range 3 {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		err = a.tx.Within(ctx, func(ctx context.Context) error { // allowed: returns once committed, looping only on errA or errB
+			return a.orders.Save(ctx, order)
+		})
+		retryable := errors.Is(err, errA) || errors.Is(err, errB)
+		if !retryable || attempt == 2 {
+			return err
+		}
+	}
+	return errA
+}

@@ -318,18 +318,20 @@ func loggedErrors(args []ssa.Value) []ssa.Value {
 	return out
 }
 
-// returnedAfter reports whether a return that the log call reaches returns e or any value wrapped from it.
+// returnedAfter reports whether a return that the log call reaches returns e or any error value wrapped from it.
 func returnedAfter(log ssa.CallInstruction, e ssa.Value) bool {
 	reached := reachableBlocks(log.Block())
-	for v := range propagatedValues(e) {
-		refs := v.Referrers()
-		if refs == nil {
+	derived := propagatedErrorValues(e)
+	for blk := range reached {
+		if len(blk.Instrs) == 0 {
 			continue
 		}
-		for _, ref := range *refs {
-			if ret, ok := ref.(*ssa.Return); ok && reached[ret.Block()] {
-				return true
-			}
+		ret, ok := blk.Instrs[len(blk.Instrs)-1].(*ssa.Return)
+		if !ok || len(ret.Results) == 0 {
+			continue
+		}
+		if derived[ret.Results[len(ret.Results)-1]] {
+			return true
 		}
 	}
 	return false

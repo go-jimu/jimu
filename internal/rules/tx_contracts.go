@@ -141,7 +141,7 @@ func spawnsWithTxCtx(args []ssa.Value, tx map[ssa.Value]bool) bool {
 var dispatchRecordedEvents = Rule{
 	ID:        "outbox/dispatch-recorded-events",
 	Kind:      KindDesign,
-	Checks:    "when a function calls an event-recording method on an aggregate (a domain method that directly or transitively calls `event.Events.Add` or `event.Collection.Add`) and saves that aggregate with `Save`, the transaction also dispatches its events (`DispatchAll` or `Dispatch`)",
+	Checks:    "when a function calls an event-recording method on an aggregate (a domain method that directly or transitively calls `event.Events.Add` or `event.Collection.Add`) and saves that aggregate with `Save`, the transaction also dispatches or drains its events (`DispatchAll`, `Dispatch` or `Drain`), or returns the recorded events to its caller",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -155,11 +155,11 @@ var dispatchRecordedEvents = Rule{
 			Change:    "Call dispatcher.DispatchAll(ctx, agg.Events.Drain()) inside the same transaction callback right after Save",
 		}
 		for _, fn := range r.SSA.SrcFuncs {
-			if fn.Parent() != nil {
+			if fn.Parent() != nil || isEventSliceResult(fn.Signature.Results()) {
 				continue
 			}
 			saves, dispatches := saveAndDispatchSites(fn)
-			if len(saves) == 0 || len(dispatches) > 0 || dispatchesViaSummary(fn, r.Summaries) {
+			if len(saves) == 0 || len(dispatches) > 0 || dispatchesOrDrainsViaSummary(fn, r.Summaries) {
 				continue
 			}
 			recordedTypes := recordedAggregateTypes(m, fn, r.Summaries)
@@ -177,15 +177,21 @@ var dispatchRecordedEvents = Rule{
 	}),
 }
 
-func dispatchesViaSummary(fn *ssa.Function, summaries *funcSummaries) bool {
+func dispatchesOrDrainsViaSummary(fn *ssa.Function, summaries *funcSummaries) bool {
 	found := false
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
 		eachCall(f, func(call ssa.CallInstruction) {
-			if callee := calleeFunc(call.Common()); callee != nil {
-				if sub, ok := summaries.of(callee); ok && sub.Dispatches {
-					found = true
-				}
+			callee := calleeFunc(call.Common())
+			if callee == nil {
+				return
+			}
+			if isSymbol(callee, "event.Events.Drain", "event.Collection.Drain") || (callee.Name() == "Drain" && isEventSliceResult(callee.Signature().Results())) {
+				found = true
+				return
+			}
+			if sub, ok := summaries.of(callee); ok && (sub.Dispatches || sub.DrainsEvents) {
+				found = true
 			}
 		})
 		for _, anon := range f.AnonFuncs {
@@ -321,6 +327,9 @@ var joinTxInsideTx = Rule{
 				if !isJoinTxCall(callee) {
 					return
 				}
+				if forwardsCallbackParam(call.Common()) {
+					return
+				}
 				if r.RegionOf(call) == nil {
 					rep.report(call.Pos(), siteName(call.Common())+" runs outside a transaction callback", Guidance{
 						Design: "JoinTx records the inbox entry on the caller's active transaction and returns ErrNoTransaction without one",
@@ -336,6 +345,16 @@ var joinTxInsideTx = Rule{
 
 func isJoinTxCall(callee *types.Func) bool {
 	return isSymbol(callee, "inbox.Inbox.JoinTx") || (callee != nil && restated(callee) == txJoins)
+}
+
+func forwardsCallbackParam(common *ssa.CallCommon) bool {
+	for i := len(common.Args) - 1; i >= 0; i-- {
+		if sig, ok := common.Args[i].Type().Underlying().(*types.Signature); ok && sig.Params().Len() > 0 && isContext(sig.Params().At(0).Type()) {
+			_, isParam := common.Args[i].(*ssa.Parameter)
+			return isParam
+		}
+	}
+	return false
 }
 
 func checkGuardedWritesAfterJoinTx(rep *reporter, call ssa.CallInstruction, summaries *funcSummaries) {

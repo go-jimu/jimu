@@ -94,3 +94,20 @@ func (c *Counter) DeepWrapped(ctx context.Context) error {
 }
 
 func wrap(err error) error { return err }
+
+// Sanitize logs the internal error and returns a non-error outcome with nil error.
+func (c *Counter) Sanitize(ctx context.Context) (string, error) {
+	err := c.store(ctx)
+	if err != nil {
+		c.logger.WarnContext(ctx, "store unreachable", logging.Error(err)) // allowed: returns nil error and only maps err to a non-error status
+		return classify(err), nil
+	}
+	return "ok", nil
+}
+
+func classify(err error) string {
+	if errors.Is(err, errBehind) {
+		return "behind"
+	}
+	return "unavailable"
+}

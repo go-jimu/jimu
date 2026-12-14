@@ -55,3 +55,15 @@ func (a *Application) PlaceDropped(ctx context.Context, id string) error {
 		return a.orders.Save(ctx, order) // want `domain.Order is saved after recording Domain Events without dispatching them`
 	})
 }
+
+// PlaceReturningEvents saves an order and hands its drained events back to its caller.
+func (a *Application) PlaceReturningEvents(ctx context.Context, id string) ([]event.Event, error) {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.orders.Save(ctx, order); err != nil { // allowed: caller receives the drained events
+		return nil, err
+	}
+	return order.Events.Drain(), nil
+}
