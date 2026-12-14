@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	cacheFormat    = "jimu-lint-cache-v1"
+	cacheFormat    = "jimu-lint-cache-v2"
 	cacheTrimEvery = 24 * time.Hour
 	cacheKeepFor   = 5 * 24 * time.Hour
 	cacheTouchAge  = time.Hour
@@ -46,10 +46,7 @@ func openStore(cfg Config, pl *plan, mode project.Mode, m *project.Model) *store
 	if cfg.CacheDir == "" || cfg.Version == "" || !pl.cacheable() {
 		return nil
 	}
-	model, err := m.Fingerprint()
-	if err != nil {
-		return nil
-	}
+	model := m.PackageFingerprint()
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, model)
 	for _, id := range pl.ruleIDs() {

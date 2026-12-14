@@ -77,7 +77,7 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 	units := make([]*unit, len(l.Units))
 	keys := make([]string, len(l.Units))
 	misses := map[string]int{}
-	h := newHasher()
+	h := newHasher(pl.model)
 	for i, pkg := range l.Units {
 		units[i] = &unit{pkg: pkg, results: map[*analysis.Analyzer]any{}}
 		if st != nil {

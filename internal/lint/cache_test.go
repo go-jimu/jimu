@@ -218,3 +218,32 @@ func TestEntriesUnusedForDaysAreTrimmed(t *testing.T) {
 		t.Errorf("after six idle days: cached %q, analysed %q; want the entries trimmed", res.Cached, rec.packages())
 	}
 }
+
+func TestEditingArtifactsOrUnrelatedImportsKeepsPackageCache(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"README.md":                   "# Service\n",
+		"configs/server/defaults.yml": "server:\n  addr: :8080\n",
+	})
+	runCached(t, dir, cache, &recorder{})
+	writeFiles(t, dir, map[string]string{
+		"README.md":                   "# Service\n\n## New Section\n",
+		"configs/server/defaults.yml": "server:\n  addr: :9090\n",
+	})
+	rec := &recorder{}
+	res := runCached(t, dir, cache, rec)
+	if len(rec.packages()) != 0 || !slices.Equal(res.Cached, []string{pkgA, pkgB, pkgC}) {
+		t.Errorf("after editing artifacts: analysed %q, cached %q; want all packages cached", rec.packages(), res.Cached)
+	}
+	writeFiles(t, dir, map[string]string{
+		"internal/business/c/domain/c.go": "package domain\n\nimport \"strings\"\n\nfunc LegacyC() { _ = strings.TrimSpace(\"x\") }\n",
+	})
+	rec = &recorder{}
+	res = runCached(t, dir, cache, rec)
+	if got := rec.packages(); !slices.Equal(got, []string{pkgC}) {
+		t.Errorf("after adding an unrelated import in c: analysed %q, want only c", got)
+	}
+	if !slices.Equal(res.Cached, []string{pkgA, pkgB}) {
+		t.Errorf("after adding an unrelated import in c: cached %q, want a and b", res.Cached)
+	}
+}

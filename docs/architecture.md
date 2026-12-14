@@ -351,13 +351,18 @@ that every go doc target exists in the known-symbol index. jimu has no
   roles, SSA and transaction regions are computed once per package and
   shared.
 - Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
-  another directory, `off` disables it) by jimu version, rule set, project
-  model and the hash of the package's files and its dependencies (module
-  versions outside the service). A run lists packages first and parses and
-  type-checks only those the cache misses, so an unchanged run reads no
-  source and editing one package re-analyses it and its dependents.
-  Packages that fail to load are never cached; entries unused for five days
-  are deleted.
+  another directory, `off` disables it) by jimu version, rule set, the
+  per-package slice of the project model (module, capabilities, components
+  v1 status, transaction adapter, generated-code root, context layout) and
+  the hash of the package's files and its dependencies (module versions,
+  dependency module paths and contract classifications of its imports).
+  Non-Go artifacts (`schema.sql`, patches, `defaults.yml`, `.proto`,
+  `README.md`) and unrelated packages' imports stay out of the per-package
+  key, so editing them never invalidates Go package cache entries. A run
+  lists packages first and parses and type-checks only those the cache
+  misses, so an unchanged run reads no source and editing one package
+  re-analyses it and its dependents. Packages that fail to load are never
+  cached; entries unused for five days are deleted.
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
@@ -450,8 +455,12 @@ too easily and a reviewer sees too rarely.
   (go-jimu/jimu#58, where an interface restated to pass one rule was
   reported by another). So `explain workflow` sends a disputed finding to
   an exemption.
-- Scope is a package, a file, a symbol or `table:<name>`. More hits than
-  `count` fail, so new violations in the same scope are not absorbed.
+- Scope is a package, a file, a symbol or `table:<name>`. Two entries for
+  the same rule cannot have duplicate or overlapping scopes (for example a
+  package and a file inside it). More hits than `count` fail so new
+  violations in the same scope are not absorbed, and fewer hits than
+  `count` also fail in a full run so `count` tightens as violations are
+  fixed.
 - A full run prints how many exemptions applied and fails on an entry that no
   longer matches anything.
 - After `until`, a PR touching the scope fails; other PRs warn. With
