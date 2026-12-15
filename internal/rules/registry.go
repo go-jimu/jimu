@@ -24,6 +24,7 @@ var registry = []Rule{
 	noRawDBInBusiness,
 	appTransactorOnly,
 	noNestedWithin,
+	noWithinInLoop,
 	singleAggregatePerWithin,
 	noBackgroundCtxInWithin,
 	noGoroutineTxCtx,

@@ -14,7 +14,15 @@ high-value contract and design rules (go-jimu/jimu#65).
 - Added: `outbox/dispatch-recorded-events` reports saving an aggregate value
   after an event-recording method or factory ran on it, found through
   cross-package `RecordsEvents` summaries, while that value's events stay
-  undrained.
+  undrained. Draining the events and returning them hands them to the
+  caller; returning the aggregate does so no longer.
+- Added: `tx/no-within-in-loop` reports a transaction an application
+  function opens in a loop, directly or through a function that opens one on
+  the ctx it is given, in the package or in another. A retry written as a
+  loop is reported: the attempt moves into the callback of `retry.Do` or
+  `retry.DoValue` with `retry.WithErrors`, which counts once. A loop over
+  items that each commit alone moves to the transport handler or task
+  handler that calls the use case, or becomes one Domain Event for each item.
 - Added: `idempotency/no-local-write-in-do` reports local Repository `Save`
   calls inside `idempotency.Do` or `idempotency.Guard.Execute` callbacks,
   those in a transaction the callback opens included.
@@ -41,11 +49,9 @@ high-value contract and design rules (go-jimu/jimu#65).
   `ddd/convert-copy-mutable-fields` uses flow-sensitive SSA taint analysis so
   reassignments with `slices.Clone`/`maps.Clone`/`bytes.Clone` pass cleanly;
   `outbox/dispatch-inside-tx` checks `Save` runs before `DispatchAll`;
-  `tx/no-nested-within` reports a transaction opened in a loop, directly or
-  through a same-package function, and cross-package nested opens, and
-  follows `transaction.Detach(ctx)` into the function that opens the
-  transaction; an attempt that retries on a conflict moves into `retry.Do`
-  or `retry.DoValue`, whose callback counts once; `log/no-log-and-return-or-silent-drop`
+  `tx/no-nested-within` reports nested opens through a function of another
+  package and follows `transaction.Detach(ctx)` into the function that opens
+  the transaction; `log/no-log-and-return-or-silent-drop`
   traces multi-hop wrapped error returns; `tx/*`, `outbox/*` and
   `ddd/handler-single-delegation` resolve local function values, unexported
   same-package interfaces and cross-package function summaries.

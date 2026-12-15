@@ -69,7 +69,7 @@ const txPrinciple = "one use case commits one aggregate in one transaction"
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
 	Kind:      KindDesign,
-	Checks:    "a use case opens one `Within`/`DoWithin` per execution path, and one opened in a loop, directly or through a same-package function, counts as many; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; work that commits on its own runs under `transaction.Detach(ctx)`, at the call or in the function that opens its transaction",
+	Checks:    "a use case opens one `Within`/`DoWithin` per execution path, alone and inside another transaction callback, also through a function of another package that opens one on the ctx it is given; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; work that commits on its own runs under `transaction.Detach(ctx)`, at the call or in the function that opens its transaction; a transaction opened in a loop is `tx/no-within-in-loop`'s",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -100,71 +100,17 @@ var noNestedWithin = Rule{
 				}
 			}
 		}
-		reportRepeatedOpens(rep, r)
-	}),
-}
-
-func reportRepeatedOpens(rep *reporter, r *txRegions) {
-	topOpens := map[ssa.CallInstruction]bool{}
-	direct := map[*ssa.Function]bool{}
-	for _, region := range r.Regions {
-		if region.Kind == txOpens && firstCtx(region.Open.Common(), nil) != ctxDetached {
-			topOpens[region.Open] = true
-			direct[region.Open.Parent()] = true
-		}
-	}
-	if len(topOpens) == 0 {
-		return
-	}
-	for _, fn := range r.SSA.SrcFuncs {
-		if strings.HasSuffix(rep.pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
-			continue
-		}
-		opens := newPathCounter(func(call ssa.CallInstruction) bool {
-			return topOpens[call]
-		}, func(instr ssa.Instruction) []*ssa.Function {
-			call, ok := instr.(ssa.CallInstruction)
-			if !ok || topOpens[call] {
-				return nil
-			}
-			if kind, _ := txCallbacks(call); kind != 0 {
-				return nil
-			}
-			out := retryCallbacks(call)
-			for _, t := range resolveCallTargets(call, r.SSA.Pkg) {
-				out = append(out, t.Fn)
-			}
-			return out
-		})
-		for _, open := range opens.Repeats(fn) {
-			found := callName(calleeFunc(open.Common())) + " opens a second transaction in " + fn.Name()
-			switch {
-			case opens.Looped(open):
-				found = callName(calleeFunc(open.Common())) + " opens a transaction in a loop in " + fn.Name()
-			case !direct[fn]:
+		for _, o := range repeatedOpens(pass, r) {
+			if o.Looped || !o.Direct {
 				continue
 			}
-			rep.report(open.Pos(), found, Guidance{
+			rep.report(o.Open.Pos(), callName(calleeFunc(o.Open.Common()))+" opens a second transaction in "+o.In.Name(), Guidance{
 				Design:    "The function holds two units of work, so it is two use cases or one aggregate split across transactions",
 				Principle: txPrinciple,
-				Change:    "Merge the writes into the first callback, or split the use case so each one commits one aggregate; an attempt that retries on a conflict runs in retry.Do",
+				Change:    "Merge the writes into the first callback, or split the use case so each one commits one aggregate",
 			})
 		}
-	}
-}
-
-// retryCallbacks returns the functions retry.Do or retry.DoValue runs when call is one: an attempt runs in place, once on the path that commits.
-func retryCallbacks(call ssa.CallInstruction) []*ssa.Function {
-	if !isSymbol(calleeFunc(call.Common()), "retry.Do", "retry.DoValue") {
-		return nil
-	}
-	var out []*ssa.Function
-	for _, arg := range call.Common().Args {
-		for _, rf := range resolveFuncValues(arg) {
-			out = append(out, rf.Fn)
-		}
-	}
-	return out
+	}),
 }
 
 func runsBefore(a, b ssa.Instruction) bool {

@@ -48,13 +48,9 @@ transport handler holding the `Transactor` is `ddd/transport-thin-adapter`.
 ## tx/no-nested-within
 
 A second `Within` in one use case, directly or through a helper, blurs the
-commit point, and a `Within` in a loop commits once for each turn. Is the
-inner work part of this aggregate's change, or a separate one? Fold it into
-the one callback, run work that commits on its own under
-`transaction.Detach(ctx)`, or split the use case. An attempt that runs again
-on `transaction.ErrConflict` is the callback of `retry.Do` with
-`retry.WithErrors(transaction.ErrConflict)`, which reads the aggregate and
-opens the transaction on each attempt.
+commit point. Is the inner work part of this aggregate's change, or a
+separate one? Fold it into the one callback, run work that commits on its
+own under `transaction.Detach(ctx)`, or split the use case.
 
 ```go
 // an audit record that commits even when the use case rolls back.
@@ -62,6 +58,37 @@ err := a.transactor.Within(transaction.Detach(ctx), func(ctx context.Context) er
 	return a.audit.Append(ctx, entry)
 })
 ```
+
+## tx/no-within-in-loop
+
+A `Within` in a loop of an application function commits once for each turn.
+Is the loop a retry, or a batch? An attempt that runs again on a conflict is
+the callback of `retry.Do`, which reads the aggregate and opens the
+transaction on each attempt and names the errors it retries on:
+
+```go
+err := retry.Do(ctx, func(ctx context.Context) error {
+	order, err := a.repository.Get(ctx, cmd.ID)
+	if err != nil {
+		return err
+	}
+	if err := order.Pay(); err != nil {
+		return err
+	}
+	return a.transactor.Within(ctx, func(ctx context.Context) error {
+		if err := a.repository.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+}, retry.WithErrors(transaction.ErrConflict))
+```
+
+In a batch each item is a use case of its own. The loop belongs to the
+caller: a transport handler or task handler calls the use case once for
+each item and decides what a failed item means for the rest. When the items
+follow from one change, the change dispatches a Domain Event for each and a
+must-run Event Handler commits each one.
 
 ## tx/single-aggregate-per-within
 

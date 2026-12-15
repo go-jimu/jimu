@@ -126,20 +126,6 @@ func (a *Application) Either(ctx context.Context, id string, express bool) error
 	})
 }
 
-// Batch opens a transaction on every turn of a loop.
-func (a *Application) Batch(ctx context.Context, ids []string) error {
-	for _, id := range ids {
-		order, err := domain.NewOrder(id)
-		if err != nil {
-			return err
-		}
-		if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil { // want `opens a transaction in a loop in Batch`
-			return err
-		}
-	}
-	return nil
-}
-
 // RetryConflict retries a rolled-back transaction on conflict through retry.Do.
 func (a *Application) RetryConflict(ctx context.Context, id string) error {
 	errConflict := errors.New("conflict")
@@ -172,44 +158,6 @@ func (a *Application) saveOnce(ctx context.Context, id string) error {
 	})
 }
 
-// LoopConflict retries with a loop of its own.
-func (a *Application) LoopConflict(ctx context.Context, id string) error {
-	errConflict := errors.New("conflict")
-	for range 3 {
-		order, err := a.orders.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		err = a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction in a loop in LoopConflict`
-			return a.orders.Save(ctx, order)
-		})
-		if !errors.Is(err, errConflict) {
-			return err
-		}
-	}
-	return errConflict
-}
-
-// LoopViaHelper loops over a same-package helper that opens a transaction.
-func (a *Application) LoopViaHelper(ctx context.Context, ids []string) error {
-	for _, id := range ids {
-		if err := a.saveLooped(ctx, id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (a *Application) saveLooped(ctx context.Context, id string) error {
-	order, err := a.orders.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction in a loop in LoopViaHelper`
-		return a.orders.Save(ctx, order)
-	})
-}
-
 // TwoPhaseWithRetry opens one transaction and then runs a second transaction through a retry helper.
 func (a *Application) TwoPhaseWithRetry(ctx context.Context, id string) error {
 	order, err := domain.NewOrder(id)
@@ -236,5 +184,17 @@ func (a *Application) saveSecond(ctx context.Context, id string) error {
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a second transaction in TwoPhaseWithRetry`
 		return a.orders.Save(ctx, order)
+	})
+}
+
+// RetryInsideWithin retries an attempt that opens a transaction of its own inside the callback.
+func (a *Application) RetryInsideWithin(ctx context.Context, order *domain.Order) error {
+	errConflict := errors.New("conflict")
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return retry.Do(ctx, func(ctx context.Context) error {
+			return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction inside another transaction callback`
+				return a.orders.Save(ctx, order)
+			})
+		}, retry.WithErrors(errConflict))
 	})
 }
