@@ -117,6 +117,9 @@ func reportRepeatedOpens(rep *reporter, r *txRegions) {
 		return
 	}
 	for _, fn := range r.SSA.SrcFuncs {
+		if strings.HasSuffix(rep.pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
+			continue
+		}
 		opens := newPathCounter(func(call ssa.CallInstruction) bool {
 			return topOpens[call]
 		}, func(instr ssa.Instruction) []*ssa.Function {
