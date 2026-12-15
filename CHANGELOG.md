@@ -5,7 +5,7 @@
 Deepens `jimu lint`'s static analysis engine with unified intra-package SSA
 dataflow primitives, local indirect-call resolution, topological cross-package
 `go/analysis` `ObjectFact` summaries, static `fx` wiring graph evaluation,
-narrower per-package cache fingerprints, exemption count ratcheting, and seven
+narrower per-package cache fingerprints, exemption count ratcheting, and eight
 high-value contract and design rules (go-jimu/jimu#65).
 
 - Added: `tx/no-goroutine-tx-ctx` flags `go` statements, `errgroup.Group.Go`
