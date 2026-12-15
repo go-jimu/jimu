@@ -48,11 +48,17 @@ type txRegion struct {
 	Callbacks []*ssa.Function
 	Nested    bool
 	Calls     []regionCall
+	Inner     []regionCall
 }
 
 // regionCall is one call reached inside a region, with the origin of its first context argument.
+//
+// Via is the statement of the callback that reaches the call: the call
+// itself when the callback's function or one of its func literals holds it,
+// and otherwise the call there that leaves them for the function that does.
 type regionCall struct {
 	Site   ssa.CallInstruction
+	Via    ssa.CallInstruction
 	Callee *types.Func
 	Ctx    ctxOrigin
 }
@@ -102,7 +108,7 @@ func buildRegions(s *buildssa.SSA) *txRegions {
 	}
 	for _, r := range res.All {
 		w := &regionWalker{pkg: s.Pkg, byOpen: byOpen, region: r, seen: map[string]bool{}}
-		w.enterCallback(r.Open, nil)
+		w.enterCallback(r.Open, nil, nil)
 	}
 	for _, r := range res.All {
 		if r.Nested {
@@ -125,7 +131,31 @@ type regionWalker struct {
 	seen   map[string]bool
 }
 
-func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Value]bool) {
+// regionFrame is where a walk stands: unit is the declared function the callback was written in, and via the call that left it, nil inside it.
+type regionFrame struct {
+	unit *ssa.Function
+	via  ssa.CallInstruction
+}
+
+// enter returns the frame of fn when call runs it: a call without a position, as in a method value's wrapper, moves the unit instead of leaving it.
+func (f regionFrame) enter(call ssa.CallInstruction, fn *ssa.Function) regionFrame {
+	switch {
+	case f.via != nil || declaredIn(fn) == f.unit:
+		return f
+	case !call.Pos().IsValid():
+		return regionFrame{unit: declaredIn(fn)}
+	}
+	return regionFrame{unit: f.unit, via: call}
+}
+
+func (f regionFrame) at(call ssa.CallInstruction) ssa.CallInstruction {
+	if f.via != nil {
+		return f.via
+	}
+	return call
+}
+
+func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Value]bool, from *regionFrame) {
 	_, cbs := txCallbacks(open)
 	for _, cb := range cbs {
 		tx := map[ssa.Value]bool{}
@@ -137,11 +167,15 @@ func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Val
 				seedCtx(tx, cb.Fn.FreeVars[i], b, outer)
 			}
 		}
-		w.walk(cb.Fn, tx)
+		frame := regionFrame{unit: declaredIn(cb.Fn)}
+		if from != nil {
+			frame = from.enter(open, cb.Fn)
+		}
+		w.walk(cb.Fn, tx, frame)
 	}
 }
 
-func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
+func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool, frame regionFrame) {
 	key := fn.String() + "|" + txMask(fn, tx)
 	if w.seen[key] {
 		return
@@ -149,20 +183,24 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 	w.seen[key] = true
 	eachCall(fn, func(call ssa.CallInstruction) {
 		common := call.Common()
-		w.region.Calls = append(w.region.Calls, regionCall{Site: call, Callee: calleeFunc(common), Ctx: firstCtx(common, tx)})
+		reached := regionCall{Site: call, Via: frame.at(call), Callee: calleeFunc(common), Ctx: firstCtx(common, tx)}
+		w.region.Calls = append(w.region.Calls, reached)
 		if inner, ok := w.byOpen[call]; ok {
-			if firstCtx(common, tx) == ctxDetached {
+			if reached.Ctx == ctxDetached {
 				return
 			}
 			if inner != w.region {
 				inner.Nested = true
+				if inner.Kind == txOpens {
+					w.region.Inner = append(w.region.Inner, reached)
+				}
 			}
-			w.enterCallback(call, tx)
+			w.enterCallback(call, tx, &frame)
 			return
 		}
-		if firstCtx(common, tx) == ctxTx {
+		if reached.Ctx == ctxTx {
 			for _, arg := range common.Args {
-				w.walkHanded(arg, tx)
+				w.walkHanded(call, arg, tx, frame)
 			}
 		}
 		for _, target := range resolveCallTargets(call, w.pkg) {
@@ -182,13 +220,13 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 					seedCtx(inner, callee.FreeVars[i], b, tx)
 				}
 			}
-			w.walk(callee, inner)
+			w.walk(callee, inner, frame.enter(call, callee))
 		}
 	})
 }
 
 // walkHanded walks the package functions or closures arg names, when they take a context first, as code the transaction runs: a call given the transaction's context runs the callbacks it is handed with it.
-func (w *regionWalker) walkHanded(arg ssa.Value, tx map[ssa.Value]bool) {
+func (w *regionWalker) walkHanded(call ssa.CallInstruction, arg ssa.Value, tx map[ssa.Value]bool, frame regionFrame) {
 	for _, target := range resolveFuncValues(arg) {
 		fn := target.Fn
 		if !followsIn(w.pkg, fn) || len(fn.Params) == 0 || fn.Signature.Recv() != nil || !isContext(fn.Params[0].Type()) {
@@ -200,7 +238,7 @@ func (w *regionWalker) walkHanded(arg ssa.Value, tx map[ssa.Value]bool) {
 				seedCtx(inner, fn.FreeVars[i], b, tx)
 			}
 		}
-		w.walk(fn, inner)
+		w.walk(fn, inner, frame.enter(call, fn))
 	}
 }
 

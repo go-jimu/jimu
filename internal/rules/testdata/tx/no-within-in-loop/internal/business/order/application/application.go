@@ -99,11 +99,47 @@ func (a *Application) LoopConflict(ctx context.Context, id string) error {
 // LoopViaHelper loops over a same-package helper that opens a transaction.
 func (a *Application) LoopViaHelper(ctx context.Context, ids []string) error {
 	for _, id := range ids {
-		if err := a.saveLooped(ctx, id); err != nil {
+		if err := a.saveLooped(ctx, id); err != nil { // want `Application.saveLooped opens a transaction in a loop in LoopViaHelper`
 			return err
 		}
 	}
 	return nil
+}
+
+// LoopViaSameHelper loops over the helper another use case loops over, and is reported for itself.
+func (a *Application) LoopViaSameHelper(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := a.saveLooped(ctx, id); err != nil { // want `Application.saveLooped opens a transaction in a loop in LoopViaSameHelper`
+			return err
+		}
+	}
+	return nil
+}
+
+// ViaLoopingHelper calls once a helper that holds the loop, which is reported where the loop is.
+func (a *Application) ViaLoopingHelper(ctx context.Context, ids []string) error {
+	return a.saveEach(ctx, ids) // allowed: the loop is saveEach's
+}
+
+func (a *Application) saveEach(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := a.saveLooped(ctx, id); err != nil { // want `Application.saveLooped opens a transaction in a loop in saveEach`
+			return err
+		}
+	}
+	return nil
+}
+
+// LoopInAttempt loops inside a func literal, and is named for the function that holds it.
+func (a *Application) LoopInAttempt(ctx context.Context, ids []string) error {
+	return retry.Do(ctx, func(ctx context.Context) error {
+		for _, id := range ids {
+			if err := a.saveLooped(ctx, id); err != nil { // want `opens a transaction in a loop in LoopInAttempt`
+				return err
+			}
+		}
+		return nil
+	}, retry.WithErrors(errConflict))
 }
 
 func (a *Application) saveLooped(ctx context.Context, id string) error {
@@ -111,7 +147,7 @@ func (a *Application) saveLooped(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction in a loop in LoopViaHelper`
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: each loop over saveLooped is reported at its call
 		return a.orders.Save(ctx, order)
 	})
 }

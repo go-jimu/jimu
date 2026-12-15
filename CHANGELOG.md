@@ -1,5 +1,19 @@
 # Change log
 
+## v0.7.1
+
+- Fixed: `tx/no-nested-within`, `tx/no-within-in-loop`,
+  `tx/single-aggregate-per-within` and `ddd/handler-single-delegation`
+  report each use case, transaction or handler that reaches a repeat
+  through a shared helper. The diagnostic is at the statement of the
+  function that nests or repeats: the `Within`, `Save` or use case call, or
+  the call to the helper that makes it, where it was inside the helper and
+  showed one caller for each helper. A repeat a helper makes by itself is
+  reported once, in the helper. A full run counts every one, and an
+  exemption's scope names the function that repeats; one scoped to a helper
+  for a repeat its callers make matches nothing now and moves to those
+  callers (go-jimu/jimu#67).
+
 ## v0.7.0
 
 Deepens `jimu lint`'s static analysis engine with unified intra-package SSA

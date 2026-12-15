@@ -51,12 +51,37 @@ func (a *Application) PayAndInvoice(ctx context.Context, id string) error {
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}
-		return a.invoice(ctx, invoice)
+		return a.invoice(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
+	})
+}
+
+// ArchiveAndInvoice saves the invoice from the helper another use case saves it from, and is reported for itself.
+func (a *Application) ArchiveAndInvoice(ctx context.Context, order *domain.Order) error {
+	invoice := domain.NewInvoice(order.ID)
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.archive.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.invoice(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
 	})
 }
 
 func (a *Application) invoice(ctx context.Context, invoice *domain.Invoice) error {
-	return a.invoices.Save(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
+	return a.invoices.Save(ctx, invoice) // allowed: each transaction that saves a second aggregate through invoice is reported at its call
+}
+
+// InvoiceBoth runs in its transaction a helper that saves twice, which is reported where the second Save is.
+func (a *Application) InvoiceBoth(ctx context.Context, order *domain.Order) error {
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.archiveAndSave(ctx, order) // allowed: the second Save is archiveAndSave's
+	})
+}
+
+func (a *Application) archiveAndSave(ctx context.Context, order *domain.Order) error {
+	if err := a.archive.Save(ctx, order); err != nil {
+		return err
+	}
+	return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
 }
 
 // Settle saves the order when it is paid and an invoice otherwise, one aggregate per run.
@@ -114,7 +139,7 @@ func (a *Application) PayAndArchive(ctx context.Context, id string) error {
 func (a *Application) InvoiceAll(ctx context.Context, ids []string) error {
 	return a.tx.Within(ctx, func(ctx context.Context) error {
 		for _, id := range ids {
-			if err := a.saveInvoice(ctx, domain.NewInvoice(id)); err != nil {
+			if err := a.saveInvoice(ctx, domain.NewInvoice(id)); err != nil { // want `Repository Save runs in a loop inside the transaction`
 				return err
 			}
 		}
@@ -123,7 +148,7 @@ func (a *Application) InvoiceAll(ctx context.Context, ids []string) error {
 }
 
 func (a *Application) saveInvoice(ctx context.Context, invoice *domain.Invoice) error {
-	return a.invoices.Save(ctx, invoice) // want `Repository Save runs in a loop inside the transaction`
+	return a.invoices.Save(ctx, invoice) // allowed: the loop is the callback's
 }
 
 // Split invoices an order's lines and, for a whole split, saves the order.

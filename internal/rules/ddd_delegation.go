@@ -12,7 +12,7 @@ import (
 var handlerSingleDelegation = Rule{
 	ID:        "ddd/handler-single-delegation",
 	Kind:      KindDesign,
-	Checks:    "every execution path through a transport method or a handler method (one a registration interface declares or a typed `Bind` takes), the package's functions and the type's other methods it calls included, calls at most one use case, an exported Application or Query method taking `ctx` first, and a call in a loop counts as many; a func literal handed to other code is a handler of its own, and calls on a value that use case returned, such as a cursor's `Next(ctx)`, belong to that one call",
+	Checks:    "every execution path through a transport method or a handler method (one a registration interface declares or a typed `Bind` takes), the package's functions and the type's other methods it calls included, calls at most one use case, an exported Application or Query method taking `ctx` first, and a call in a loop counts as many; a func literal handed to other code is a handler of its own, and calls on a value that use case returned, such as a cursor's `Next(ctx)`, belong to that one call; the diagnostic is at the statement that calls again, the use case call or the call to the function that makes it, so each handler that reaches one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -40,11 +40,18 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		}
 		d := newDelegation(m, role, s.Pkg, fn)
 		for _, root := range d.roots {
-			paths := newPathCounter(func(call ssa.CallInstruction) bool { return d.useCases[call] }, d.inline)
+			paths := unitPaths(root, func(call ssa.CallInstruction) bool { return d.useCases[call] }, d.inline)
+			name := declaredIn(root).Name()
 			for _, extra := range paths.Repeats(root) {
-				found := fn.Name() + " calls a second use case on one path, " + siteName(extra.Common())
-				if paths.Looped(extra) {
-					found = fn.Name() + " calls the use case " + siteName(extra.Common()) + " in a loop"
+				reached := siteName(extra.Common())
+				found := name + " calls a second use case on one path, " + reached
+				switch through, looped := !d.useCases[extra], paths.Looped(extra); {
+				case through && looped:
+					found = name + " calls a use case in a loop through " + reached
+				case looped:
+					found = name + " calls the use case " + reached + " in a loop"
+				case through:
+					found = name + " calls a second use case on one path through " + reached
 				}
 				rep.report(extra.Pos(), found, g)
 			}
@@ -57,7 +64,8 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 // A helper is a function of the handler's package, or a method of the
 // handler's own type, that the handler calls; a func literal called where
 // it is made runs in place too. A func literal handed to other code, such as
-// a route registered on a mux, is a root analysed on its own. returned holds
+// a route registered on a mux, is a root analysed on its own, as is each
+// helper, so a repeat is a statement of the function that makes it. returned holds
 // the values a use case returned, followed into helpers and func literals.
 type delegation struct {
 	m        *project.Model
@@ -84,7 +92,7 @@ func newDelegation(m *project.Model, role project.Role, pkg *ssa.Package, fn *ss
 	}
 	d.roots = []*ssa.Function{fn}
 	for _, f := range d.order {
-		if f.Parent() != nil && !d.inPlace[f] {
+		if f != fn && (f.Parent() == nil || !d.inPlace[f]) {
 			d.roots = append(d.roots, f)
 		}
 	}

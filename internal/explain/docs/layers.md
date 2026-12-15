@@ -295,7 +295,9 @@ a registration interface declares or a typed `Bind` takes, and the other
 methods of its type are use cases. What single operation does
 the request stand for? Name it as one Application method that also returns
 what the response needs; calls on what that method returned, such as a
-cursor's `Next(ctx)`, belong to it.
+cursor's `Next(ctx)`, belong to it. The diagnostic is at the statement
+that calls again: the use case call, or the call to the helper that makes
+it, so handlers that share a helper are each reported at their own call.
 
 ```go
 // reported: the handler decides the order of two use cases.

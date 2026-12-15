@@ -28,14 +28,44 @@ func (h *Handler) PayAndShip(ctx context.Context, id string) (string, error) {
 	if err := h.app.Pay(ctx, id); err != nil {
 		return "", err
 	}
-	if err := ship(ctx, h.app, id); err != nil {
+	if err := ship(ctx, h.app, id); err != nil { // want `PayAndShip calls a second use case on one path through connectrpc.ship`
 		return "", err
 	}
 	return h.orders.Get(ctx, id) // want `PayAndShip calls a second use case on one path, application.Application.Get|PayAndShip calls a second use case on one path, query.Orders.Get`
 }
 
 func ship(ctx context.Context, app *application.Application, id string) error {
-	return app.Ship(ctx, id) // want `PayAndShip calls a second use case on one path, application.Application.Ship`
+	return app.Ship(ctx, id) // allowed: each handler that calls ship second is reported at its call
+}
+
+// QuoteAndShip orchestrates through the helper another handler calls second, and is reported for itself.
+func (h *Handler) QuoteAndShip(ctx context.Context, id string) error {
+	if _, err := h.app.Quote(ctx, id); err != nil {
+		return err
+	}
+	return ship(ctx, h.app, id) // want `QuoteAndShip calls a second use case on one path through connectrpc.ship`
+}
+
+// ShipAll ships every order of a batch through the helper.
+func (h *Handler) ShipAll(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := ship(ctx, h.app, id); err != nil { // want `ShipAll calls a use case in a loop through connectrpc.ship`
+			return err
+		}
+	}
+	return nil
+}
+
+// Settle delegates once to a helper that orchestrates, which is reported where the second call is.
+func (h *Handler) Settle(ctx context.Context, id string) error {
+	return payThenShip(ctx, h.app, id) // allowed: the second use case is payThenShip's
+}
+
+func payThenShip(ctx context.Context, app *application.Application, id string) error {
+	if err := app.Pay(ctx, id); err != nil {
+		return err
+	}
+	return app.Ship(ctx, id) // want `payThenShip calls a second use case on one path, application.Application.Ship`
 }
 
 // Transition routes each action to the one use case it stands for.

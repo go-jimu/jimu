@@ -69,7 +69,7 @@ const txPrinciple = "one use case commits one aggregate in one transaction"
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
 	Kind:      KindDesign,
-	Checks:    "a use case opens one `Within`/`DoWithin` per execution path, alone and inside another transaction callback, also through a function of another package that opens one on the ctx it is given; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; work that commits on its own runs under `transaction.Detach(ctx)`, at the call or in the function that opens its transaction; a transaction opened in a loop is `tx/no-within-in-loop`'s",
+	Checks:    "a use case opens one `Within`/`DoWithin` per execution path, alone and inside another transaction callback, also through a function of another package that opens one on the ctx it is given; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; work that commits on its own runs under `transaction.Detach(ctx)`, at the call or in the function that opens its transaction; a transaction opened in a loop is `tx/no-within-in-loop`'s; the diagnostic is at the statement of the function that nests or repeats the transaction, the open or the call to the function that opens it, so each use case that reaches one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -77,13 +77,16 @@ var noNestedWithin = Rule{
 	Scope:     ScopePackage,
 	Analyzer: regionRule("tx/no-nested-within", "A use case opens one transaction.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
 		rep := newReporter(pass)
+		nested := func(via ssa.CallInstruction) {
+			rep.report(via.Pos(), callName(calleeFunc(via.Common()))+" opens a transaction inside another transaction callback", Guidance{
+				Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
+				Principle: txPrinciple,
+				Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
+			})
+		}
 		for _, region := range r.All {
-			if region.Nested && region.Kind == txOpens {
-				rep.report(region.Open.Pos(), callName(calleeFunc(region.Open.Common()))+" opens a transaction inside another transaction callback", Guidance{
-					Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
-					Principle: txPrinciple,
-					Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
-				})
+			for _, c := range region.Inner {
+				nested(c.Via)
 			}
 		}
 		for _, region := range r.Regions {
@@ -92,11 +95,7 @@ var noNestedWithin = Rule{
 					continue
 				}
 				if sub, ok := r.Summaries.of(c.Callee); ok && opensTxOnCtx(sub, c.Site.Common(), c.Callee) {
-					rep.report(c.Site.Pos(), callName(c.Callee)+" opens a transaction inside another transaction callback", Guidance{
-						Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
-						Principle: txPrinciple,
-						Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
-					})
+					nested(c.Via)
 				}
 			}
 		}
@@ -130,7 +129,7 @@ func runsBefore(a, b ssa.Instruction) bool {
 var singleAggregatePerWithin = Rule{
 	ID:        "tx/single-aggregate-per-within",
 	Kind:      KindDesign,
-	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one `Save` called on a Repository, and a `Save` in a loop, or in a helper called in a loop, counts as many",
+	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one `Save` called on a Repository, and a `Save` in a loop, or in a helper called in a loop, counts as many; the diagnostic is at the statement that saves again, the `Save` or the call to the function that saves, so each transaction that reaches one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -151,9 +150,10 @@ var singleAggregatePerWithin = Rule{
 					}
 				}
 			}
-			saves := newPathCounter(savesCounted(r.SSA.Pkg.Pkg, r.Summaries), regionInline(r.SSA.Pkg))
-			for _, cb := range region.Callbacks {
-				for _, save := range saves.Repeats(cb) {
+			counted, follow := savesCounted(r.SSA.Pkg.Pkg, r.Summaries), regionInline(r.SSA.Pkg)
+			for _, root := range regionRoots(region) {
+				saves := unitPaths(root, counted, follow)
+				for _, save := range saves.Repeats(root) {
 					found := "a second Repository Save runs on the same path of the transaction"
 					if saves.Looped(save) {
 						found = "Repository Save runs in a loop inside the transaction"
@@ -163,6 +163,22 @@ var singleAggregatePerWithin = Rule{
 			}
 		}
 	}),
+}
+
+// regionRoots returns the functions whose paths a region counts apart: its callbacks, then each declared function of the package it reaches outside the ones that hold a callback.
+func regionRoots(region *txRegion) []*ssa.Function {
+	roots := append([]*ssa.Function(nil), region.Callbacks...)
+	seen := map[*ssa.Function]bool{}
+	for _, cb := range region.Callbacks {
+		seen[declaredIn(cb)] = true
+	}
+	for _, c := range region.Calls {
+		if unit := declaredIn(c.Site.Parent()); !seen[unit] {
+			seen[unit] = true
+			roots = append(roots, unit)
+		}
+	}
+	return roots
 }
 
 func regionInline(pkg *ssa.Package) func(ssa.Instruction) []*ssa.Function {

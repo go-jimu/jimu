@@ -50,7 +50,10 @@ transport handler holding the `Transactor` is `ddd/transport-thin-adapter`.
 A second `Within` in one use case, directly or through a helper, blurs the
 commit point. Is the inner work part of this aggregate's change, or a
 separate one? Fold it into the one callback, run work that commits on its
-own under `transaction.Detach(ctx)`, or split the use case.
+own under `transaction.Detach(ctx)`, or split the use case. The diagnostic
+is at the statement of the use case that nests or repeats the transaction:
+the `Within`, or the call to the helper that opens it, so use cases that
+share a helper are each reported at their own call.
 
 ```go
 // an audit record that commits even when the use case rolls back.
@@ -88,7 +91,9 @@ In a batch each item is a use case of its own. The loop belongs to the
 caller: a transport handler or task handler calls the use case once for
 each item and decides what a failed item means for the rest. When the items
 follow from one change, the change dispatches a Domain Event for each and a
-must-run Event Handler commits each one.
+must-run Event Handler commits each one. The diagnostic is at the
+statement in the loop: the `Within`, or the call to the helper that opens
+it, in the function that holds the loop.
 
 ## tx/single-aggregate-per-within
 
@@ -100,7 +105,10 @@ atomically? When they must, the aggregate is drawn too small (see
 Event Handler saves the second aggregate after the first one's event
 commits. The check follows the callback, the package functions it calls and
 the func literals it calls in place; a func literal handed to another
-function, such as a range-over-func iterator's body, lies outside it.
+function, such as a range-over-func iterator's body, lies outside it. The
+diagnostic is at the statement that saves again: the `Save`, or the call
+to the helper that saves, so transactions that share a helper are each
+reported at their own call.
 
 ## tx/no-external-io-in-within
 
