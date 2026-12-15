@@ -1,5 +1,23 @@
 # Change log
 
+## v0.7.3
+
+- Changed: the Fan-out principle asks where the record of the items left
+  is, and `tx/no-within-in-loop` follows it (go-jimu/jimu#72). Items the
+  context's own state lists until each is handled, such as orders past
+  their deadline, are swept with `sweep.Each` (components v1.1.0), which
+  the rule counts once where it is called; v0.7.2 held them to a task for
+  each item. Items that exist only in what started the work stay a task or
+  a Domain Event for each. The rule reports `sweep.Each` whose `due`
+  function calls nothing, since it lists what it was handed. Both rules'
+  messages and `explain` name the three forms.
+- Fixed: `tx/no-within-in-loop` reports a transaction passed as a function
+  value to a function that runs it once for each item: a helper that holds
+  the loop and calls its callback, one that hands its callback to a worker
+  pool in a loop, and one that passes it on to such a function, in the
+  package or in another package of the service. v0.7.2 reported the loop
+  only where the use case wrote it (go-jimu/jimu#71).
+
 ## v0.7.2
 
 - Fixed: `tx/no-within-in-loop` and `ddd/handler-single-delegation` sent a

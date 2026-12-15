@@ -149,6 +149,7 @@ var symbolIndex = map[string]Symbol{
 	"task.Chain":                            {components + "/task", "Chain"},
 	"retry.Do":                              {components + "/retry", "Do"},
 	"retry.DoValue":                         {components + "/retry", "DoValue"},
+	"sweep.Each":                            {components + "/sweep", "Each"},
 	"fsm.MustFreeze":                        {components + "/fsm", "MustFreeze"},
 	"jimuxorm.DB":                           {contrib + "/transaction/xorm", "DB"},
 	"jimumysql.DB":                          {contrib + "/transaction/mysql", "DB"},

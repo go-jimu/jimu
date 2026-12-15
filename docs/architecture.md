@@ -359,7 +359,10 @@ that every go doc target exists in the known-symbol index. jimu has no
   `tx/single-aggregate-per-within` uses; the effects `outbox/markdone-tail`
   looks for; the calls `tx/no-external-io-in-within` reports; the context
   parameters a transaction opens on, a context `transaction.Detach` cut
-  being none of them; and the parameters the function changes. One analysis
+  being none of them; the parameters the function changes; and the
+  function-value parameters it runs once for each of several items, which
+  `tx/no-within-in-loop` reads to find a loop that another function holds.
+  One analysis
   feeds both uses, so code moved between a package and a package it imports
   keeps its diagnostics. A rule that reads a summary carries a fixture
   pair, the same code in the package and across packages, that holds it to

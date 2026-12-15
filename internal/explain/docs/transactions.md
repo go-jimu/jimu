@@ -87,12 +87,33 @@ err := retry.Do(ctx, func(ctx context.Context) error {
 }, retry.WithErrors(transaction.ErrConflict))
 ```
 
-In a batch each item is a use case of its own, and the use case that starts
-the batch hands each item on as a durable record. Would a crash halfway
-leave the rest undone? A loop that commits each item keeps no record of the
-ones it has yet to reach, and running it again repeats the committed ones
-and stops at the same failing item. Enqueue one task for each item; its
-task handler calls the use case that commits one:
+In a batch each item is a use case of its own, and the batch runs from a
+durable record of the items left. Would a run that stops halfway find the
+rest again? Where the record is decides the form.
+
+When the context's own state lists the items until each is handled, such as
+orders past their deadline, sweep them with `sweep.Each` (components
+v1.1.0). Its `due` function reads the list, and its `work` commits one item
+and so takes it out of the list; an item that fails leaves the others
+running, and the next sweep lists it again:
+
+```go
+func (a *Application) ExpireDue(ctx context.Context, cmd ExpireDue) error {
+	return sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
+		return a.due.ListDue(ctx, cmd.Now, cmd.Limit)
+	}, a.expire, sweep.WithConcurrency(4))
+}
+```
+
+Three things the rule cannot check are yours to hold: the commit takes the
+item out of what `due` lists, an item that fails for good records that in
+its state, and `work` is idempotent, since two sweeps can overlap. The sweep
+runs again, on a schedule or from a handler or task that is retried.
+
+When the items exist only in what started the work, such as the items of
+one request or one event, enqueue one task for each; its task handler calls
+the use case that commits one. Choose a task too when an item needs its own
+backoff or retry limit:
 
 ```go
 func (a *Application) CloseOrders(ctx context.Context, cmd CloseOrders) error {
@@ -111,12 +132,19 @@ func (a *Application) CloseOrders(ctx context.Context, cmd CloseOrders) error {
 
 When the items follow from one aggregate's change, the change dispatches a
 Domain Event for each in its transaction and a must-run Event Handler
-commits each one. The loop moves to no other place: in a transport handler
-or a task handler it is `ddd/handler-single-delegation`'s, and handing each
-turn to other code as a function value, such as a worker pool's `Go`, or
-ranging over an iterator function, is the same loop. The diagnostic is at
-the statement in the loop: the `Within`, or the call to the helper that
-opens it, in the function that holds the loop.
+commits each one.
+
+The loop moves to no other place: in a transport handler or a task handler
+it is `ddd/handler-single-delegation`'s, and it is the same loop when each
+turn is handed to other code as a function value, such as a worker pool's
+`Go`, when it ranges over an iterator function, and when the transaction is
+passed as a function value to a helper that runs it once for each item,
+such as one that reads pages or runs each item on a pool. A function of a
+dependency outside the service that runs its callback for each item is not
+followed. `sweep.Each` whose `due` function calls nothing lists what it was
+handed, and is reported. The diagnostic is at the statement in the loop:
+the `Within`, or the call to the helper that opens it, in the function that
+holds the loop.
 
 ## tx/single-aggregate-per-within
 
