@@ -38,6 +38,43 @@ func newPathCounter(counted func(ssa.CallInstruction) bool, inline func(ssa.Inst
 	}
 }
 
+// unitPaths returns a counter over root's unit, the declared function that holds root with its func literals: follow's functions of the unit run in place, and a call to one outside it is counted when that function reaches a counted call without entering the unit again, so a repeat is a statement of the unit.
+func unitPaths(root *ssa.Function, counted func(ssa.CallInstruction) bool, follow func(ssa.Instruction) []*ssa.Function) *pathCounter {
+	unit := declaredIn(root)
+	pick := func(instr ssa.Instruction, inside bool) []*ssa.Function {
+		var out []*ssa.Function
+		for _, fn := range follow(instr) {
+			if (declaredIn(fn) == unit) == inside {
+				out = append(out, fn)
+			}
+		}
+		return out
+	}
+	reach := newPathCounter(counted, func(instr ssa.Instruction) []*ssa.Function { return pick(instr, false) })
+	return newPathCounter(func(call ssa.CallInstruction) bool {
+		if counted(call) {
+			return true
+		}
+		for _, fn := range pick(call, false) {
+			if reach.Reaches(fn) {
+				return true
+			}
+		}
+		return false
+	}, func(instr ssa.Instruction) []*ssa.Function { return pick(instr, true) })
+}
+
+// declaredIn returns the declared function whose body holds fn, fn itself when it is no func literal, and the generic function an instance comes from.
+func declaredIn(fn *ssa.Function) *ssa.Function {
+	for fn.Parent() != nil {
+		fn = fn.Parent()
+	}
+	if fn.Origin() != nil {
+		return fn.Origin()
+	}
+	return fn
+}
+
 // Reaches reports whether some path from fn's entry to a return runs a counted call.
 func (p *pathCounter) Reaches(fn *ssa.Function) bool {
 	p.low = len(p.busy) + 1

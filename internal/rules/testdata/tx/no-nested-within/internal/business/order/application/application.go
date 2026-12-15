@@ -63,12 +63,23 @@ func (a *Application) Nested(ctx context.Context, id string) error {
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.saveInOwnTransaction(ctx, order)
+		return a.saveInOwnTransaction(ctx, order) // want `Application.saveInOwnTransaction opens a transaction inside another transaction callback`
+	})
+}
+
+// NestedViaSameHelper nests the helper another use case nests, and is reported for itself.
+func (a *Application) NestedViaSameHelper(ctx context.Context, id string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.saveInOwnTransaction(ctx, order) // want `Application.saveInOwnTransaction opens a transaction inside another transaction callback`
 	})
 }
 
 func (a *Application) saveInOwnTransaction(ctx context.Context, order *domain.Order) error {
-	return a.tx.Within(ctx, func(ctx context.Context) error { // want `transaction.Transactor.Within opens a transaction inside another transaction callback`
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: each use case that nests the helper is reported at its call
 		return a.orders.Save(ctx, order)
 	})
 }
@@ -167,7 +178,19 @@ func (a *Application) TwoPhaseWithRetry(ctx context.Context, id string) error {
 	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
 		return err
 	}
-	return a.retrySecond(ctx, id)
+	return a.retrySecond(ctx, id) // want `Application.retrySecond opens a second transaction in TwoPhaseWithRetry`
+}
+
+// TwoPhaseViaSameHelper opens one transaction and then the helper another use case opens second, and is reported for itself.
+func (a *Application) TwoPhaseViaSameHelper(ctx context.Context, id string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
+		return err
+	}
+	return a.saveSecond(ctx, id) // want `Application.saveSecond opens a second transaction in TwoPhaseViaSameHelper`
 }
 
 func (a *Application) retrySecond(ctx context.Context, id string) error {
@@ -182,7 +205,7 @@ func (a *Application) saveSecond(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a second transaction in TwoPhaseWithRetry`
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: each use case that opens it second is reported at its call
 		return a.orders.Save(ctx, order)
 	})
 }
