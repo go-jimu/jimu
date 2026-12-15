@@ -10,3 +10,19 @@ import (
 func SaveOrder(ctx context.Context, orders domain.Repository, order *domain.Order) error {
 	return orders.Save(ctx, order)
 }
+
+// SaveEither persists an order through one of two repositories.
+func SaveEither(ctx context.Context, orders, archive domain.Repository, order *domain.Order, archived bool) error {
+	if archived {
+		return archive.Save(ctx, order)
+	}
+	return orders.Save(ctx, order)
+}
+
+// SaveTwice persists an order through two repositories.
+func SaveTwice(ctx context.Context, orders, archive domain.Repository, order *domain.Order) error {
+	if err := archive.Save(ctx, order); err != nil {
+		return err
+	}
+	return orders.Save(ctx, order)
+}

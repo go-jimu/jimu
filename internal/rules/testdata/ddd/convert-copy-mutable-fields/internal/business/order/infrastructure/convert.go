@@ -36,3 +36,11 @@ func orderToDOClonedAfterRead(order *domain.Order) *orderDO {
 		Lines: lines, // allowed: reassigned with a cloned slice before returning
 	}
 }
+
+func orderToDOFromGroup(order *domain.Order) *orderDO {
+	data := &orderDO{ID: order.ID}
+	for _, lines := range order.Groups {
+		data.Lines = lines // want `orderToDOFromGroup shares lines`
+	}
+	return data
+}

@@ -48,9 +48,13 @@ transport handler holding the `Transactor` is `ddd/transport-thin-adapter`.
 ## tx/no-nested-within
 
 A second `Within` in one use case, directly or through a helper, blurs the
-commit point. Is the inner work part of this aggregate's change, or a
-separate one? Fold it into the one callback, run work that commits on its
-own under `transaction.Detach(ctx)`, or split the use case.
+commit point, and a `Within` in a loop commits once for each turn. Is the
+inner work part of this aggregate's change, or a separate one? Fold it into
+the one callback, run work that commits on its own under
+`transaction.Detach(ctx)`, or split the use case. An attempt that runs again
+on `transaction.ErrConflict` is the callback of `retry.Do` with
+`retry.WithErrors(transaction.ErrConflict)`, which reads the aggregate and
+opens the transaction on each attempt.
 
 ```go
 // an audit record that commits even when the use case rolls back.

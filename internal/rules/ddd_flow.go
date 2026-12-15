@@ -27,7 +27,7 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	if s == nil {
 		return
 	}
-	summaries := summariesOf(pass)
+	summaries := summariesOf(pass, m)
 	rep := newReporter(pass)
 	g := Guidance{
 		Design:    "The aggregate changes after its state was committed, so the change belongs to a later unit of work",

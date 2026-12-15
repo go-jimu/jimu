@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/message/inbox"
+	"github.com/go-jimu/components/retry"
 	"github.com/go-jimu/components/transaction"
 
 	"example.com/svc/internal/business/order/domain"
@@ -139,15 +140,47 @@ func (a *Application) Batch(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// RetryConflict retries a rolled-back transaction on conflict and returns once it commits.
+// RetryConflict retries a rolled-back transaction on conflict through retry.Do.
 func (a *Application) RetryConflict(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	return retry.Do(ctx, func(ctx context.Context) error {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: retry.Do runs the attempt again
+			return a.orders.Save(ctx, order)
+		})
+	}, retry.WithErrors(errConflict))
+}
+
+// RetryViaHelper retries a transaction a same-package helper opens.
+func (a *Application) RetryViaHelper(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	return retry.Do(ctx, func(ctx context.Context) error {
+		return a.saveOnce(ctx, id)
+	}, retry.WithErrors(errConflict))
+}
+
+func (a *Application) saveOnce(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: one transaction for each attempt
+		return a.orders.Save(ctx, order)
+	})
+}
+
+// LoopConflict retries with a loop of its own.
+func (a *Application) LoopConflict(ctx context.Context, id string) error {
 	errConflict := errors.New("conflict")
 	for range 3 {
 		order, err := a.orders.Get(ctx, id)
 		if err != nil {
 			return err
 		}
-		err = a.tx.Within(ctx, func(ctx context.Context) error { // allowed: returns once committed, looping only on conflict
+		err = a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction in a loop in LoopConflict`
 			return a.orders.Save(ctx, order)
 		})
 		if !errors.Is(err, errConflict) {
@@ -157,44 +190,22 @@ func (a *Application) RetryConflict(ctx context.Context, id string) error {
 	return errConflict
 }
 
-// RetryCombined retries on either of two transient errors combined with ||.
-func (a *Application) RetryCombined(ctx context.Context, id string) error {
-	errA := errors.New("a")
-	errB := errors.New("b")
-	for attempt := range 3 {
-		order, err := a.orders.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		err = a.tx.Within(ctx, func(ctx context.Context) error { // allowed: returns once committed, looping only on errA or errB
-			return a.orders.Save(ctx, order)
-		})
-		retryable := errors.Is(err, errA) || errors.Is(err, errB)
-		if !retryable || attempt == 2 {
+// LoopViaHelper loops over a same-package helper that opens a transaction.
+func (a *Application) LoopViaHelper(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := a.saveLooped(ctx, id); err != nil {
 			return err
 		}
 	}
-	return errA
+	return nil
 }
 
-// RetryViaHelper retries a transaction wrapped inside a same-package helper.
-func (a *Application) RetryViaHelper(ctx context.Context, id string) error {
-	errConflict := errors.New("conflict")
-	for attempt := range 3 {
-		err := a.saveOnce(ctx, id)
-		if !errors.Is(err, errConflict) || attempt == 2 {
-			return err
-		}
-	}
-	return errConflict
-}
-
-func (a *Application) saveOnce(ctx context.Context, id string) error {
+func (a *Application) saveLooped(ctx context.Context, id string) error {
 	order, err := a.orders.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: retried via caller helper loop on conflict only
+	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction in a loop in LoopViaHelper`
 		return a.orders.Save(ctx, order)
 	})
 }
@@ -213,13 +224,9 @@ func (a *Application) TwoPhaseWithRetry(ctx context.Context, id string) error {
 
 func (a *Application) retrySecond(ctx context.Context, id string) error {
 	errConflict := errors.New("conflict")
-	for attempt := range 3 {
-		err := a.saveSecond(ctx, id)
-		if !errors.Is(err, errConflict) || attempt == 2 {
-			return err
-		}
-	}
-	return errConflict
+	return retry.Do(ctx, func(ctx context.Context) error {
+		return a.saveSecond(ctx, id)
+	}, retry.WithErrors(errConflict))
 }
 
 func (a *Application) saveSecond(ctx context.Context, id string) error {

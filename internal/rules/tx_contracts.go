@@ -138,126 +138,11 @@ func spawnsWithTxCtx(args []ssa.Value, tx map[ssa.Value]bool) bool {
 	return false
 }
 
-var dispatchRecordedEvents = Rule{
-	ID:        "outbox/dispatch-recorded-events",
-	Kind:      KindDesign,
-	Checks:    "when a function calls an event-recording method on an aggregate (a domain method that directly or transitively calls `event.Events.Add` or `event.Collection.Add`) and saves that aggregate with `Save`, the transaction also dispatches or drains its events (`DispatchAll`, `Dispatch` or `Drain`), or returns the recorded events to its caller",
-	Severity:  SeverityError,
-	Mechanism: MechTx,
-	Cost:      CostSSA,
-	When:      []project.Capability{project.CapOutbox},
-	Scope:     ScopePackage,
-	Analyzer: regionRule("outbox/dispatch-recorded-events", "Recorded domain events are dispatched when their aggregate is saved.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
-		rep := newReporter(pass)
-		g := Guidance{
-			Design:    "The aggregate records Domain Events before Save and leaves them undrained, so must-run and best-effort reactions miss the change",
-			Principle: "a Domain Event commits with the aggregate that raised it",
-			Change:    "Call dispatcher.DispatchAll(ctx, agg.Events.Drain()) inside the same transaction callback right after Save",
-		}
-		for _, fn := range r.SSA.SrcFuncs {
-			if fn.Parent() != nil || isEventSliceResult(fn.Signature.Results()) {
-				continue
-			}
-			saves, dispatches := saveAndDispatchSites(fn)
-			if len(saves) == 0 || len(dispatches) > 0 || dispatchesOrDrainsViaSummary(fn, r.Summaries) {
-				continue
-			}
-			recordedTypes := recordedAggregateTypes(m, fn, r.Summaries)
-			if len(recordedTypes) == 0 {
-				continue
-			}
-			for _, save := range saves {
-				aggType := savedAggregateNamed(m, save.Common())
-				if aggType == nil || !recordedTypes[aggType] || returnsAggregateType(fn, aggType) {
-					continue
-				}
-				rep.report(save.Pos(), typeName(aggType)+" is saved after recording Domain Events without dispatching them", g)
-			}
-		}
-	}),
-}
-
-func dispatchesOrDrainsViaSummary(fn *ssa.Function, summaries *funcSummaries) bool {
-	found := false
-	var visit func(*ssa.Function)
-	visit = func(f *ssa.Function) {
-		eachCall(f, func(call ssa.CallInstruction) {
-			callee := calleeFunc(call.Common())
-			if callee == nil {
-				return
-			}
-			if isSymbol(callee, "event.Events.Drain", "event.Collection.Drain") || (callee.Name() == "Drain" && isEventSliceResult(callee.Signature().Results())) {
-				found = true
-				return
-			}
-			if sub, ok := summaries.of(callee); ok && (sub.Dispatches || sub.DrainsEvents) {
-				found = true
-			}
-		})
-		for _, anon := range f.AnonFuncs {
-			visit(anon)
-		}
-	}
-	visit(fn)
-	return found
-}
-
-func recordedAggregateTypes(m *project.Model, fn *ssa.Function, summaries *funcSummaries) map[*types.Named]bool {
-	out := map[*types.Named]bool{}
-	var visit func(*ssa.Function)
-	visit = func(f *ssa.Function) {
-		eachCall(f, func(call ssa.CallInstruction) {
-			common := call.Common()
-			callee := calleeFunc(common)
-			if callee == nil {
-				return
-			}
-			sub, ok := summaries.of(callee)
-			if !ok || !sub.RecordsEvents {
-				return
-			}
-			if recv := namedTypeOf(siteRecv(common)); recv != nil && isAggregate(m, recv) {
-				out[recv] = true
-			}
-			res := callee.Signature().Results()
-			for i := range res.Len() {
-				if n := namedTypeOf(res.At(i).Type()); n != nil && isAggregate(m, n) {
-					out[n] = true
-				}
-			}
-		})
-		for _, anon := range f.AnonFuncs {
-			visit(anon)
-		}
-	}
-	visit(fn)
-	return out
-}
-
-func savedAggregateNamed(m *project.Model, common *ssa.CallCommon) *types.Named {
-	for _, arg := range common.Args {
-		if isAggregate(m, arg.Type()) {
-			return namedTypeOf(arg.Type())
-		}
-	}
-	return nil
-}
-
-func returnsAggregateType(fn *ssa.Function, agg *types.Named) bool {
-	res := fn.Signature.Results()
-	for i := range res.Len() {
-		if namedTypeOf(res.At(i).Type()) == agg {
-			return true
-		}
-	}
-	return false
-}
-
 var noLocalWriteInDo = Rule{
 	ID:        "idempotency/no-local-write-in-do",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "Do"},
-	Checks:    "`idempotency.Do` and `idempotency.Guard.Execute` wrap non-transactional external calls; local aggregate `Save` writes run inside `idempotency.DoWithin` or `idempotency.Guard.ExecuteWithin`",
+	Checks:    "`idempotency.Do` and `idempotency.Guard.Execute` wrap non-transactional external calls; local aggregate `Save` writes, those in a transaction the callback opens included, run inside `idempotency.DoWithin` or `idempotency.Guard.ExecuteWithin`",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -302,6 +187,12 @@ func reportSavesInDo(rep *reporter, pkg *ssa.Package, summaries *funcSummaries, 
 				rep.report(call.Pos(), callName(callee)+" saves an aggregate inside an idempotency.Do callback", g)
 				return
 			}
+		}
+		if kind, cbs := txCallbacks(call); kind != 0 {
+			for _, cb := range cbs {
+				reportSavesInDo(rep, pkg, summaries, cb.Fn, seen, g)
+			}
+			return
 		}
 		for _, target := range resolveCallTargets(call, pkg) {
 			reportSavesInDo(rep, pkg, summaries, target.Fn, seen, g)

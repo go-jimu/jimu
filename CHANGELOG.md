@@ -11,11 +11,13 @@ high-value contract and design rules (go-jimu/jimu#65).
 - Added: `tx/no-goroutine-tx-ctx` flags `go` statements, `errgroup.Group.Go`
   and `sync.WaitGroup.Go` callbacks inside a transaction callback that capture
   or pass the transaction's `ctx` without `transaction.Detach(ctx)`.
-- Added: `outbox/dispatch-recorded-events` uses cross-package `RecordsEvents`
-  summaries to report saving an aggregate after calling an event-recording
-  domain method without dispatching its events.
+- Added: `outbox/dispatch-recorded-events` reports saving an aggregate value
+  after an event-recording method or factory ran on it, found through
+  cross-package `RecordsEvents` summaries, while that value's events stay
+  undrained.
 - Added: `idempotency/no-local-write-in-do` reports local Repository `Save`
-  calls inside `idempotency.Do` or `idempotency.Guard.Execute` callbacks.
+  calls inside `idempotency.Do` or `idempotency.Guard.Execute` callbacks,
+  those in a transaction the callback opens included.
 - Added: `inbox/join-tx-inside-tx` ensures `inbox.JoinTx` runs inside a
   transaction callback and guards subsequent writes behind the `duplicate`
   result.
@@ -39,11 +41,21 @@ high-value contract and design rules (go-jimu/jimu#65).
   `ddd/convert-copy-mutable-fields` uses flow-sensitive SSA taint analysis so
   reassignments with `slices.Clone`/`maps.Clone`/`bytes.Clone` pass cleanly;
   `outbox/dispatch-inside-tx` checks `Save` runs before `DispatchAll`;
-  `tx/no-nested-within` detects non-retry loops that repeatedly open
-  transactions and cross-package nested opens; `log/no-log-and-return-or-silent-drop`
+  `tx/no-nested-within` reports a transaction opened in a loop, directly or
+  through a same-package function, and cross-package nested opens, and
+  follows `transaction.Detach(ctx)` into the function that opens the
+  transaction; an attempt that retries on a conflict moves into `retry.Do`
+  or `retry.DoValue`, whose callback counts once; `log/no-log-and-return-or-silent-drop`
   traces multi-hop wrapped error returns; `tx/*`, `outbox/*` and
   `ddd/handler-single-delegation` resolve local function values, unexported
   same-package interfaces and cross-package function summaries.
+- Changed: a function summary is the result of the analysis that follows
+  same-package calls, so code moved between a package and a package it
+  imports keeps its diagnostics: the Saves of a summary count one execution
+  path, and a helper that saves on either branch saves once.
+- Changed: `jimu lint <packages>` runs the fact analyzers on the service's
+  packages the named ones import, so a package linted alone reads the facts
+  a full run reads, and its cache entries serve a full run.
 - Changed: `wiring/handlers-bound-in-module` evaluates `fx.Annotate`/`fx.As`,
   `fx.Out`/`fx.In` structs, `fx.Decorate` and same-package registration
   helpers; `wiring/lifecycle-last` flattens nested `fx.Options`.

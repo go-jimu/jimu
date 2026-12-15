@@ -269,6 +269,14 @@ func stepParamTaint(instr ssa.Instruction, tainted map[ssa.Value]bool, cells map
 		if tainted[instr.X] {
 			tainted[instr] = true
 		}
+	case *ssa.Range:
+		if tainted[instr.X] {
+			tainted[instr] = true
+		}
+	case *ssa.Next:
+		if tainted[instr.Iter] {
+			tainted[instr] = true
+		}
 	case *ssa.Extract:
 		if tainted[instr.Tuple] {
 			tainted[instr] = true

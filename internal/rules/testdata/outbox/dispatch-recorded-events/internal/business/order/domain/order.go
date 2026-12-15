@@ -33,6 +33,29 @@ func (o *Order) Rename(name string) {
 	o.Name = name
 }
 
+// Pay records OrderPlaced on an existing order.
+func (o *Order) Pay() {
+	o.Events.Add(OrderPlaced{OrderID: o.ID})
+}
+
+// Invoice is an aggregate that holds its events behind event.Collection.
+type Invoice struct {
+	ID     string
+	Events event.Collection
+}
+
+// NewInvoice creates an invoice and records OrderPlaced.
+func NewInvoice(id string) (*Invoice, error) {
+	i := &Invoice{ID: id, Events: event.NewCollection()}
+	i.Events.Add(OrderPlaced{OrderID: id})
+	return i, nil
+}
+
+// InvoiceRepository stores invoices.
+type InvoiceRepository interface {
+	Save(ctx context.Context, invoice *Invoice) error
+}
+
 // Repository stores orders.
 type Repository interface {
 	Get(ctx context.Context, id string) (*Order, error)

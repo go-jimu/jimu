@@ -351,9 +351,25 @@ that every go doc target exists in the known-symbol index. jimu has no
   roles, SSA, shared SSA dataflow primitives (dominator back-edge pruning,
   `*ssa.Alloc` store redefinition kills, multi-hop value propagation, local
   indirect call resolution through function-value def-use and unexported
-  same-package interfaces), cross-package function summaries (exported as
-  standard `go/analysis` `ObjectFact` values across intra-module dependency
-  waves) and transaction regions are computed once per package and shared.
+  same-package interfaces), function summaries and transaction regions are
+  computed once per package and shared.
+- A function summary is what the rules that follow a call into a
+  same-package function find in its body, kept for the callers in other
+  packages: the most Repository Saves one path runs, from the path counter
+  `tx/single-aggregate-per-within` uses; the effects `outbox/markdone-tail`
+  looks for; the calls `tx/no-external-io-in-within` reports; the context
+  parameters a transaction opens on, a context `transaction.Detach` cut
+  being none of them; and the parameters the function changes. One analysis
+  feeds both uses, so code moved between a package and a package it imports
+  keeps its diagnostics. A rule that reads a summary carries a fixture
+  pair, the same code in the package and across packages, that holds it to
+  this. Summaries are `go/analysis` object facts of exported functions,
+  computed in dependency order.
+- The analyzers that export facts also run on the service's own packages
+  that the named packages import, directly or through other packages, and
+  the patterns leave out; those packages get no diagnostics. So the facts a
+  package's rules read are the same whichever packages the patterns name,
+  and a run on some packages leaves in the cache what a full run reads.
 - Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
   another directory, `off` disables it) by jimu version, rule set, the
   per-package slice of the project model (module, capabilities, components
@@ -362,7 +378,9 @@ that every go doc target exists in the known-symbol index. jimu has no
   dependency module paths and contract classifications of its imports).
   Each cache entry stores diagnostics, global-phase facts and exported
   `go/analysis` object/package facts, so a cached upstream package supplies
-  its summaries to downstream packages without re-parsing source.
+  its summaries to downstream packages without re-parsing source. The facts
+  of a package the patterns leave out are cached on their own, by the fact
+  analyzers and the package's hash, apart from the rule set.
   Non-Go artifacts (`schema.sql`, patches, `defaults.yml`, `.proto`,
   `README.md`) and unrelated packages' imports stay out of the per-package
   key, so editing them never invalidates Go package cache entries. A run

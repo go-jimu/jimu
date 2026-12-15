@@ -16,6 +16,7 @@ var _ = outbox.MarkDone
 type Application struct {
 	tx         transaction.Transactor
 	orders     domain.Repository
+	invoices   domain.InvoiceRepository
 	dispatcher event.Dispatcher
 }
 
@@ -66,4 +67,88 @@ func (a *Application) PlaceReturningEvents(ctx context.Context, id string) ([]ev
 		return nil, err
 	}
 	return order.Events.Drain(), nil
+}
+
+// CreateReturningOrder saves a new order and returns it with its events still recorded.
+func (a *Application) CreateReturningOrder(ctx context.Context, id string) (*domain.Order, error) {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+		return nil, err
+	}
+	return order, nil
+}
+
+// PayDropped saves an order after a method recorded an event on it.
+func (a *Application) PayDropped(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	order.Pay()
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.orders.Save(ctx, order) // want `domain.Order is saved after recording Domain Events without dispatching them`
+	})
+}
+
+// PlaceDrainingAnother saves a new order and dispatches the events of another one.
+func (a *Application) PlaceDrainingAnother(ctx context.Context, id, other string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	previous, err := a.orders.Get(ctx, other)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, previous.Events.Drain())
+	})
+}
+
+// RenameBesidePlaced saves a renamed order while another order holds the recorded events.
+func (a *Application) RenameBesidePlaced(ctx context.Context, id, name string) (*domain.Order, error) {
+	placed, err := domain.NewOrder(id)
+	if err != nil {
+		return nil, err
+	}
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	order.Rename(name)
+	if err := a.orders.Save(ctx, order); err != nil { // allowed: the events were recorded on another order
+		return nil, err
+	}
+	return placed, nil
+}
+
+// Bill saves an invoice and dispatches the events its event.Collection holds.
+func (a *Application) Bill(ctx context.Context, id string) error {
+	invoice, err := domain.NewInvoice(id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.invoices.Save(ctx, invoice); err != nil { // allowed
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, invoice.Events.Drain())
+	})
+}
+
+// BillDropped saves an invoice and leaves the events of its event.Collection recorded.
+func (a *Application) BillDropped(ctx context.Context, id string) error {
+	invoice, err := domain.NewInvoice(id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.invoices.Save(ctx, invoice) // want `domain.Invoice is saved after recording Domain Events without dispatching them`
+	})
 }

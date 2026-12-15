@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"sort"
 	"strconv"
 	"sync/atomic"
 
@@ -58,7 +57,7 @@ type regionCall struct {
 	Ctx    ctxOrigin
 }
 
-// txRegions is the per-package result of the transaction-region analysis.
+// txRegions is the per-package result of the transaction-region analysis; Summaries is set on the copy a rule receives.
 type txRegions struct {
 	SSA       *buildssa.SSA
 	Summaries *funcSummaries
@@ -77,13 +76,11 @@ var regionBuilds atomic.Int64
 var txRegionAnalyzer = &analysis.Analyzer{
 	Name:       "jimu_txregions",
 	Doc:        "Finds transaction callbacks and the package code each one reaches.",
-	Requires:   []*analysis.Analyzer{buildssa.Analyzer, funcSummaryAnalyzer},
+	Requires:   []*analysis.Analyzer{buildssa.Analyzer},
 	ResultType: reflect.TypeFor[*txRegions](),
 	Run: func(pass *analysis.Pass) (any, error) {
 		regionBuilds.Add(1)
-		res := buildRegions(pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA))
-		res.Summaries = summariesOf(pass)
-		return res, nil
+		return buildRegions(pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA)), nil
 	},
 }
 
@@ -136,8 +133,8 @@ func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Val
 			tx[cb.Fn.Params[0]] = true
 		}
 		for i, b := range cb.Bindings {
-			if i < len(cb.Fn.FreeVars) && outer != nil && originOf(b, outer) == ctxTx {
-				tx[cb.Fn.FreeVars[i]] = true
+			if i < len(cb.Fn.FreeVars) && outer != nil {
+				seedCtx(tx, cb.Fn.FreeVars[i], b, outer)
 			}
 		}
 		w.walk(cb.Fn, tx)
@@ -176,13 +173,13 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 			}
 			inner := map[ssa.Value]bool{}
 			for i, arg := range common.Args {
-				if idx := i + offset; idx < len(callee.Params) && originOf(arg, tx) == ctxTx {
-					inner[callee.Params[idx]] = true
+				if idx := i + offset; idx < len(callee.Params) {
+					seedCtx(inner, callee.Params[idx], arg, tx)
 				}
 			}
 			for i, b := range target.Bindings {
-				if i < len(callee.FreeVars) && originOf(b, tx) == ctxTx {
-					inner[callee.FreeVars[i]] = true
+				if i < len(callee.FreeVars) {
+					seedCtx(inner, callee.FreeVars[i], b, tx)
 				}
 			}
 			w.walk(callee, inner)
@@ -199,8 +196,8 @@ func (w *regionWalker) walkHanded(arg ssa.Value, tx map[ssa.Value]bool) {
 		}
 		inner := map[ssa.Value]bool{fn.Params[0]: true}
 		for i, b := range target.Bindings {
-			if i < len(fn.FreeVars) && originOf(b, tx) == ctxTx {
-				inner[fn.FreeVars[i]] = true
+			if i < len(fn.FreeVars) {
+				seedCtx(inner, fn.FreeVars[i], b, tx)
 			}
 		}
 		w.walk(fn, inner)
@@ -221,23 +218,30 @@ func followsIn(pkg *ssa.Package, fn *ssa.Function) bool {
 }
 
 func txMask(fn *ssa.Function, tx map[ssa.Value]bool) string {
-	var idx []int
+	out := ""
 	for i, p := range fn.Params {
-		if tx[p] {
-			idx = append(idx, i)
+		if on, ok := tx[p]; ok {
+			out += strconv.Itoa(i) + ":" + strconv.FormatBool(on) + ","
 		}
 	}
 	for i, fv := range fn.FreeVars {
-		if tx[fv] {
-			idx = append(idx, -1-i)
+		if on, ok := tx[fv]; ok {
+			out += strconv.Itoa(-1-i) + ":" + strconv.FormatBool(on) + ","
 		}
 	}
-	sort.Ints(idx)
-	out := ""
-	for _, i := range idx {
-		out += strconv.Itoa(i) + ","
-	}
 	return out
+}
+
+// seedCtx records in inner what the callee's input in receives from arg: true for the transaction's context, false for a context transaction.Detach cut from it.
+func seedCtx(inner map[ssa.Value]bool, in, arg ssa.Value, tx map[ssa.Value]bool) {
+	switch originOf(arg, tx) {
+	case ctxTx:
+		inner[in] = true
+	case ctxDetached:
+		if isContext(arg.Type()) {
+			inner[in] = false
+		}
+	}
 }
 
 func txCallbacks(call ssa.CallInstruction) (txKind, []resolvedFunc) {
@@ -318,15 +322,18 @@ func originOf(v ssa.Value, tx map[ssa.Value]bool) ctxOrigin {
 	return ctxOther
 }
 
-// ctxTrace follows a context value back to where it was made; busy holds the values on the current trace, so a value met again through a loop adds ctxNone.
+// ctxTrace follows a context value back to where it was made: tx maps a value to true when it carries the transaction and to false when transaction.Detach cut it from one; busy holds the values on the current trace, so a value met again through a loop adds ctxNone.
 type ctxTrace struct {
 	tx   map[ssa.Value]bool
 	busy map[ssa.Value]bool
 }
 
 func (t ctxTrace) origin(v ssa.Value) ctxOrigin {
-	if t.tx[v] {
-		return ctxTx
+	if on, ok := t.tx[v]; ok {
+		if on {
+			return ctxTx
+		}
+		return ctxDetached
 	}
 	if t.busy[v] {
 		return ctxNone

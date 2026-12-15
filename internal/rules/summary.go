@@ -2,8 +2,10 @@ package rules
 
 import (
 	"go/types"
+	"maps"
 	"reflect"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
@@ -12,8 +14,15 @@ import (
 	"github.com/go-jimu/jimu/internal/project"
 )
 
+// funcSummary is what a function does, as the rules that follow a call into its body would find it.
+//
+// Saves is the most Repository Saves one execution path runs, 2 standing
+// for many. OpensTxParams, TxCtxParams and MutatesParams hold one bit for
+// each parameter after the receiver: the context a transaction opens on,
+// the context a transaction participant gets, and the value the function
+// changes or saves.
 type funcSummary struct {
-	OpensTx           bool   `json:"opens_tx,omitempty"`
+	OpensTxParams     uint64 `json:"opens_tx_params,omitempty"`
 	JoinsTx           bool   `json:"joins_tx,omitempty"`
 	Saves             int    `json:"saves,omitempty"`
 	Dispatches        bool   `json:"dispatches,omitempty"`
@@ -44,49 +53,66 @@ func (fs *funcSummaries) of(f *types.Func) (funcSummary, bool) {
 	return s, ok
 }
 
-var funcSummaryAnalyzer = &analysis.Analyzer{
-	Name:       "jimu_func_summaries",
-	Doc:        "Computes and exports compact cross-package behavior summaries for functions and methods.",
-	Requires:   []*analysis.Analyzer{buildssa.Analyzer},
-	FactTypes:  []analysis.Fact{(*funcSummary)(nil)},
-	ResultType: reflect.TypeFor[*funcSummaries](),
-	Run:        runFuncSummaries,
+var summaryAnalyzers sync.Map
+
+// funcSummaryAnalyzer returns the analyzer that computes the summaries of a package's functions and exports those of its exported ones as object facts.
+func funcSummaryAnalyzer(m *project.Model) *analysis.Analyzer {
+	if a, ok := summaryAnalyzers.Load(m); ok {
+		return a.(*analysis.Analyzer)
+	}
+	a, _ := summaryAnalyzers.LoadOrStore(m, &analysis.Analyzer{
+		Name:       "jimu_func_summaries",
+		Doc:        "Computes and exports compact cross-package behavior summaries for functions and methods.",
+		Requires:   []*analysis.Analyzer{buildssa.Analyzer},
+		FactTypes:  []analysis.Fact{(*funcSummary)(nil)},
+		ResultType: reflect.TypeFor[*funcSummaries](),
+		Run: func(pass *analysis.Pass) (any, error) {
+			return runFuncSummaries(pass, m), nil
+		},
+	})
+	return a.(*analysis.Analyzer)
 }
 
-func runFuncSummaries(pass *analysis.Pass) (any, error) {
+func summariesOf(pass *analysis.Pass, m *project.Model) *funcSummaries {
+	fs, _ := pass.ResultOf[funcSummaryAnalyzer(m)].(*funcSummaries)
+	return fs
+}
+
+func runFuncSummaries(pass *analysis.Pass, m *project.Model) *funcSummaries {
 	out := &funcSummaries{byFunc: map[*types.Func]funcSummary{}}
 	s, _ := pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA)
-	if s == nil || isTestSupport(pass.Pkg) {
-		return out, nil
+	if role := m.Role(pass.Pkg.Path()); s == nil || isTestSupport(pass.Pkg) || role.Area == project.AreaExternal || role.Area == project.AreaGen {
+		return out
 	}
 	importExternalSummaries(pass, s, out.byFunc)
-	local := map[*ssa.Function]funcSummary{}
+	b := &summaryBuilder{m: m, pkg: s.Pkg, imported: &funcSummaries{byFunc: maps.Clone(out.byFunc)}, local: map[*ssa.Function]funcSummary{}}
 	for changed := true; changed; {
 		changed = false
 		for _, fn := range s.SrcFuncs {
-			next := summarizeFunc(s.Pkg, fn, local, out.byFunc)
-			if next != local[fn] {
-				local[fn] = next
+			if next := b.flags(fn); next != b.local[fn] {
+				b.local[fn] = next
 				changed = true
 			}
 		}
 	}
+	fx := &effects{m: m, pkg: s.Pkg, summaries: b.imported, memo: map[*ssa.Function]bool{}}
+	saves := anySave(s, b.imported)
 	for _, fn := range s.SrcFuncs {
 		obj, ok := fn.Object().(*types.Func)
-		if !ok || fn.Parent() != nil {
+		if !ok || fn.Parent() != nil || strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
 			continue
 		}
-		if strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
-			continue
+		sum := b.local[fn]
+		if saves {
+			sum.Saves = mostSaves(s.Pkg, b.imported, fn)
 		}
-		sum := local[fn]
+		sum.HasExternalEffect = fx.holds(fn)
 		out.byFunc[obj.Origin()] = sum
 		if obj.Exported() && !sum.isZero() {
-			exported := sum
-			pass.ExportObjectFact(obj.Origin(), &exported)
+			pass.ExportObjectFact(obj.Origin(), &sum)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func importExternalSummaries(pass *analysis.Pass, s *buildssa.SSA, dst map[*types.Func]funcSummary) {
@@ -110,211 +136,221 @@ func importExternalSummaries(pass *analysis.Pass, s *buildssa.SSA, dst map[*type
 	}
 }
 
-func summarizeFunc(pkg *ssa.Package, fn *ssa.Function, local map[*ssa.Function]funcSummary, imported map[*types.Func]funcSummary) funcSummary {
-	var sum funcSummary
-	if len(fn.Blocks) == 0 {
-		return sum
+// savesCounted returns the predicate of the calls that count as one Repository Save on a path: a Save, or a call into another package whose summary saves.
+func savesCounted(pkg *types.Package, summaries *funcSummaries) func(ssa.CallInstruction) bool {
+	return func(call ssa.CallInstruction) bool {
+		if isRepositorySave(call.Common()) {
+			return true
+		}
+		callee := calleeFunc(call.Common())
+		if callee == nil || callee.Pkg() == pkg {
+			return false
+		}
+		sub, ok := summaries.of(callee)
+		return ok && sub.Saves >= 1
 	}
-	recvOffset := 0
+}
+
+// anySave reports whether a function of the package makes a call that counts as a Repository Save.
+func anySave(s *buildssa.SSA, imported *funcSummaries) bool {
+	counted := savesCounted(s.Pkg.Pkg, imported)
+	found := false
+	for _, fn := range s.SrcFuncs {
+		eachCall(fn, func(call ssa.CallInstruction) { found = found || counted(call) })
+	}
+	return found
+}
+
+// mostSaves returns the most Repository Saves one path through fn runs, transaction callbacks and same-package functions included: 0, 1, or 2 for many.
+func mostSaves(pkg *ssa.Package, imported *funcSummaries, fn *ssa.Function) int {
+	counted := savesCounted(pkg.Pkg, imported)
+	many := false
+	saves := newPathCounter(func(call ssa.CallInstruction) bool {
+		if !counted(call) {
+			return false
+		}
+		if sub, ok := imported.of(calleeFunc(call.Common())); ok && sub.Saves >= 2 && !isRepositorySave(call.Common()) {
+			many = true
+		}
+		return true
+	}, regionInline(pkg))
+	switch reached := saves.Reaches(fn); {
+	case many || len(saves.Repeats(fn)) > 0:
+		return 2
+	case reached:
+		return 1
+	}
+	return 0
+}
+
+type summaryBuilder struct {
+	m        *project.Model
+	pkg      *ssa.Package
+	imported *funcSummaries
+	local    map[*ssa.Function]funcSummary
+}
+
+// inputIndex numbers the values a caller hands fn: its parameters after the receiver, then the variables it captures.
+func inputIndex(fn *ssa.Function) map[ssa.Value]int {
+	out := map[ssa.Value]int{}
+	skip := 0
 	if fn.Signature.Recv() != nil {
-		recvOffset = 1
+		skip = 1
 	}
-	paramIndex := map[ssa.Value]int{}
-	for i := recvOffset; i < len(fn.Params) && i-recvOffset < 64; i++ {
-		paramIndex[fn.Params[i]] = i - recvOffset
+	n := 0
+	for _, p := range fn.Params[min(skip, len(fn.Params)):] {
+		if n < 64 {
+			out[p] = n
+		}
+		n++
 	}
-	directSaves := 0
-	loopedSave := false
+	for _, fv := range fn.FreeVars {
+		if n < 64 {
+			out[fv] = n
+		}
+		n++
+	}
+	return out
+}
+
+func (b *summaryBuilder) flags(fn *ssa.Function) funcSummary {
+	var sum funcSummary
+	inputs := inputIndex(fn)
 	for _, blk := range fn.Blocks {
-		inCycle := inLoop(blk)
 		for _, instr := range blk.Instrs {
 			switch instr := instr.(type) {
 			case *ssa.Store:
 				if fa, ok := instr.Addr.(*ssa.FieldAddr); ok {
-					if idx, ok := paramIndex[canonical(fa.X)]; ok {
+					if idx, ok := inputs[canonical(fa.X)]; ok {
 						sum.MutatesParams |= 1 << idx
 					}
 				}
 			case ssa.CallInstruction:
-				foldCallSummary(instr, pkg, &sum, paramIndex, local, imported, inCycle, &directSaves, &loopedSave)
+				b.call(instr, &sum, inputs)
 			}
 		}
 	}
-	if loopedSave || directSaves >= 2 {
-		sum.Saves = 2
-	} else if directSaves == 1 && sum.Saves < 1 {
-		sum.Saves = 1
-	}
 	for _, anon := range fn.AnonFuncs {
-		if sub, ok := local[anon]; ok {
-			sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
-			sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
-			sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
-		}
+		sub := b.local[anon]
+		sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
+		sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 	}
 	return sum
 }
 
-func foldCallSummary(
-	call ssa.CallInstruction,
-	pkg *ssa.Package,
-	sum *funcSummary,
-	paramIndex map[ssa.Value]int,
-	local map[*ssa.Function]funcSummary,
-	imported map[*types.Func]funcSummary,
-	inCycle bool,
-	directSaves *int,
-	loopedSave *bool,
-) {
+func (b *summaryBuilder) call(call ssa.CallInstruction, sum *funcSummary, inputs map[ssa.Value]int) {
 	common := call.Common()
 	callee := calleeFunc(common)
 	if kind, cbs := txCallbacks(call); kind != 0 {
-		if kind == txOpens && firstCtx(common, nil) != ctxDetached {
-			sum.OpensTx = true
+		if kind == txOpens {
+			markCtxInputs(firstCtxArg(common), inputs, &sum.OpensTxParams)
 		}
-		if kind == txJoins {
-			sum.JoinsTx = true
-		}
-		sum.HasExternalEffect = true
+		sum.JoinsTx = sum.JoinsTx || kind == txJoins
 		for _, cb := range cbs {
-			if sub, ok := local[cb.Fn]; ok {
-				foldNestedTxSummary(sum, sub, inCycle, directSaves, loopedSave)
-			}
+			sub := b.local[cb.Fn]
+			sum.Dispatches = sum.Dispatches || sub.Dispatches
+			sum.MarksDone = sum.MarksDone || sub.MarksDone
+			sum.CallsExternalIO = sum.CallsExternalIO || sub.CallsExternalIO
+			sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
+			sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 		}
 	}
 	if isRepositorySave(common) {
-		*directSaves++
-		if inCycle {
-			*loopedSave = true
-		}
-		sum.HasExternalEffect = true
 		for _, arg := range common.Args {
-			if idx, ok := paramIndex[canonical(arg)]; ok {
+			if idx, ok := inputs[canonical(arg)]; ok {
 				sum.MutatesParams |= 1 << idx
 			}
 		}
 	}
-	if isDispatch(callee) {
-		sum.Dispatches = true
-		sum.HasExternalEffect = true
-	}
-	if isSymbol(callee, "outbox.MarkDone") {
-		sum.MarksDone = true
-		sum.HasExternalEffect = true
-	}
-	if isSymbol(callee, "event.Events.Add", "event.Collection.Add") {
-		sum.RecordsEvents = true
-	}
-	if isSymbol(callee, "event.Events.Drain", "event.Collection.Drain") || (callee != nil && callee.Name() == "Drain" && isEventSliceResult(callee.Signature().Results())) {
-		sum.DrainsEvents = true
-	}
-	if isSymbol(callee, "task.Enqueuer.Enqueue", "message.Publisher.Publish") {
-		sum.HasExternalEffect = true
-		sum.CallsExternalIO = true
-	}
-	if isRepositoryType(siteRecv(common)) {
-		sum.HasExternalEffect = true
-	}
-	if callee != nil && directIO(callee) {
-		sum.HasExternalEffect = true
-		sum.CallsExternalIO = true
-	}
+	sum.Dispatches = sum.Dispatches || isDispatch(callee)
+	sum.MarksDone = sum.MarksDone || isSymbol(callee, "outbox.MarkDone")
+	sum.RecordsEvents = sum.RecordsEvents || isSymbol(callee, "event.Events.Add", "event.Collection.Add")
+	sum.DrainsEvents = sum.DrainsEvents || isDrain(callee)
+	sum.CallsExternalIO = sum.CallsExternalIO || externalIOCall(b.m, b.pkg.Pkg, call)
 	if takesTxCtx(common) {
-		markTxCtxArg(common, paramIndex, &sum.TxCtxParams)
+		markCtxInputs(firstCtxArg(common), inputs, &sum.TxCtxParams)
 	}
 	if callee != nil && callee.Name() != "Validate" && callee.Signature().Recv() != nil {
 		if _, isPtr := types.Unalias(callee.Signature().Recv().Type()).(*types.Pointer); isPtr {
 			res := callee.Signature().Results()
 			if res.Len() == 0 || (res.Len() == 1 && isErrorType(res.At(0).Type())) {
-				if idx, ok := paramIndex[receiverOf(common)]; ok {
+				if idx, ok := inputs[receiverOf(common)]; ok {
 					sum.MutatesParams |= 1 << idx
 				}
 			}
 		}
 	}
-	if targets := resolveCallTargets(call, pkg); len(targets) > 0 {
+	if targets := resolveCallTargets(call, b.pkg); len(targets) > 0 {
 		for _, t := range targets {
-			if sub, ok := local[t.Fn]; ok {
-				foldCalleeSummary(common, t.Fn.Object(), sub, sum, paramIndex, inCycle, directSaves, loopedSave)
+			args := common.Args
+			if !common.IsInvoke() && t.Fn.Signature.Recv() != nil && len(args) > 0 {
+				args = args[1:]
 			}
+			foldCallee(b.local[t.Fn], append(append([]ssa.Value(nil), args...), t.Bindings...), sum, inputs)
 		}
 		return
 	}
-	if callee != nil {
-		if sub, ok := imported[callee.Origin()]; ok {
-			foldCalleeSummary(common, callee, sub, sum, paramIndex, inCycle, directSaves, loopedSave)
-		}
+	if sub, ok := b.imported.of(callee); ok {
+		foldCallee(sub, common.Args[callArgOffset(common, callee):], sum, inputs)
 	}
 }
 
-func foldNestedTxSummary(sum *funcSummary, sub funcSummary, inCycle bool, directSaves *int, loopedSave *bool) {
-	sum.Dispatches = sum.Dispatches || sub.Dispatches
-	sum.MarksDone = sum.MarksDone || sub.MarksDone
-	sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
-	sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
-	sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
-	if sub.Saves >= 2 || (sub.Saves == 1 && inCycle) {
-		*loopedSave = true
-	} else if sub.Saves == 1 {
-		*directSaves++
-	}
-}
-
-func foldCalleeSummary(
-	common *ssa.CallCommon,
-	obj types.Object,
-	sub funcSummary,
-	sum *funcSummary,
-	paramIndex map[ssa.Value]int,
-	inCycle bool,
-	directSaves *int,
-	loopedSave *bool,
-) {
-	sum.OpensTx = sum.OpensTx || sub.OpensTx
+// foldCallee adds to sum what a callee with summary sub does when it is handed args, in the order inputIndex numbers them.
+func foldCallee(sub funcSummary, args []ssa.Value, sum *funcSummary, inputs map[ssa.Value]int) {
 	sum.JoinsTx = sum.JoinsTx || sub.JoinsTx
 	sum.Dispatches = sum.Dispatches || sub.Dispatches
 	sum.MarksDone = sum.MarksDone || sub.MarksDone
-	sum.HasExternalEffect = sum.HasExternalEffect || sub.HasExternalEffect
 	sum.CallsExternalIO = sum.CallsExternalIO || sub.CallsExternalIO
 	sum.RecordsEvents = sum.RecordsEvents || sub.RecordsEvents
 	sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
-	if sub.Saves >= 2 || (sub.Saves == 1 && inCycle) {
-		*loopedSave = true
-	} else if sub.Saves == 1 {
-		*directSaves++
-	}
-	fn, _ := obj.(*types.Func)
-	offset := callArgOffset(common, fn)
-	for i := offset; i < len(common.Args) && i-offset < 64; i++ {
-		bit := uint64(1) << (i - offset)
-		arg := common.Args[i]
+	for i, arg := range args {
+		if i >= 64 {
+			break
+		}
+		bit := uint64(1) << i
+		if sub.OpensTxParams&bit != 0 {
+			markCtxInputs(arg, inputs, &sum.OpensTxParams)
+		}
 		if sub.TxCtxParams&bit != 0 {
-			for p, pIdx := range paramIndex {
-				if originOf(arg, map[ssa.Value]bool{p: true}) == ctxTx {
-					sum.TxCtxParams |= 1 << pIdx
-				}
-			}
+			markCtxInputs(arg, inputs, &sum.TxCtxParams)
 		}
 		if sub.MutatesParams&bit != 0 {
-			if pIdx, ok := paramIndex[canonical(arg)]; ok {
-				sum.MutatesParams |= 1 << pIdx
+			if idx, ok := inputs[canonical(arg)]; ok {
+				sum.MutatesParams |= 1 << idx
 			}
 		}
 	}
 }
 
-func markTxCtxArg(common *ssa.CallCommon, paramIndex map[ssa.Value]int, mask *uint64) {
-	for _, arg := range common.Args {
-		if !isContext(arg.Type()) {
-			continue
-		}
-		for p, pIdx := range paramIndex {
-			if originOf(arg, map[ssa.Value]bool{p: true}) == ctxTx {
-				*mask |= 1 << pIdx
-			}
-		}
+// markCtxInputs sets in mask the bit of each input the context ctx derives from without transaction.Detach.
+func markCtxInputs(ctx ssa.Value, inputs map[ssa.Value]int, mask *uint64) {
+	if ctx == nil {
 		return
 	}
+	for in, idx := range inputs {
+		if originOf(ctx, map[ssa.Value]bool{in: true}) == ctxTx {
+			*mask |= 1 << idx
+		}
+	}
+}
+
+func firstCtxArg(common *ssa.CallCommon) ssa.Value {
+	for _, arg := range common.Args {
+		if isContext(arg.Type()) {
+			return arg
+		}
+	}
+	return nil
+}
+
+// opensTxOnCtx reports whether the callee with summary sub opens a transaction on the first context the call hands it.
+func opensTxOnCtx(sub funcSummary, common *ssa.CallCommon, callee *types.Func) bool {
+	for i, arg := range common.Args[min(callArgOffset(common, callee), len(common.Args)):] {
+		if isContext(arg.Type()) {
+			return i < 64 && sub.OpensTxParams&(1<<i) != 0
+		}
+	}
+	return false
 }
 
 func callArgOffset(common *ssa.CallCommon, callee *types.Func) int {
@@ -324,19 +360,21 @@ func callArgOffset(common *ssa.CallCommon, callee *types.Func) int {
 	return 0
 }
 
-func summariesOf(pass *analysis.Pass) *funcSummaries {
-	fs, _ := pass.ResultOf[funcSummaryAnalyzer].(*funcSummaries)
-	return fs
+// externalIOCall reports whether call is one tx/no-external-io-in-within keeps out of a transaction callback: task.Enqueuer.Enqueue or a call on an outbound Port.
+func externalIOCall(m *project.Model, from *types.Package, call ssa.CallInstruction) bool {
+	common := call.Common()
+	callee := calleeFunc(common)
+	if isSymbol(callee, "task.Enqueuer.Enqueue") {
+		return true
+	}
+	if joinsTransaction(call) || isRepositoryType(recvType(callee)) || isDispatch(callee) {
+		return false
+	}
+	return isOutboundPort(m, from, siteRecv(common))
 }
 
-func directIO(fn *types.Func) bool {
-	if fn == nil || fn.Pkg() == nil || !ioPackages[fn.Pkg().Path()] {
-		return false
-	}
-	if s, ok := symbolOf(fn); ok && project.IsValue(s) {
-		return false
-	}
-	return true
+func isDrain(callee *types.Func) bool {
+	return isSymbol(callee, "event.Events.Drain", "event.Collection.Drain") || (callee != nil && callee.Name() == "Drain" && isEventSliceResult(callee.Signature().Results()))
 }
 
 func isEventSliceResult(res *types.Tuple) bool {
