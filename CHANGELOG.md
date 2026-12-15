@@ -1,5 +1,17 @@
 # Change log
 
+## v0.7.4
+
+- Changed: `tx/no-within-in-loop` leaves alone a `range` over what a call
+  that takes the ctx returned in the same function: the items a query lists
+  until each is handled, such as orders past their deadline. v0.7.3 asked
+  for `sweep.Each` there, a package components has withdrawn (v1.1.1): it
+  was a loop with failure collection, and the rule verified little behind
+  its name. The rule no longer knows `sweep.Each`. It aims at the loop over
+  items held in memory, which stay a task or a Domain Event for each; that
+  the call reads persisted state and that each commit takes its item out of
+  the list are the author's to hold.
+
 ## v0.7.3
 
 - Changed: the Fan-out principle asks where the record of the items left

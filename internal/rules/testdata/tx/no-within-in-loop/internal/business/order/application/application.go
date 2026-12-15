@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/go-jimu/components/retry"
-	"github.com/go-jimu/components/sweep"
 	"github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 
@@ -59,41 +58,95 @@ func (a *Application) CloseEach(ctx context.Context, tasks []task.Task) error {
 	return nil
 }
 
-// CloseDue sweeps the orders the query lists as due, and closing one takes it out of the list.
+// CloseDue closes the orders the query lists as due, and closing one takes it out of the list.
 func (a *Application) CloseDue(ctx context.Context, limit int) error {
-	return sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
-		return a.due.ListDue(ctx, limit)
-	}, a.saveOnce, sweep.WithConcurrency(4)) // allowed: the query is the record of the orders left
+	ids, err := a.due.ListDue(ctx, limit)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, id := range ids {
+		if err := a.saveOnce(ctx, id); err != nil { // allowed: the query is the record of the orders left
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
 }
 
-// CloseDueInline sweeps with a func literal as its work.
-func (a *Application) CloseDueInline(ctx context.Context, limit int) error {
-	list := func(ctx context.Context) ([]string, error) { return a.due.ListDue(ctx, limit) }
-	return sweep.Each(ctx, list, func(ctx context.Context, id string) error {
-		return a.saveOnce(ctx, id) // allowed: one sweep
-	})
+// CloseDuePages lists and closes a page at a time until the query lists none.
+func (a *Application) CloseDuePages(ctx context.Context) error {
+	for {
+		ids, err := a.due.ListDue(ctx, 10)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		for _, id := range ids {
+			if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, nil) }); err != nil { // allowed: the innermost loop ranges over what the query listed
+				return errors.Join(errNotHeld, err, errors.New(id))
+			}
+		}
+	}
 }
 
-// CloseListed sweeps the ids it was handed, which no persisted state lists.
-func (a *Application) CloseListed(ctx context.Context, ids []string) error {
-	return sweep.Each(ctx, func(context.Context) ([]string, error) { // want `sweep.Each opens a transaction for each item of a list its due function was handed in CloseListed`
-		return ids, nil
-	}, a.saveOnce)
-}
-
-// CloseDuePages sweeps in a loop of its own, which commits a sweep for each turn.
-func (a *Application) CloseDuePages(ctx context.Context, pages int) error {
-	for range pages {
-		err := sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
-			return a.due.ListDue(ctx, 10)
-		}, func(ctx context.Context, id string) error {
-			return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in CloseDuePages`
+// CloseDuePooled hands a worker pool one func literal for each order the query lists.
+func (a *Application) CloseDuePooled(ctx context.Context, limit int) error {
+	ids, err := a.due.ListDue(ctx, limit)
+	if err != nil {
+		return err
+	}
+	pool := &workerpool.Pool{}
+	for _, id := range ids {
+		pool.Go(func(ctx context.Context) error {
+			return a.saveOnce(ctx, id) // allowed: the loop ranges over what the query listed
 		})
-		if err != nil {
+	}
+	return pool.Wait(ctx)
+}
+
+// CloseListed closes the ids it was handed, which no persisted state lists.
+func (a *Application) CloseListed(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := a.saveOnce(ctx, id); err != nil { // want `Application.saveOnce opens a transaction in a loop in CloseListed`
 			return err
 		}
 	}
 	return nil
+}
+
+// CloseMerged closes the listed orders and the ones it was handed.
+func (a *Application) CloseMerged(ctx context.Context, more []string) error {
+	ids, err := a.due.ListDue(ctx, 10)
+	if err != nil {
+		return err
+	}
+	ids = append(ids, more...)
+	for _, id := range ids {
+		if err := a.saveOnce(ctx, id); err != nil { // want `Application.saveOnce opens a transaction in a loop in CloseMerged`
+			return err
+		}
+	}
+	return nil
+}
+
+// CloseSorted closes what a call without the ctx returned, which reads no persisted state.
+func (a *Application) CloseSorted(ctx context.Context, ids []string) error {
+	for _, id := range slices.Sorted(slices.Values(ids)) {
+		if err := a.saveOnce(ctx, id); err != nil { // want `Application.saveOnce opens a transaction in a loop in CloseSorted`
+			return err
+		}
+	}
+	return nil
+}
+
+// CloseDueViaHelper hands the listed orders to a helper that holds the loop, which is reported as that helper's loop.
+func (a *Application) CloseDueViaHelper(ctx context.Context) error {
+	ids, err := a.due.ListDue(ctx, 10)
+	if err != nil {
+		return err
+	}
+	return runEach(ctx, ids, func(ctx context.Context, id string) error {
+		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in CloseDueViaHelper`
+	})
 }
 
 // PoolEach hands a worker pool one func literal for each order, which commits once for each turn as a loop of its own does.

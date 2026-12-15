@@ -92,23 +92,32 @@ durable record of the items left. Would a run that stops halfway find the
 rest again? Where the record is decides the form.
 
 When the context's own state lists the items until each is handled, such as
-orders past their deadline, sweep them with `sweep.Each` (components
-v1.1.0). Its `due` function reads the list, and its `work` commits one item
-and so takes it out of the list; an item that fails leaves the others
-running, and the next sweep lists it again:
+orders past their deadline, read the list with a query and range over what
+it returned. Committing one item takes it out of the list; an item that
+fails leaves the others running, and the next run lists it again:
 
 ```go
 func (a *Application) ExpireDue(ctx context.Context, cmd ExpireDue) error {
-	return sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
-		return a.due.ListDue(ctx, cmd.Now, cmd.Limit)
-	}, a.expire, sweep.WithConcurrency(4))
+	ids, err := a.due.ListDue(ctx, cmd.Now, cmd.Limit)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, id := range ids {
+		if err := a.expire(ctx, id); err != nil {
+			failed = append(failed, fmt.Errorf("expire %s: %w", id, err))
+		}
+	}
+	return errors.Join(failed...)
 }
 ```
 
-Three things the rule cannot check are yours to hold: the commit takes the
-item out of what `due` lists, an item that fails for good records that in
-its state, and `work` is idempotent, since two sweeps can overlap. The sweep
-runs again, on a schedule or from a handler or task that is retried.
+The rule leaves this loop alone because it ranges over what a call that
+takes the ctx returned in the same function. The rest is yours to hold: the
+commit takes the item out of what the query lists, an item that fails for
+good records that in its state, and expiring one is idempotent, since two
+runs can overlap. The use case runs again, on a schedule or from a handler
+or task that is retried.
 
 When the items exist only in what started the work, such as the items of
 one request or one event, enqueue one task for each; its task handler calls
@@ -141,8 +150,8 @@ turn is handed to other code as a function value, such as a worker pool's
 passed as a function value to a helper that runs it once for each item,
 such as one that reads pages or runs each item on a pool. A function of a
 dependency outside the service that runs its callback for each item is not
-followed. `sweep.Each` whose `due` function calls nothing lists what it was
-handed, and is reported. The diagnostic is at the statement in the loop:
+followed. The listed items stay in the loop of the function that listed
+them: handed to a helper that holds the loop they are reported. The diagnostic is at the statement in the loop:
 the `Within`, or the call to the helper that opens it, in the function that
 holds the loop.
 

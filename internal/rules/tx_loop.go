@@ -1,7 +1,12 @@
 package rules
 
 import (
+	"go/ast"
+	"go/token"
+	"go/types"
 	"strings"
+
+	"golang.org/x/tools/go/ast/astutil"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
@@ -14,7 +19,7 @@ const fanOutPrinciple = "work that commits once for each item runs from a durabl
 var noWithinInLoop = Rule{
 	ID:        "tx/no-within-in-loop",
 	Kind:      KindDesign,
-	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it, reaches it through a function that opens one on the ctx it is given, in the package or in another, or hands it to other code as a function value, such as a worker pool's `Go`, a range over an iterator function is a loop, and a function value passed to a function that runs it once for each item, in the package or in another, is in that function's loop; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; items that each commit alone and that persisted state lists until they do are the work of `sweep.Each`, which counts once where it is called and whose due function reads the list; other items that each commit alone are a task enqueued for each, or a Domain Event for each dispatched in one transaction, and the task handler or must-run Event Handler of one item calls the use case that commits it; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
+	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it, reaches it through a function that opens one on the ctx it is given, in the package or in another, or hands it to other code as a function value, such as a worker pool's `Go`, a range over an iterator function is a loop, and a function value passed to a function that runs it once for each item, in the package or in another, is in that function's loop; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; items that each commit alone and that persisted state lists until they do are a `range` over what a call that takes the ctx returned in the same function, which lies outside the check; other items that each commit alone are a task enqueued for each, or a Domain Event for each dispatched in one transaction, and the task handler or must-run Event Handler of one item calls the use case that commits it; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -25,21 +30,14 @@ var noWithinInLoop = Rule{
 			return
 		}
 		rep := newReporter(pass)
-		for _, call := range memorySweeps(pass, r) {
-			rep.report(call.Pos(), "sweep.Each opens a transaction for each item of a list its due function was handed in "+declaredIn(call.Parent()).Name(), Guidance{
-				Design:    "The items exist only in the caller's memory, so a sweep that stops loses the ones it has left",
-				Principle: fanOutPrinciple,
-				Change:    "Read the items due in the due function, from a query whose result each item's commit shrinks; for the items of one request or one event, enqueue one task for each, or dispatch one Domain Event for each in the transaction of the change they follow from",
-			})
-		}
 		for _, o := range repeatedOpens(pass, r, true) {
-			if !o.Looped {
+			if !o.Looped || listedLoop(pass, o.Open.Pos()) {
 				continue
 			}
 			rep.report(o.Open.Pos(), callName(calleeFunc(o.Open.Common()))+" opens a transaction in a loop in "+o.In.Name(), Guidance{
 				Design:    "The use case commits once for each turn, so it is a retry written by hand or a batch that loses the items it has yet to reach when it stops",
 				Principle: fanOutPrinciple,
-				Change:    "Run an attempt that retries on a conflict as the callback of retry.Do with retry.WithErrors; for items that each commit alone, run them with sweep.Each when persisted state lists the items left and each commit takes its item out of that list; otherwise enqueue one task for each and commit it in the use case its task handler calls, or, when the items follow from one aggregate's change, dispatch one Domain Event for each in that transaction and commit each in a must-run Event Handler",
+				Change:    "Run an attempt that retries on a conflict as the callback of retry.Do with retry.WithErrors; for items that each commit alone, range over what a query on ctx lists when persisted state lists the items left and each commit takes its item out of that list; otherwise enqueue one task for each and commit it in the use case its task handler calls, or, when the items follow from one aggregate's change, dispatch one Domain Event for each in that transaction and commit each in a must-run Event Handler",
 			})
 		}
 	}),
@@ -105,7 +103,7 @@ func openPaths(r *txRegions, handed bool) (opens func(ssa.CallInstruction) bool,
 		if kind, _ := txCallbacks(call); kind != 0 {
 			return nil
 		}
-		found := append(retryCallbacks(call), sweepCallbacks(call)...)
+		found := retryCallbacks(call)
 		for _, t := range resolveCallTargets(call, r.SSA.Pkg) {
 			found = append(found, t.Fn)
 		}
@@ -121,57 +119,6 @@ func openPaths(r *txRegions, handed bool) (opens func(ssa.CallInstruction) bool,
 	return opens, follow, direct
 }
 
-// sweepCallbacks returns the functions sweep.Each runs when call is one: a sweep counts once where it is called.
-func sweepCallbacks(call ssa.CallInstruction) []*ssa.Function {
-	if !isSymbol(calleeFunc(call.Common()), "sweep.Each") {
-		return nil
-	}
-	var out []*ssa.Function
-	for _, arg := range call.Common().Args {
-		for _, rf := range resolveFuncValues(arg) {
-			out = append(out, rf.Fn)
-		}
-	}
-	return out
-}
-
-// memorySweeps returns the sweep.Each calls outside tests whose work opens a transaction and whose due function calls nothing, so it lists items its caller holds.
-func memorySweeps(pass *analysis.Pass, r *txRegions) []ssa.CallInstruction {
-	opens, follow, _ := openPaths(r, true)
-	reach := newPathCounter(opens, follow)
-	var out []ssa.CallInstruction
-	for _, fn := range r.SSA.SrcFuncs {
-		if strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
-			continue
-		}
-		eachCall(fn, func(call ssa.CallInstruction) {
-			args := call.Common().Args
-			if !isSymbol(calleeFunc(call.Common()), "sweep.Each") || len(args) < 3 {
-				return
-			}
-			due := resolveFuncValues(args[1])
-			reads := len(due) == 0
-			for _, rf := range due {
-				eachCall(rf.Fn, func(inner ssa.CallInstruction) {
-					if _, builtin := inner.Common().Value.(*ssa.Builtin); !builtin {
-						reads = true
-					}
-				})
-			}
-			if reads {
-				return
-			}
-			for _, rf := range resolveFuncValues(args[2]) {
-				if reach.Reaches(rf.Fn) {
-					out = append(out, call)
-					return
-				}
-			}
-		})
-	}
-	return out
-}
-
 // retryCallbacks returns the functions retry.Do or retry.DoValue runs when call is one: an attempt runs in place, once on the path that commits.
 func retryCallbacks(call ssa.CallInstruction) []*ssa.Function {
 	if !isSymbol(calleeFunc(call.Common()), "retry.Do", "retry.DoValue") {
@@ -184,4 +131,76 @@ func retryCallbacks(call ssa.CallInstruction) []*ssa.Function {
 		}
 	}
 	return out
+}
+
+// listedLoop reports whether the innermost loop around pos ranges over what a call that takes a context returned in the same function: the items a query lists.
+func listedLoop(pass *analysis.Pass, pos token.Pos) bool {
+	for _, file := range pass.Files {
+		if pos < file.FileStart || pos >= file.FileEnd {
+			continue
+		}
+		path, _ := astutil.PathEnclosingInterval(file, pos, pos)
+		var loop *ast.RangeStmt
+		for _, n := range path {
+			switch n := n.(type) {
+			case *ast.ForStmt:
+				if loop == nil && n.Body.Pos() <= pos && pos < n.Body.End() {
+					return false
+				}
+			case *ast.RangeStmt:
+				if loop == nil && n.Body.Pos() <= pos && pos < n.Body.End() {
+					loop = n
+				}
+			case *ast.FuncDecl:
+				return loop != nil && n.Body != nil && listedBy(pass.TypesInfo, n.Body, loop.X)
+			}
+		}
+	}
+	return false
+}
+
+// listedBy reports whether x is a call that takes a context, or a variable that body assigns only from such calls.
+func listedBy(info *types.Info, body *ast.BlockStmt, x ast.Expr) bool {
+	x = ast.Unparen(x)
+	if takesContext(info, x) {
+		return true
+	}
+	id, ok := x.(*ast.Ident)
+	if !ok || info.ObjectOf(id) == nil {
+		return false
+	}
+	obj := info.ObjectOf(id)
+	listed, other := false, false
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, lhs := range assign.Lhs {
+			if l, ok := lhs.(*ast.Ident); !ok || info.ObjectOf(l) != obj {
+				continue
+			}
+			if len(assign.Rhs) == 1 && takesContext(info, ast.Unparen(assign.Rhs[0])) {
+				listed = true
+			} else {
+				other = true
+			}
+		}
+		return true
+	})
+	return listed && !other
+}
+
+// takesContext reports whether x is a call with a context.Context among its arguments.
+func takesContext(info *types.Info, x ast.Expr) bool {
+	call, ok := x.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	for _, arg := range call.Args {
+		if t := info.TypeOf(arg); t != nil && isContext(t) {
+			return true
+		}
+	}
+	return false
 }
