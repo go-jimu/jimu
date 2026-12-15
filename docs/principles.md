@@ -179,11 +179,10 @@ Code is placed by three questions, in this order:
   leaves the rest to be found and an item that fails leaves the others
   running. Where the record is decides the form:
   - the context's own state lists the items until each is handled, as with
-    orders past their deadline: the use case sweeps them with
-    `sweep.Each`, whose `due` function reads the list and whose `work`
-    commits one item and so takes it out of the list. The sweep runs again,
-    on a schedule or from a handler or task that is retried, and the next
-    one lists what the last left;
+    orders past their deadline: the use case reads the list with a query
+    and ranges over what it returned, and committing one item takes it out
+    of the list. The use case runs again, on a schedule or from a handler
+    or task that is retried, and the next run lists what the last left;
   - the items exist only in what started the work, as with the items of
     one request or one event: the use case enqueues a task for each, or,
     when they follow from one aggregate's change, dispatches a Domain Event
@@ -197,10 +196,12 @@ Code is placed by three questions, in this order:
   writes, in one that hands each turn's transaction to other code as a
   function value, such as a worker pool's `Go`, and in one another function
   holds, which takes the transaction as a function value and runs it once
-  for each item. It reports `sweep.Each` when its `due` function calls
-  nothing and so lists what it was handed. What it cannot check is the
-  caller's to hold: that the commit takes the item out of the list, that
-  the item's use case is idempotent, and that the sweep runs again.
+  for each item. It takes a `range` over what a call that takes the ctx
+  returned in the same function as the items a query listed, and leaves
+  that loop alone. The rule aims at the loop over items held in memory and
+  goes no further: that the call reads persisted state, that the commit
+  takes the item out of the list, that the item's use case is idempotent,
+  and that the use case runs again are the author's to hold.
   `ddd/handler-single-delegation` reports the loop in a handler. Before this
   item `tx/no-within-in-loop` sent the loop to the handler, where
   `ddd/handler-single-delegation` reported it (go-jimu/jimu#69); and it
