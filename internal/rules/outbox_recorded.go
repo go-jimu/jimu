@@ -12,7 +12,7 @@ import (
 var dispatchRecordedEvents = Rule{
 	ID:        "outbox/dispatch-recorded-events",
 	Kind:      KindDesign,
-	Checks:    "a function that saves an aggregate value after calling an event-recording function on it (a domain method or factory that directly or transitively calls `event.Events.Add` or `event.Collection.Add`) also drains that value's events (`Drain`, or a function that drains or dispatches for the aggregate it is handed), func literals included; a function that returns events, or that dispatches events from another source, hands them on and lies outside the check",
+	Checks:    "a function that saves an aggregate value after calling an event-recording function on it (a domain method or factory that directly or transitively calls `event.Events.Add` or `event.Collection.Add`) also drains that value's events (`Drain`, or a function that drains or dispatches for the aggregate or the events field it is handed), func literals included, and returning the drained events hands them to the caller; a function that dispatches events from another source, or hands events to a function without their aggregate, lies outside the check",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -26,7 +26,7 @@ var dispatchRecordedEvents = Rule{
 			Change:    "Call dispatcher.DispatchAll(ctx, agg.Events.Drain()) inside the same transaction callback right after Save",
 		}
 		for _, fn := range r.SSA.SrcFuncs {
-			if fn.Parent() != nil || isEventSliceResult(fn.Signature.Results()) {
+			if fn.Parent() != nil {
 				continue
 			}
 			t := &eventTrace{m: m, summaries: r.Summaries, recorded: map[ssa.Value]bool{}, drained: map[ssa.Value]bool{}}
@@ -76,8 +76,8 @@ func (t *eventTrace) visit(fn *ssa.Function) {
 		case sub.DrainsEvents || sub.Dispatches:
 			owned := false
 			for _, arg := range common.Args {
-				if isAggregate(t.m, arg.Type()) {
-					t.drained[rootOf(arg)] = true
+				if root := rootOf(arg); isAggregate(t.m, arg.Type()) || isAggregate(t.m, root.Type()) {
+					t.drained[root] = true
 					owned = true
 				}
 			}

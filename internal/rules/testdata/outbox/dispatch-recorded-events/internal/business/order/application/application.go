@@ -152,3 +152,33 @@ func (a *Application) BillDropped(ctx context.Context, id string) error {
 		return a.invoices.Save(ctx, invoice) // want `domain.Invoice is saved after recording Domain Events without dispatching them`
 	})
 }
+
+// PlaceReturningOtherEvents saves a placed order and returns events it built itself.
+func (a *Application) PlaceReturningOtherEvents(ctx context.Context, id string) ([]event.Event, error) {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+		return nil, err
+	}
+	return []event.Event{domain.OrderPlaced{OrderID: id}}, nil
+}
+
+// BillThroughHelper hands the invoice's recorded events to a function that drains and dispatches them.
+func (a *Application) BillThroughHelper(ctx context.Context, id string) error {
+	invoice, err := domain.NewInvoice(id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if err := a.invoices.Save(ctx, invoice); err != nil { // allowed: the helper drains the invoice's events
+			return err
+		}
+		return a.dispatchRecorded(ctx, invoice.Events)
+	})
+}
+
+func (a *Application) dispatchRecorded(ctx context.Context, recorded event.Collection) error {
+	return a.dispatcher.DispatchAll(ctx, recorded.Drain())
+}
