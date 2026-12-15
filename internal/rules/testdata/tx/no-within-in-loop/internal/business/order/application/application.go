@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/go-jimu/components/retry"
+	"github.com/go-jimu/components/sweep"
 	"github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 
@@ -25,6 +26,12 @@ type Application struct {
 	tx       transaction.Transactor
 	orders   domain.Repository
 	enqueuer task.Enqueuer
+	due      DueOrders
+}
+
+// DueOrders lists the orders past their deadline and not yet closed.
+type DueOrders interface {
+	ListDue(ctx context.Context, limit int) ([]string, error)
 }
 
 // Close commits one order in one transaction.
@@ -52,6 +59,43 @@ func (a *Application) CloseEach(ctx context.Context, tasks []task.Task) error {
 	return nil
 }
 
+// CloseDue sweeps the orders the query lists as due, and closing one takes it out of the list.
+func (a *Application) CloseDue(ctx context.Context, limit int) error {
+	return sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
+		return a.due.ListDue(ctx, limit)
+	}, a.saveOnce, sweep.WithConcurrency(4)) // allowed: the query is the record of the orders left
+}
+
+// CloseDueInline sweeps with a func literal as its work.
+func (a *Application) CloseDueInline(ctx context.Context, limit int) error {
+	list := func(ctx context.Context) ([]string, error) { return a.due.ListDue(ctx, limit) }
+	return sweep.Each(ctx, list, func(ctx context.Context, id string) error {
+		return a.saveOnce(ctx, id) // allowed: one sweep
+	})
+}
+
+// CloseListed sweeps the ids it was handed, which no persisted state lists.
+func (a *Application) CloseListed(ctx context.Context, ids []string) error {
+	return sweep.Each(ctx, func(context.Context) ([]string, error) { // want `sweep.Each opens a transaction for each item of a list its due function was handed in CloseListed`
+		return ids, nil
+	}, a.saveOnce)
+}
+
+// CloseDuePages sweeps in a loop of its own, which commits a sweep for each turn.
+func (a *Application) CloseDuePages(ctx context.Context, pages int) error {
+	for range pages {
+		err := sweep.Each(ctx, func(ctx context.Context) ([]string, error) {
+			return a.due.ListDue(ctx, 10)
+		}, func(ctx context.Context, id string) error {
+			return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in CloseDuePages`
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // PoolEach hands a worker pool one func literal for each order, which commits once for each turn as a loop of its own does.
 func (a *Application) PoolEach(ctx context.Context, ids []string) error {
 	pool := &workerpool.Pool{}
@@ -70,6 +114,85 @@ func (a *Application) PoolOnce(ctx context.Context, id string) error {
 		return a.saveOnce(ctx, id) // allowed: handed once
 	})
 	return pool.Wait(ctx)
+}
+
+// EachViaHelper hands a helper that holds the loop a func literal that opens a transaction.
+func (a *Application) EachViaHelper(ctx context.Context, ids []string) error {
+	var failed error
+	eachID(ids, func(id string) bool {
+		failed = a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaHelper`
+		return failed == nil
+	})
+	return failed
+}
+
+func eachID(ids []string, take func(string) bool) {
+	for _, id := range ids {
+		if !take(id) {
+			return
+		}
+	}
+}
+
+// EachViaPoolHelper hands a helper a func literal that the helper hands to a worker pool for each item.
+func (a *Application) EachViaPoolHelper(ctx context.Context, ids []string) error {
+	return runEach(ctx, ids, func(ctx context.Context, id string) error {
+		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaPoolHelper`
+	})
+}
+
+func runEach(ctx context.Context, ids []string, work func(context.Context, string) error) error {
+	pool := &workerpool.Pool{}
+	for _, id := range ids {
+		pool.Go(func(ctx context.Context) error { return work(ctx, id) })
+	}
+	return pool.Wait(ctx)
+}
+
+// EachViaPagedHelper hands a helper that passes its callback on to the one that holds the loop.
+func (a *Application) EachViaPagedHelper(ctx context.Context, pages [][]string) error {
+	return eachPaged(pages, func(id string) error {
+		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaPagedHelper`
+	})
+}
+
+func eachPaged(pages [][]string, take func(string) error) error {
+	var failed error
+	for _, page := range pages {
+		eachID(page, func(id string) bool {
+			failed = take(id)
+			return failed == nil
+		})
+	}
+	return failed
+}
+
+// EachAcrossPackages hands a function of another package that runs its callback for each item.
+func (a *Application) EachAcrossPackages(ctx context.Context, ids []string) error {
+	return workerpool.Each(ctx, ids, func(ctx context.Context, id string) error {
+		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachAcrossPackages`
+	})
+}
+
+// OnceViaHelper hands a helper that runs its callback once.
+func (a *Application) OnceViaHelper(ctx context.Context, id string) error {
+	return guarded(func() error {
+		return a.saveOnce(ctx, id) // allowed: guarded runs it once
+	})
+}
+
+func guarded(run func() error) error {
+	if err := run(); err != nil {
+		return errors.Join(errNotHeld, err)
+	}
+	return nil
+}
+
+// OnceAcrossPackages hands a function of another package that runs its callback once.
+func (a *Application) OnceAcrossPackages(ctx context.Context, id string) error {
+	return workerpool.Once(ctx, func(ctx context.Context) error {
+		return a.saveOnce(ctx, id) // allowed: workerpool.Once runs it once
+	})
 }
 
 // RangeEach opens a transaction for each item of an iterator function.

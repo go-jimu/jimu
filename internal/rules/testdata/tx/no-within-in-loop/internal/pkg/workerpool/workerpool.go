@@ -22,3 +22,19 @@ func (p *Pool) Wait(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Each runs work on a pool for each item and returns the first error.
+func Each(ctx context.Context, items []string, work func(context.Context, string) error) error {
+	pool := &Pool{}
+	for _, item := range items {
+		pool.Go(func(ctx context.Context) error { return work(ctx, item) })
+	}
+	return pool.Wait(ctx)
+}
+
+// Once runs work on a pool of its own.
+func Once(ctx context.Context, work func(context.Context) error) error {
+	pool := &Pool{}
+	pool.Go(work)
+	return pool.Wait(ctx)
+}

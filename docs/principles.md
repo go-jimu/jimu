@@ -174,22 +174,38 @@ Code is placed by three questions, in this order:
   `domain` package implements included; every other Port runs before
   `Within` or after commit, in a must-run Event Handler.
 - **Fan-out.** A use case commits once. Work that commits once for each
-  of several items is one use case for each item, and what starts it hands
-  each item on as a durable record: a task enqueued for each item, or, when
-  the items follow from one aggregate's change, a Domain Event for each,
-  dispatched in that change's transaction. A task handler or a must-run
-  Event Handler then calls the use case for one item, so an item retries
-  alone and a failing one leaves the rest running. A loop that commits each
-  item in turn keeps no record of the items it has yet to reach: a crash
-  leaves them undone, and running the whole loop again repeats the
-  committed ones and stops at the same failing item. The loop has that
-  fault wherever it is written, so no layer takes it.
-  `tx/no-within-in-loop` reports it in application, also when each turn
-  hands the transaction to other code as a function value, such as a worker
-  pool's `Go`, and `ddd/handler-single-delegation` reports it in a handler.
-  Before this item `tx/no-within-in-loop` sent the loop to the handler,
-  where `ddd/handler-single-delegation` reported it, and the form that
-  passed both was the worker pool, which neither named (go-jimu/jimu#69).
+  of several items is one use case for each item, and it runs from a
+  durable record of the items left, so that a run that stops part-way
+  leaves the rest to be found and an item that fails leaves the others
+  running. Where the record is decides the form:
+  - the context's own state lists the items until each is handled, as with
+    orders past their deadline: the use case sweeps them with
+    `sweep.Each`, whose `due` function reads the list and whose `work`
+    commits one item and so takes it out of the list. The sweep runs again,
+    on a schedule or from a handler or task that is retried, and the next
+    one lists what the last left;
+  - the items exist only in what started the work, as with the items of
+    one request or one event: the use case enqueues a task for each, or,
+    when they follow from one aggregate's change, dispatches a Domain Event
+    for each in that change's transaction, and a task handler or a must-run
+    Event Handler calls the use case for one item.
+
+  A loop that commits each item in turn stops at the first item that
+  fails, and with items held in memory a crash loses the rest; written by
+  hand it says nothing of where its record is.
+  `tx/no-within-in-loop` reports it in application: in a loop the function
+  writes, in one that hands each turn's transaction to other code as a
+  function value, such as a worker pool's `Go`, and in one another function
+  holds, which takes the transaction as a function value and runs it once
+  for each item. It reports `sweep.Each` when its `due` function calls
+  nothing and so lists what it was handed. What it cannot check is the
+  caller's to hold: that the commit takes the item out of the list, that
+  the item's use case is idempotent, and that the sweep runs again.
+  `ddd/handler-single-delegation` reports the loop in a handler. Before this
+  item `tx/no-within-in-loop` sent the loop to the handler, where
+  `ddd/handler-single-delegation` reported it (go-jimu/jimu#69); and it
+  then held every such loop to a task for each item, which copied into the
+  queue what the database already listed (go-jimu/jimu#72).
 - **Shared components: `internal/pkg`.** It holds what the service's own
   packages reuse, which is what the name means in Go, and none of it makes
   a business decision: its names lie outside every context's ubiquitous

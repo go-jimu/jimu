@@ -17,10 +17,11 @@ import (
 // funcSummary is what a function does, as the rules that follow a call into its body would find it.
 //
 // Saves is the most Repository Saves one execution path runs, 2 standing
-// for many. OpensTxParams, TxCtxParams and MutatesParams hold one bit for
-// each parameter after the receiver: the context a transaction opens on,
-// the context a transaction participant gets, and the value the function
-// changes or saves.
+// for many. OpensTxParams, TxCtxParams, MutatesParams and RunsEachParams
+// hold one bit for each parameter after the receiver: the context a
+// transaction opens on, the context a transaction participant gets, the
+// value the function changes or saves, and the function value it runs once
+// for each of several items.
 type funcSummary struct {
 	OpensTxParams     uint64 `json:"opens_tx_params,omitempty"`
 	JoinsTx           bool   `json:"joins_tx,omitempty"`
@@ -33,6 +34,7 @@ type funcSummary struct {
 	DrainsEvents      bool   `json:"drains_events,omitempty"`
 	TxCtxParams       uint64 `json:"tx_ctx_params,omitempty"`
 	MutatesParams     uint64 `json:"mutates_params,omitempty"`
+	RunsEachParams    uint64 `json:"runs_each_params,omitempty"`
 }
 
 func (*funcSummary) AFact() {}
@@ -97,6 +99,7 @@ func runFuncSummaries(pass *analysis.Pass, m *project.Model) *funcSummaries {
 	}
 	fx := &effects{m: m, pkg: s.Pkg, summaries: b.imported, memo: map[*ssa.Function]bool{}}
 	saves := anySave(s, b.imported)
+	each := newEachRuns(s.Pkg, b.imported)
 	for _, fn := range s.SrcFuncs {
 		obj, ok := fn.Object().(*types.Func)
 		if !ok || fn.Parent() != nil || strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
@@ -107,6 +110,7 @@ func runFuncSummaries(pass *analysis.Pass, m *project.Model) *funcSummaries {
 			sum.Saves = mostSaves(s.Pkg, b.imported, fn)
 		}
 		sum.HasExternalEffect = fx.holds(fn)
+		sum.RunsEachParams = each.Params(fn)
 		out.byFunc[obj.Origin()] = sum
 		if obj.Exported() && !sum.isZero() {
 			pass.ExportObjectFact(obj.Origin(), &sum)
