@@ -9,9 +9,12 @@ import "golang.org/x/tools/go/ssa"
 // callback, whose paths join the caller's at that instruction. A function
 // entered again while it runs, through recursion, contributes no counted
 // call, and results that depend on such an entry stay out of the memo.
+// turns, when set, names the instructions that run their functions once for
+// each of several items, as a loop would.
 type pathCounter struct {
 	counted func(ssa.CallInstruction) bool
 	inline  func(ssa.Instruction) []*ssa.Function
+	turns   func(ssa.Instruction) bool
 	memo    map[pathEntry]bool
 	busy    map[pathEntry]int
 	low     int
@@ -51,7 +54,7 @@ func unitPaths(root *ssa.Function, counted func(ssa.CallInstruction) bool, follo
 		return out
 	}
 	reach := newPathCounter(counted, func(instr ssa.Instruction) []*ssa.Function { return pick(instr, false) })
-	return newPathCounter(func(call ssa.CallInstruction) bool {
+	paths := newPathCounter(func(call ssa.CallInstruction) bool {
 		if counted(call) {
 			return true
 		}
@@ -62,6 +65,22 @@ func unitPaths(root *ssa.Function, counted func(ssa.CallInstruction) bool, follo
 		}
 		return false
 	}, func(instr ssa.Instruction) []*ssa.Function { return pick(instr, true) })
+	paths.turns = rangesOverFunc
+	return paths
+}
+
+// rangesOverFunc reports whether instr calls an iterator function with the body of a range statement, which runs once for each item.
+func rangesOverFunc(instr ssa.Instruction) bool {
+	call, ok := instr.(ssa.CallInstruction)
+	if !ok {
+		return false
+	}
+	for _, arg := range call.Common().Args {
+		if fn, _ := funcValue(arg); fn != nil && fn.Synthetic == "range-over-func yield" {
+			return true
+		}
+	}
+	return false
 }
 
 // declaredIn returns the declared function whose body holds fn, fn itself when it is no func literal, and the generic function an instance comes from.
@@ -157,22 +176,31 @@ func (p *pathCounter) block(blk *ssa.BasicBlock, seen bool) bool {
 			continue
 		}
 		if fns := p.inline(instr); len(fns) > 0 {
-			if looped {
+			turns := !looped && p.turns != nil && p.turns(instr)
+			if looped || turns {
 				p.loops++
 			}
-			next := seen
-			for _, fn := range fns {
-				if p.run(fn, seen) {
-					next = true
-				}
+			next := p.runAll(fns, seen)
+			if turns && next && !seen {
+				p.runAll(fns, true)
 			}
 			seen = next
-			if looped {
+			if looped || turns {
 				p.loops--
 			}
 		}
 	}
 	return seen
+}
+
+func (p *pathCounter) runAll(fns []*ssa.Function, seen bool) bool {
+	out := seen
+	for _, fn := range fns {
+		if p.run(fn, seen) {
+			out = true
+		}
+	}
+	return out
 }
 
 func (p *pathCounter) inLoop(blk *ssa.BasicBlock) bool {

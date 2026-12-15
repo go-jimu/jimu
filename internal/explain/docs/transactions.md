@@ -87,13 +87,36 @@ err := retry.Do(ctx, func(ctx context.Context) error {
 }, retry.WithErrors(transaction.ErrConflict))
 ```
 
-In a batch each item is a use case of its own. The loop belongs to the
-caller: a transport handler or task handler calls the use case once for
-each item and decides what a failed item means for the rest. When the items
-follow from one change, the change dispatches a Domain Event for each and a
-must-run Event Handler commits each one. The diagnostic is at the
-statement in the loop: the `Within`, or the call to the helper that opens
-it, in the function that holds the loop.
+In a batch each item is a use case of its own, and the use case that starts
+the batch hands each item on as a durable record. Would a crash halfway
+leave the rest undone? A loop that commits each item keeps no record of the
+ones it has yet to reach, and running it again repeats the committed ones
+and stops at the same failing item. Enqueue one task for each item; its
+task handler calls the use case that commits one:
+
+```go
+func (a *Application) CloseOrders(ctx context.Context, cmd CloseOrders) error {
+	for _, id := range cmd.IDs {
+		closing, err := ordertask.NewCloseOrder(id)
+		if err != nil {
+			return err
+		}
+		if err := a.enqueuer.Enqueue(ctx, closing); err != nil && !errors.Is(err, task.ErrDuplicate) {
+			return err
+		}
+	}
+	return nil
+}
+```
+
+When the items follow from one aggregate's change, the change dispatches a
+Domain Event for each in its transaction and a must-run Event Handler
+commits each one. The loop moves to no other place: in a transport handler
+or a task handler it is `ddd/handler-single-delegation`'s, and handing each
+turn to other code as a function value, such as a worker pool's `Go`, or
+ranging over an iterator function, is the same loop. The diagnostic is at
+the statement in the loop: the `Within`, or the call to the helper that
+opens it, in the function that holds the loop.
 
 ## tx/single-aggregate-per-within
 
