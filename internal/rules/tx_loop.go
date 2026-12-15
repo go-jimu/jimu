@@ -19,7 +19,7 @@ const fanOutPrinciple = "work that commits once for each item runs from a durabl
 var noWithinInLoop = Rule{
 	ID:        "tx/no-within-in-loop",
 	Kind:      KindDesign,
-	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it, reaches it through a function that opens one on the ctx it is given, in the package or in another, or hands it to other code as a function value, such as a worker pool's `Go`, a range over an iterator function is a loop, and a function value passed to a function that runs it once for each item, in the package or in another, is in that function's loop; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; items that each commit alone and that persisted state lists until they do are a `range` over what a call that takes the ctx returned in the same function, which lies outside the check; other items that each commit alone are a task enqueued for each, or a Domain Event for each dispatched in one transaction, and the task handler or must-run Event Handler of one item calls the use case that commits it; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
+	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it, reaches it through a function that opens one on the ctx it is given, in the package or in another, or hands it to other code as a function value, such as a worker pool's `Go`, a range over an iterator function is a loop; a loop another function holds, which runs a function value it is passed once for each item, lies outside the check; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; items that each commit alone and that persisted state lists until they do are a `range` over what a call that takes the ctx returned in the same function, which lies outside the check; other items that each commit alone are a task enqueued for each, or a Domain Event for each dispatched in one transaction, and the task handler or must-run Event Handler of one item calls the use case that commits it; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -54,19 +54,12 @@ type repeatedOpen struct {
 // repeatedOpens returns, for each function of the package outside its tests, the statements in its body and its func literals that open a transaction again on a path: an open, or a call to a function of the package or of another that opens one; with handed, a function value a call hands to other code runs at that call.
 func repeatedOpens(pass *analysis.Pass, r *txRegions, handed bool) []repeatedOpen {
 	opens, follow, direct := openPaths(r, handed)
-	each := newEachRuns(r.SSA.Pkg, r.Summaries)
 	var out []repeatedOpen
 	for _, fn := range r.SSA.SrcFuncs {
 		if strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
 			continue
 		}
 		paths := unitPaths(fn, opens, follow)
-		if handed {
-			paths.turns = func(instr ssa.Instruction, handed *ssa.Function) bool {
-				call, ok := instr.(ssa.CallInstruction)
-				return ok && each.Hands(call, handed)
-			}
-		}
 		for _, open := range paths.Repeats(fn) {
 			out = append(out, repeatedOpen{In: declaredIn(fn), Open: open, Looped: paths.Looped(open), Direct: direct[fn]})
 		}

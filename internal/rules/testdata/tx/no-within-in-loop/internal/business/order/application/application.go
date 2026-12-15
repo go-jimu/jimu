@@ -138,17 +138,6 @@ func (a *Application) CloseSorted(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// CloseDueViaHelper hands the listed orders to a helper that holds the loop, which is reported as that helper's loop.
-func (a *Application) CloseDueViaHelper(ctx context.Context) error {
-	ids, err := a.due.ListDue(ctx, 10)
-	if err != nil {
-		return err
-	}
-	return runEach(ctx, ids, func(ctx context.Context, id string) error {
-		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in CloseDueViaHelper`
-	})
-}
-
 // PoolEach hands a worker pool one func literal for each order, which commits once for each turn as a loop of its own does.
 func (a *Application) PoolEach(ctx context.Context, ids []string) error {
 	pool := &workerpool.Pool{}
@@ -169,11 +158,11 @@ func (a *Application) PoolOnce(ctx context.Context, id string) error {
 	return pool.Wait(ctx)
 }
 
-// EachViaHelper hands a helper that holds the loop a func literal that opens a transaction.
+// EachViaHelper hands a helper that holds the loop a func literal that opens a transaction, and the helper's loop lies outside the check.
 func (a *Application) EachViaHelper(ctx context.Context, ids []string) error {
 	var failed error
 	eachID(ids, func(id string) bool {
-		failed = a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaHelper`
+		failed = a.saveOnce(ctx, id) // allowed: the loop is eachID's, and it opens nothing itself
 		return failed == nil
 	})
 	return failed
@@ -185,67 +174,6 @@ func eachID(ids []string, take func(string) bool) {
 			return
 		}
 	}
-}
-
-// EachViaPoolHelper hands a helper a func literal that the helper hands to a worker pool for each item.
-func (a *Application) EachViaPoolHelper(ctx context.Context, ids []string) error {
-	return runEach(ctx, ids, func(ctx context.Context, id string) error {
-		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaPoolHelper`
-	})
-}
-
-func runEach(ctx context.Context, ids []string, work func(context.Context, string) error) error {
-	pool := &workerpool.Pool{}
-	for _, id := range ids {
-		pool.Go(func(ctx context.Context) error { return work(ctx, id) })
-	}
-	return pool.Wait(ctx)
-}
-
-// EachViaPagedHelper hands a helper that passes its callback on to the one that holds the loop.
-func (a *Application) EachViaPagedHelper(ctx context.Context, pages [][]string) error {
-	return eachPaged(pages, func(id string) error {
-		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachViaPagedHelper`
-	})
-}
-
-func eachPaged(pages [][]string, take func(string) error) error {
-	var failed error
-	for _, page := range pages {
-		eachID(page, func(id string) bool {
-			failed = take(id)
-			return failed == nil
-		})
-	}
-	return failed
-}
-
-// EachAcrossPackages hands a function of another package that runs its callback for each item.
-func (a *Application) EachAcrossPackages(ctx context.Context, ids []string) error {
-	return workerpool.Each(ctx, ids, func(ctx context.Context, id string) error {
-		return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in EachAcrossPackages`
-	})
-}
-
-// OnceViaHelper hands a helper that runs its callback once.
-func (a *Application) OnceViaHelper(ctx context.Context, id string) error {
-	return guarded(func() error {
-		return a.saveOnce(ctx, id) // allowed: guarded runs it once
-	})
-}
-
-func guarded(run func() error) error {
-	if err := run(); err != nil {
-		return errors.Join(errNotHeld, err)
-	}
-	return nil
-}
-
-// OnceAcrossPackages hands a function of another package that runs its callback once.
-func (a *Application) OnceAcrossPackages(ctx context.Context, id string) error {
-	return workerpool.Once(ctx, func(ctx context.Context) error {
-		return a.saveOnce(ctx, id) // allowed: workerpool.Once runs it once
-	})
 }
 
 // RangeEach opens a transaction for each item of an iterator function.

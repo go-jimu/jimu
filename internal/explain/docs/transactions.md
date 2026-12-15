@@ -146,12 +146,10 @@ commits each one.
 The loop moves to no other place: in a transport handler or a task handler
 it is `ddd/handler-single-delegation`'s, and it is the same loop when each
 turn is handed to other code as a function value, such as a worker pool's
-`Go`, when it ranges over an iterator function, and when the transaction is
-passed as a function value to a helper that runs it once for each item,
-such as one that reads pages or runs each item on a pool. A function of a
-dependency outside the service that runs its callback for each item is not
-followed. The listed items stay in the loop of the function that listed
-them: handed to a helper that holds the loop they are reported. The diagnostic is at the statement in the loop:
+`Go`, and when it ranges over an iterator function. The rule reads the loop
+a function writes: a helper that holds the loop and runs a function value
+it is passed once for each item lies outside it, and the principle holds
+there all the same. The diagnostic is at the statement in the loop:
 the `Within`, or the call to the helper that opens it, in the function that
 holds the loop.
 

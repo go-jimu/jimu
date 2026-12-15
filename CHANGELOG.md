@@ -1,5 +1,16 @@
 # Change log
 
+## v0.7.5
+
+- Changed: `tx/no-within-in-loop` reads the loop a function writes and
+  stops there. A loop another function holds, which runs a function value
+  it is passed once for each item, lies outside the rule again: v0.7.3
+  followed function values through helpers and across packages to find it
+  (go-jimu/jimu#71), which was analysis for the sake of closing one more
+  way to write the loop. The rule's aim is the plain loop over items held
+  in memory; the Fan-out principle holds for the other forms without a
+  check. Function summaries no longer carry `runs_each_params`.
+
 ## v0.7.4
 
 - Changed: `tx/no-within-in-loop` leaves alone a `range` over what a call
