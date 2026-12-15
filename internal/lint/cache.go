@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	cacheFormat    = "jimu-lint-cache-v1"
+	cacheFormat    = "jimu-lint-cache-v2"
 	cacheTrimEvery = 24 * time.Hour
 	cacheKeepFor   = 5 * 24 * time.Hour
 	cacheTouchAge  = time.Hour
@@ -29,14 +29,17 @@ const (
 )
 
 type entry struct {
-	Diagnostics []Diagnostic               `json:"diagnostics"`
-	Facts       map[string]json.RawMessage `json:"facts"`
+	Diagnostics  []Diagnostic               `json:"diagnostics"`
+	Facts        map[string]json.RawMessage `json:"facts"`
+	ObjectFacts  pkgObjectFacts             `json:"object_facts,omitempty"`
+	PackageFacts pkgPackageFacts            `json:"package_facts,omitempty"`
 }
 
 type store struct {
-	dir  string
-	base string
-	now  time.Time
+	dir   string
+	base  string
+	facts string
+	now   time.Time
 
 	mu      sync.Mutex
 	failure error
@@ -46,16 +49,18 @@ func openStore(cfg Config, pl *plan, mode project.Mode, m *project.Model) *store
 	if cfg.CacheDir == "" || cfg.Version == "" || !pl.cacheable() {
 		return nil
 	}
-	model, err := m.Fingerprint()
-	if err != nil {
-		return nil
-	}
+	model := m.PackageFingerprint()
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, model)
 	for _, id := range pl.ruleIDs() {
 		fmt.Fprintf(h, "rule %s\n", id)
 	}
-	s := &store{dir: filepath.Join(cfg.CacheDir, "lint"), base: hex.EncodeToString(h.Sum(nil)), now: cfg.Now}
+	f := sha256.New()
+	fmt.Fprintf(f, "%s\nfacts\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, model)
+	for _, a := range pl.factAnalyzers {
+		fmt.Fprintf(f, "analyzer %s\n", a.Name)
+	}
+	s := &store{dir: filepath.Join(cfg.CacheDir, "lint"), base: hex.EncodeToString(h.Sum(nil)), facts: hex.EncodeToString(f.Sum(nil)), now: cfg.Now}
 	s.trim()
 	return s
 }
@@ -83,6 +88,11 @@ func (pl *plan) ruleIDs() []string {
 
 func (s *store) key(unitID, unitHash string) string {
 	sum := sha256.Sum256([]byte(s.base + "\n" + unitID + "\n" + unitHash))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *store) factKey(unitID, unitHash string) string {
+	sum := sha256.Sum256([]byte(s.facts + "\n" + unitID + "\n" + unitHash))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -181,8 +191,9 @@ func (s *store) trim() {
 	}
 }
 
-func encodeEntry(u *unit, pl *plan) (*entry, error) {
-	e := &entry{Diagnostics: u.diags, Facts: map[string]json.RawMessage{}}
+func encodeEntry(u *unit, pl *plan, fs *factStore) (*entry, error) {
+	objs, pkgs := fs.snapshot(u.pkg.PkgPath, pl.factAnalyzers)
+	e := &entry{Diagnostics: u.diags, Facts: map[string]json.RawMessage{}, ObjectFacts: objs, PackageFacts: pkgs}
 	for a := range pl.facts {
 		data, err := json.Marshal(u.results[a])
 		if err != nil {
@@ -193,7 +204,7 @@ func encodeEntry(u *unit, pl *plan) (*entry, error) {
 	return e, nil
 }
 
-func decodeEntry(e *entry, u *unit, pl *plan) bool {
+func decodeEntry(e *entry, u *unit, pl *plan, fs *factStore) bool {
 	results := map[*analysis.Analyzer]any{}
 	for a := range pl.facts {
 		data, ok := e.Facts[a.Name]
@@ -211,5 +222,6 @@ func decodeEntry(e *entry, u *unit, pl *plan) bool {
 	}
 	u.diags = e.Diagnostics
 	u.results = results
+	fs.load(u.pkg.PkgPath, e.ObjectFacts, e.PackageFacts)
 	return true
 }

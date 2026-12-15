@@ -20,6 +20,7 @@ type Order struct {
 	ID     string
 	Status string
 	Lines  []string
+	Groups map[string][]string
 	Events event.Events
 }
 

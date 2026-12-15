@@ -19,13 +19,18 @@ func regionRule(id, doc string, check regionCheck) func(*project.Model) *analysi
 		return &analysis.Analyzer{
 			Name:     analyzerName(id),
 			Doc:      doc,
-			Requires: []*analysis.Analyzer{txRegionAnalyzer},
+			Requires: []*analysis.Analyzer{txRegionAnalyzer, funcSummaryAnalyzer(m)},
 			Run: func(pass *analysis.Pass) (any, error) {
+				if isTestSupport(pass.Pkg) {
+					return nil, nil
+				}
 				regions, ok := pass.ResultOf[txRegionAnalyzer].(*txRegions)
 				if !ok || regions == nil {
 					return nil, nil
 				}
-				check(pass, m, regions)
+				scoped := *regions
+				scoped.Summaries = summariesOf(pass, m)
+				check(pass, m, &scoped)
 				return nil, nil
 			},
 		}
@@ -64,7 +69,7 @@ const txPrinciple = "one use case commits one aggregate in one transaction"
 var noNestedWithin = Rule{
 	ID:        "tx/no-nested-within",
 	Kind:      KindDesign,
-	Checks:    "a use case opens one `Within`/`DoWithin`; work that commits on its own runs under `transaction.Detach(ctx)`",
+	Checks:    "a use case opens one `Within`/`DoWithin` per execution path, alone and inside another transaction callback, also through a function of another package that opens one on the ctx it is given; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; work that commits on its own runs under `transaction.Detach(ctx)`, at the call or in the function that opens its transaction; a transaction opened in a loop is `tx/no-within-in-loop`'s",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -81,36 +86,31 @@ var noNestedWithin = Rule{
 				})
 			}
 		}
-		for _, open := range sequentialOpens(r) {
-			rep.report(open.Pos(), callName(calleeFunc(open.Common()))+" opens a second transaction in "+open.Parent().Name(), Guidance{
+		for _, region := range r.Regions {
+			for _, c := range region.Calls {
+				if c.Ctx == ctxDetached || c.Callee == nil || c.Callee.Pkg() == r.SSA.Pkg.Pkg {
+					continue
+				}
+				if sub, ok := r.Summaries.of(c.Callee); ok && opensTxOnCtx(sub, c.Site.Common(), c.Callee) {
+					rep.report(c.Site.Pos(), callName(c.Callee)+" opens a transaction inside another transaction callback", Guidance{
+						Design:    "The use case nests a second unit of work in the first, so what commits together is unclear",
+						Principle: txPrinciple,
+						Change:    "Fold the writes into the outer callback, or run work that commits on its own under transaction.Detach(ctx)",
+					})
+				}
+			}
+		}
+		for _, o := range repeatedOpens(pass, r) {
+			if o.Looped || !o.Direct {
+				continue
+			}
+			rep.report(o.Open.Pos(), callName(calleeFunc(o.Open.Common()))+" opens a second transaction in "+o.In.Name(), Guidance{
 				Design:    "The function holds two units of work, so it is two use cases or one aggregate split across transactions",
 				Principle: txPrinciple,
 				Change:    "Merge the writes into the first callback, or split the use case so each one commits one aggregate",
 			})
 		}
 	}),
-}
-
-func sequentialOpens(r *txRegions) []ssa.CallInstruction {
-	byFn := map[*ssa.Function][]ssa.CallInstruction{}
-	for _, region := range r.Regions {
-		if region.Kind == txOpens && firstCtx(region.Open.Common(), nil) != ctxDetached {
-			fn := region.Open.Parent()
-			byFn[fn] = append(byFn[fn], region.Open)
-		}
-	}
-	var out []ssa.CallInstruction
-	for _, opens := range byFn {
-		for _, b := range opens {
-			for _, a := range opens {
-				if a != b && runsBefore(a, b) {
-					out = append(out, b)
-					break
-				}
-			}
-		}
-	}
-	return out
 }
 
 func runsBefore(a, b ssa.Instruction) bool {
@@ -144,37 +144,48 @@ var singleAggregatePerWithin = Rule{
 			Change:    "Save the other aggregates from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when they must change atomically",
 		}
 		for _, region := range r.Regions {
-			saves := newPathCounter(func(call ssa.CallInstruction) bool {
-				return isRepositorySave(call.Common())
-			}, regionInline(r.SSA.Pkg))
-			for _, save := range saves.Repeats(region.Callback) {
-				found := "a second Repository Save runs on the same path of the transaction"
-				if saves.Looped(save) {
-					found = "Repository Save runs in a loop inside the transaction"
+			for _, c := range region.Calls {
+				if c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg {
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.Saves >= 2 {
+						rep.report(c.Site.Pos(), "a second Repository Save runs on the same path of the transaction", g)
+					}
 				}
-				rep.report(save.Pos(), found, g)
+			}
+			saves := newPathCounter(savesCounted(r.SSA.Pkg.Pkg, r.Summaries), regionInline(r.SSA.Pkg))
+			for _, cb := range region.Callbacks {
+				for _, save := range saves.Repeats(cb) {
+					found := "a second Repository Save runs on the same path of the transaction"
+					if saves.Looped(save) {
+						found = "Repository Save runs in a loop inside the transaction"
+					}
+					rep.report(save.Pos(), found, g)
+				}
 			}
 		}
 	}),
 }
 
-func regionInline(pkg *ssa.Package) func(ssa.Instruction) *ssa.Function {
-	return func(instr ssa.Instruction) *ssa.Function {
+func regionInline(pkg *ssa.Package) func(ssa.Instruction) []*ssa.Function {
+	return func(instr ssa.Instruction) []*ssa.Function {
 		call, ok := instr.(ssa.CallInstruction)
 		if !ok {
 			return nil
 		}
-		if kind, cb, _ := txCallback(call); kind != 0 {
-			if cb == nil || firstCtx(call.Common(), nil) == ctxDetached {
+		if kind, cbs := txCallbacks(call); kind != 0 {
+			if len(cbs) == 0 || firstCtx(call.Common(), nil) == ctxDetached {
 				return nil
 			}
-			return cb
+			var out []*ssa.Function
+			for _, cb := range cbs {
+				out = append(out, cb.Fn)
+			}
+			return out
 		}
-		callee, _ := funcValue(call.Common().Value)
-		if call.Common().IsInvoke() || callee == nil || !followsIn(pkg, callee) {
-			return nil
+		out := retryCallbacks(call)
+		for _, t := range resolveCallTargets(call, pkg) {
+			out = append(out, t.Fn)
 		}
-		return callee
+		return out
 	}
 }
 
@@ -192,7 +203,13 @@ var noBackgroundCtxInWithin = Rule{
 		rep := newReporter(pass)
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
-				if !takesTxCtx(c.Site.Common()) || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
+				takes := takesTxCtx(c.Site.Common())
+				if !takes && c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg {
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.TxCtxParams != 0 {
+						takes = true
+					}
+				}
+				if !takes || (c.Ctx != ctxBackground && c.Ctx != ctxOther) {
 					continue
 				}
 				found := siteName(c.Site.Common()) + " inside a transaction callback gets a ctx from outside the callback"
@@ -243,6 +260,14 @@ var noExternalIOInWithin = Rule{
 						Principle: externalIOPrinciple,
 						Change:    "Call the Port before Within and pass its answer to the domain command, or call it after commit from a must-run Event Handler; a Port that writes in this transaction is a Repository and carries the Repository suffix, and the events of the aggregate go through event.Dispatcher as it is",
 					})
+				case c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg:
+					if sub, ok := r.Summaries.of(c.Callee); ok && sub.CallsExternalIO {
+						rep.report(c.Site.Pos(), callName(c.Callee)+" runs external IO inside a transaction callback", Guidance{
+							Design:    "The transaction waits on a system outside its rollback, so a side effect sits inside the unit of work",
+							Principle: externalIOPrinciple,
+							Change:    "Run the external call before Within and pass its answer to the domain command, or run it after commit from a must-run Event Handler",
+						})
+					}
 				}
 			}
 		}
@@ -250,7 +275,7 @@ var noExternalIOInWithin = Rule{
 }
 
 func joinsTransaction(site ssa.CallInstruction) bool {
-	kind, _, _ := txCallback(site)
+	kind, _ := txCallbacks(site)
 	return kind != 0
 }
 

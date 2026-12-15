@@ -35,6 +35,12 @@ func DoWithin[Res any](ctx context.Context, g *Guard, req Request, fn func(conte
 	return res, false, err
 }
 
+// Execute mirrors the components method.
+func (g *Guard) Execute(ctx context.Context, req Request, fn func(context.Context) ([]byte, error)) ([]byte, bool, error) {
+	res, err := fn(ctx)
+	return res, false, err
+}
+
 // ExecuteWithin mirrors the components method.
 func (g *Guard) ExecuteWithin(ctx context.Context, req Request, fn func(context.Context) ([]byte, error)) ([]byte, bool, error) {
 	res, err := fn(ctx)

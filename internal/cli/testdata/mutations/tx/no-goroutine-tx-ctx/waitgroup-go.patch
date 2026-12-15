@@ -1,0 +1,29 @@
+want: sync\.WaitGroup\.Go inside a transaction callback captures the transaction's ctx
+
+diff --git a/internal/business/order/application/concurrent_tx.go b/internal/business/order/application/concurrent_tx.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/business/order/application/concurrent_tx.go
+@@ -0,0 +1,21 @@
++package application
++
++import (
++	"context"
++	"sync"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// SaveOrderConcurrently spawns a WaitGroup goroutine capturing the transaction ctx.
++func (a *Application) SaveOrderConcurrently(ctx context.Context, order *domain.Order) error {
++	return a.transactor.Within(ctx, func(txCtx context.Context) error {
++		var wg sync.WaitGroup
++		var saveErr error
++		wg.Go(func() {
++			saveErr = a.repository.Save(txCtx, order)
++		})
++		wg.Wait()
++		return saveErr
++	})
++}

@@ -1,4 +1,5 @@
 want: internal/business/order/transport/connectrpc calls transaction\.Manager\.Within
+also: tx/no-nested-within transport's Manager.Within wraps application.CreateOrder, which opens its own transaction
 
 diff --git a/internal/business/order/transport/connectrpc/handler.go b/internal/business/order/transport/connectrpc/handler.go
 index 31d4320..21824e3 100644

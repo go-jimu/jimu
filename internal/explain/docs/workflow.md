@@ -141,8 +141,10 @@ module root, reviewed like any other change:
 
 - `scope` is a package directory, a file, `file:Type.Method` or
   `table:<name>`, relative to the module root.
-- `count` is the number of diagnostics the entry accepts; one more fails the
-  run, so new code in the scope meets the rule.
+- `count` is the exact number of diagnostics the entry accepts; one more
+  fails the run so new code in the scope meets the rule, and fewer hits
+  fail a full run so `count` lowers as diagnostics are fixed.
+- Two entries for the same rule use distinct, non-overlapping scopes.
 - A full run fails on an entry that matches nothing: delete it once the code
   is fixed.
 - After `until`, a change touching the scope fails and other changes warn.

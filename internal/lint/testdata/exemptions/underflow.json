@@ -1,0 +1,5 @@
+{
+  "exemptions": [
+    {"rule": "arch/context-isolation", "scope": "internal/business/order/application", "count": 4, "reason": "Billing split tracked in acme/order#1."}
+  ]
+}

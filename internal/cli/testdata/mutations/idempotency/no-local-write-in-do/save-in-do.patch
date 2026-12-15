@@ -1,0 +1,25 @@
+want: domain\.Repository\.Save runs inside an idempotency\.Do callback
+
+diff --git a/internal/business/order/application/save_do.go b/internal/business/order/application/save_do.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/business/order/application/save_do.go
+@@ -0,0 +1,17 @@
++package application
++
++import (
++	"context"
++
++	"github.com/go-jimu/components/idempotency"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// SaveOrderInDo wraps a local repository Save inside idempotency.Do.
++func (a *Application) SaveOrderInDo(ctx context.Context, guard *idempotency.Guard, order *domain.Order) error {
++	_, _, err := idempotency.Do(ctx, guard, idempotency.Request{Scope: "order.save_do", Key: order.ID}, func(ctx context.Context) (string, error) {
++		return order.ID, a.repository.Save(ctx, order)
++	})
++	return err
++}

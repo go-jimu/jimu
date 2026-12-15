@@ -40,3 +40,22 @@ func Options(opts ...Option) Option { return option{} }
 
 // New mirrors the fx function.
 func New(opts ...Option) *App { return &App{} }
+
+// Annotation mirrors the fx interface.
+type Annotation interface{ annotation() }
+
+type annotation struct{}
+
+func (annotation) annotation() {}
+
+// Annotate mirrors the fx function.
+func Annotate(t any, anns ...Annotation) any { return t }
+
+// As mirrors the fx function.
+func As(interfaces ...any) Annotation { return annotation{} }
+
+// Self mirrors the fx function.
+func Self() any { return nil }
+
+// Decorate mirrors the fx function.
+func Decorate(decorators ...any) Option { return option{} }

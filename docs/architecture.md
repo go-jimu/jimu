@@ -348,16 +348,46 @@ that every go doc target exists in the known-symbol index. jimu has no
   (go-jimu/jimu#61).
 - The load mode is the union of the active rules' costs: syntax-only rules
   never type-check, and network or artifact rules alone parse no package;
-  roles, SSA and transaction regions are computed once per package and
-  shared.
+  roles, SSA, shared SSA dataflow primitives (dominator back-edge pruning,
+  `*ssa.Alloc` store redefinition kills, multi-hop value propagation, local
+  indirect call resolution through function-value def-use and unexported
+  same-package interfaces), function summaries and transaction regions are
+  computed once per package and shared.
+- A function summary is what the rules that follow a call into a
+  same-package function find in its body, kept for the callers in other
+  packages: the most Repository Saves one path runs, from the path counter
+  `tx/single-aggregate-per-within` uses; the effects `outbox/markdone-tail`
+  looks for; the calls `tx/no-external-io-in-within` reports; the context
+  parameters a transaction opens on, a context `transaction.Detach` cut
+  being none of them; and the parameters the function changes. One analysis
+  feeds both uses, so code moved between a package and a package it imports
+  keeps its diagnostics. A rule that reads a summary carries a fixture
+  pair, the same code in the package and across packages, that holds it to
+  this. Summaries are `go/analysis` object facts of exported functions,
+  computed in dependency order.
+- The analyzers that export facts also run on the service's own packages
+  that the named packages import, directly or through other packages, and
+  the patterns leave out; those packages get no diagnostics. So the facts a
+  package's rules read are the same whichever packages the patterns name,
+  and a run on some packages leaves in the cache what a full run reads.
 - Results are cached in `os.UserCacheDir()/jimu` (`JIMU_CACHE` names
-  another directory, `off` disables it) by jimu version, rule set, project
-  model and the hash of the package's files and its dependencies (module
-  versions outside the service). A run lists packages first and parses and
-  type-checks only those the cache misses, so an unchanged run reads no
-  source and editing one package re-analyses it and its dependents.
-  Packages that fail to load are never cached; entries unused for five days
-  are deleted.
+  another directory, `off` disables it) by jimu version, rule set, the
+  per-package slice of the project model (module, capabilities, components
+  v1 status, transaction adapter, generated-code root, context layout) and
+  the hash of the package's files and its dependencies (module versions,
+  dependency module paths and contract classifications of its imports).
+  Each cache entry stores diagnostics, global-phase facts and exported
+  `go/analysis` object/package facts, so a cached upstream package supplies
+  its summaries to downstream packages without re-parsing source. The facts
+  of a package the patterns leave out are cached on their own, by the fact
+  analyzers and the package's hash, apart from the rule set.
+  Non-Go artifacts (`schema.sql`, patches, `defaults.yml`, `.proto`,
+  `README.md`) and unrelated packages' imports stay out of the per-package
+  key, so editing them never invalidates Go package cache entries. A run
+  lists packages first and parses and type-checks only those the cache
+  misses, so an unchanged run reads no source and editing one package
+  re-analyses it and its dependents. Packages that fail to load are never
+  cached; entries unused for five days are deleted.
 - A rule needing symbols the service never uses is inactive, so capability
   awareness needs no configuration. Components symbols are registered once in
   the known-symbol index.
@@ -450,8 +480,12 @@ too easily and a reviewer sees too rarely.
   (go-jimu/jimu#58, where an interface restated to pass one rule was
   reported by another). So `explain workflow` sends a disputed finding to
   an exemption.
-- Scope is a package, a file, a symbol or `table:<name>`. More hits than
-  `count` fail, so new violations in the same scope are not absorbed.
+- Scope is a package, a file, a symbol or `table:<name>`. Two entries for
+  the same rule cannot have duplicate or overlapping scopes (for example a
+  package and a file inside it). More hits than `count` fail so new
+  violations in the same scope are not absorbed, and fewer hits than
+  `count` also fail in a full run so `count` tightens as violations are
+  fixed.
 - A full run prints how many exemptions applied and fails on an entry that no
   longer matches anything.
 - After `until`, a PR touching the scope fails; other PRs warn. With

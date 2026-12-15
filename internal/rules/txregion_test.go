@@ -30,7 +30,7 @@ func TestTransactionRegionsAreBuiltOncePerPackage(t *testing.T) {
 	if len(res.Diagnostics) == 0 {
 		t.Fatal("the transaction rules reported nothing on a fixture with nested transactions")
 	}
-	if got := rules.RegionBuilds() - before; got != 2 {
-		t.Errorf("%d transaction rules built regions %d times over 2 packages, want once per package", len(regionRules), got)
+	if got := rules.RegionBuilds() - before; got != 3 {
+		t.Errorf("%d transaction rules built regions %d times over 3 packages, want once per package", len(regionRules), got)
 	}
 }

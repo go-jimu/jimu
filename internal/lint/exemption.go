@@ -84,16 +84,32 @@ func ParseExemptions(data []byte, registry []rules.Rule) ([]Exemption, []string)
 		return nil, []string{"the file is a JSON object with an \"exemptions\" array (" + err.Error() + ")"}
 	}
 	var issues []string
+	validScope := make([]bool, len(doc.Exemptions))
 	for i := range doc.Exemptions {
 		e := &doc.Exemptions[i]
-		for _, issue := range e.validate(registry) {
+		entryIssues, ok := e.validate(registry)
+		validScope[i] = ok
+		for _, issue := range entryIssues {
 			issues = append(issues, fmt.Sprintf("exemptions[%d]: %s", i, issue))
+		}
+	}
+	for i := range doc.Exemptions {
+		if !validScope[i] {
+			continue
+		}
+		for j := i + 1; j < len(doc.Exemptions); j++ {
+			if !validScope[j] || doc.Exemptions[i].Rule != doc.Exemptions[j].Rule {
+				continue
+			}
+			if doc.Exemptions[i].scope.overlaps(doc.Exemptions[j].scope) {
+				issues = append(issues, fmt.Sprintf("exemptions[%d]: scope %q overlaps exemptions[%d] (%q) for rule %s; keep one entry per non-overlapping scope", j, doc.Exemptions[j].Scope, i, doc.Exemptions[i].Scope, doc.Exemptions[j].Rule))
+			}
 		}
 	}
 	return doc.Exemptions, issues
 }
 
-func (e *Exemption) validate(registry []rules.Rule) []string {
+func (e *Exemption) validate(registry []rules.Rule) ([]string, bool) {
 	var issues []string
 	r, known := rules.Find(registry, e.Rule)
 	switch {
@@ -104,6 +120,7 @@ func (e *Exemption) validate(registry []rules.Rule) []string {
 		issues = append(issues, e.Rule+" takes no exemptions. A breaking contract change ships as a new package version (v2); move the change into a v2 package and delete this entry")
 	}
 	s, err := parseScope(e.Scope)
+	scopeOK := err == nil
 	if err != nil {
 		issues = append(issues, err.Error())
 	}
@@ -121,7 +138,7 @@ func (e *Exemption) validate(registry []rules.Rule) []string {
 		}
 		e.until = t
 	}
-	return issues
+	return issues, scopeOK
 }
 
 func parseScope(s string) (scope, error) {
@@ -148,6 +165,28 @@ func parseScope(s string) (scope, error) {
 		return scope{kind: scopeFile, file: s}, nil
 	}
 	return scope{kind: scopePackage, pkgDir: s}, nil
+}
+
+func (s scope) overlaps(other scope) bool {
+	if s.kind == scopeTable || other.kind == scopeTable {
+		return s.kind == other.kind && s.name == other.name
+	}
+	if s.kind == scopePackage && other.kind == scopePackage {
+		return s.pkgDir == other.pkgDir
+	}
+	if s.kind == scopePackage {
+		return path.Dir(other.file) == s.pkgDir
+	}
+	if other.kind == scopePackage {
+		return path.Dir(s.file) == other.pkgDir
+	}
+	if s.file != other.file {
+		return false
+	}
+	if s.kind == scopeFile || other.kind == scopeFile {
+		return true
+	}
+	return s.name == other.name
 }
 
 func (s scope) matches(d Diagnostic) bool {

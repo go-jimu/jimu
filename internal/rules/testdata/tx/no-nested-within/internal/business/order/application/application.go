@@ -3,9 +3,11 @@ package application
 
 import (
 	"context"
+	"errors"
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/message/inbox"
+	"github.com/go-jimu/components/retry"
 	"github.com/go-jimu/components/transaction"
 
 	"example.com/svc/internal/business/order/domain"
@@ -121,5 +123,78 @@ func (a *Application) Either(ctx context.Context, id string, express bool) error
 			return err
 		}
 		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+}
+
+// RetryConflict retries a rolled-back transaction on conflict through retry.Do.
+func (a *Application) RetryConflict(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	return retry.Do(ctx, func(ctx context.Context) error {
+		order, err := a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: retry.Do runs the attempt again
+			return a.orders.Save(ctx, order)
+		})
+	}, retry.WithErrors(errConflict))
+}
+
+// RetryViaHelper retries a transaction a same-package helper opens.
+func (a *Application) RetryViaHelper(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	return retry.Do(ctx, func(ctx context.Context) error {
+		return a.saveOnce(ctx, id)
+	}, retry.WithErrors(errConflict))
+}
+
+func (a *Application) saveOnce(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: one transaction for each attempt
+		return a.orders.Save(ctx, order)
+	})
+}
+
+// TwoPhaseWithRetry opens one transaction and then runs a second transaction through a retry helper.
+func (a *Application) TwoPhaseWithRetry(ctx context.Context, id string) error {
+	order, err := domain.NewOrder(id)
+	if err != nil {
+		return err
+	}
+	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
+		return err
+	}
+	return a.retrySecond(ctx, id)
+}
+
+func (a *Application) retrySecond(ctx context.Context, id string) error {
+	errConflict := errors.New("conflict")
+	return retry.Do(ctx, func(ctx context.Context) error {
+		return a.saveSecond(ctx, id)
+	}, retry.WithErrors(errConflict))
+}
+
+func (a *Application) saveSecond(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a second transaction in TwoPhaseWithRetry`
+		return a.orders.Save(ctx, order)
+	})
+}
+
+// RetryInsideWithin retries an attempt that opens a transaction of its own inside the callback.
+func (a *Application) RetryInsideWithin(ctx context.Context, order *domain.Order) error {
+	errConflict := errors.New("conflict")
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return retry.Do(ctx, func(ctx context.Context) error {
+			return a.tx.Within(ctx, func(ctx context.Context) error { // want `opens a transaction inside another transaction callback`
+				return a.orders.Save(ctx, order)
+			})
+		}, retry.WithErrors(errConflict))
 	})
 }

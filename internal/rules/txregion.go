@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"sort"
 	"strconv"
 	"sync/atomic"
 
@@ -44,11 +43,11 @@ var txCallbackSymbols = map[string]txKind{
 
 // txRegion is the code a transaction callback runs: the callback and every package function and nested callback it reaches.
 type txRegion struct {
-	Open     ssa.CallInstruction
-	Kind     txKind
-	Callback *ssa.Function
-	Nested   bool
-	Calls    []regionCall
+	Open      ssa.CallInstruction
+	Kind      txKind
+	Callbacks []*ssa.Function
+	Nested    bool
+	Calls     []regionCall
 }
 
 // regionCall is one call reached inside a region, with the origin of its first context argument.
@@ -58,12 +57,13 @@ type regionCall struct {
 	Ctx    ctxOrigin
 }
 
-// txRegions is the per-package result of the transaction-region analysis.
+// txRegions is the per-package result of the transaction-region analysis; Summaries is set on the copy a rule receives.
 type txRegions struct {
-	SSA     *buildssa.SSA
-	Regions []*txRegion
-	All     []*txRegion
-	member  map[ssa.CallInstruction]*txRegion
+	SSA       *buildssa.SSA
+	Summaries *funcSummaries
+	Regions   []*txRegion
+	All       []*txRegion
+	member    map[ssa.CallInstruction]*txRegion
 }
 
 // RegionOf returns the outermost region a call site runs in, or nil outside every transaction.
@@ -89,8 +89,12 @@ func buildRegions(s *buildssa.SSA) *txRegions {
 	byOpen := map[ssa.CallInstruction]*txRegion{}
 	for _, fn := range s.SrcFuncs {
 		eachCall(fn, func(call ssa.CallInstruction) {
-			if kind, cb, _ := txCallback(call); kind != 0 && cb != nil {
-				r := &txRegion{Open: call, Kind: kind, Callback: cb}
+			if kind, cbs := txCallbacks(call); kind != 0 && len(cbs) > 0 {
+				var fns []*ssa.Function
+				for _, cb := range cbs {
+					fns = append(fns, cb.Fn)
+				}
+				r := &txRegion{Open: call, Kind: kind, Callbacks: fns}
 				byOpen[call] = r
 				res.All = append(res.All, r)
 			}
@@ -122,17 +126,19 @@ type regionWalker struct {
 }
 
 func (w *regionWalker) enterCallback(open ssa.CallInstruction, outer map[ssa.Value]bool) {
-	_, cb, bindings := txCallback(open)
-	tx := map[ssa.Value]bool{}
-	if len(cb.Params) > 0 && isContext(cb.Params[0].Type()) {
-		tx[cb.Params[0]] = true
-	}
-	for i, b := range bindings {
-		if i < len(cb.FreeVars) && outer != nil && originOf(b, outer) == ctxTx {
-			tx[cb.FreeVars[i]] = true
+	_, cbs := txCallbacks(open)
+	for _, cb := range cbs {
+		tx := map[ssa.Value]bool{}
+		if len(cb.Fn.Params) > 0 && isContext(cb.Fn.Params[0].Type()) {
+			tx[cb.Fn.Params[0]] = true
 		}
+		for i, b := range cb.Bindings {
+			if i < len(cb.Fn.FreeVars) && outer != nil {
+				seedCtx(tx, cb.Fn.FreeVars[i], b, outer)
+			}
+		}
+		w.walk(cb.Fn, tx)
 	}
-	w.walk(cb, tx)
 }
 
 func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
@@ -159,38 +165,43 @@ func (w *regionWalker) walk(fn *ssa.Function, tx map[ssa.Value]bool) {
 				w.walkHanded(arg, tx)
 			}
 		}
-		callee, bindings := funcValue(common.Value)
-		if common.IsInvoke() || callee == nil || !followsIn(w.pkg, callee) {
-			return
-		}
-		inner := map[ssa.Value]bool{}
-		for i, arg := range common.Args {
-			if i < len(callee.Params) && originOf(arg, tx) == ctxTx {
-				inner[callee.Params[i]] = true
+		for _, target := range resolveCallTargets(call, w.pkg) {
+			callee := target.Fn
+			offset := 0
+			if common.IsInvoke() && callee.Signature.Recv() != nil {
+				offset = 1
 			}
-		}
-		for i, b := range bindings {
-			if i < len(callee.FreeVars) && originOf(b, tx) == ctxTx {
-				inner[callee.FreeVars[i]] = true
+			inner := map[ssa.Value]bool{}
+			for i, arg := range common.Args {
+				if idx := i + offset; idx < len(callee.Params) {
+					seedCtx(inner, callee.Params[idx], arg, tx)
+				}
 			}
+			for i, b := range target.Bindings {
+				if i < len(callee.FreeVars) {
+					seedCtx(inner, callee.FreeVars[i], b, tx)
+				}
+			}
+			w.walk(callee, inner)
 		}
-		w.walk(callee, inner)
 	})
 }
 
-// walkHanded walks the package function or closure arg names, when it takes a context first, as code the transaction runs: a call given the transaction's context runs the callbacks it is handed with it.
+// walkHanded walks the package functions or closures arg names, when they take a context first, as code the transaction runs: a call given the transaction's context runs the callbacks it is handed with it.
 func (w *regionWalker) walkHanded(arg ssa.Value, tx map[ssa.Value]bool) {
-	fn, bindings := funcValue(arg)
-	if fn == nil || !followsIn(w.pkg, fn) || len(fn.Params) == 0 || fn.Signature.Recv() != nil || !isContext(fn.Params[0].Type()) {
-		return
-	}
-	inner := map[ssa.Value]bool{fn.Params[0]: true}
-	for i, b := range bindings {
-		if i < len(fn.FreeVars) && originOf(b, tx) == ctxTx {
-			inner[fn.FreeVars[i]] = true
+	for _, target := range resolveFuncValues(arg) {
+		fn := target.Fn
+		if !followsIn(w.pkg, fn) || len(fn.Params) == 0 || fn.Signature.Recv() != nil || !isContext(fn.Params[0].Type()) {
+			continue
 		}
+		inner := map[ssa.Value]bool{fn.Params[0]: true}
+		for i, b := range target.Bindings {
+			if i < len(fn.FreeVars) {
+				seedCtx(inner, fn.FreeVars[i], b, tx)
+			}
+		}
+		w.walk(fn, inner)
 	}
-	w.walk(fn, inner)
 }
 
 func followsIn(pkg *ssa.Package, fn *ssa.Function) bool {
@@ -207,30 +218,37 @@ func followsIn(pkg *ssa.Package, fn *ssa.Function) bool {
 }
 
 func txMask(fn *ssa.Function, tx map[ssa.Value]bool) string {
-	var idx []int
+	out := ""
 	for i, p := range fn.Params {
-		if tx[p] {
-			idx = append(idx, i)
+		if on, ok := tx[p]; ok {
+			out += strconv.Itoa(i) + ":" + strconv.FormatBool(on) + ","
 		}
 	}
 	for i, fv := range fn.FreeVars {
-		if tx[fv] {
-			idx = append(idx, -1-i)
+		if on, ok := tx[fv]; ok {
+			out += strconv.Itoa(-1-i) + ":" + strconv.FormatBool(on) + ","
 		}
-	}
-	sort.Ints(idx)
-	out := ""
-	for _, i := range idx {
-		out += strconv.Itoa(i) + ","
 	}
 	return out
 }
 
-func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
+// seedCtx records in inner what the callee's input in receives from arg: true for the transaction's context, false for a context transaction.Detach cut from it.
+func seedCtx(inner map[ssa.Value]bool, in, arg ssa.Value, tx map[ssa.Value]bool) {
+	switch originOf(arg, tx) {
+	case ctxTx:
+		inner[in] = true
+	case ctxDetached:
+		if isContext(arg.Type()) {
+			inner[in] = false
+		}
+	}
+}
+
+func txCallbacks(call ssa.CallInstruction) (txKind, []resolvedFunc) {
 	common := call.Common()
 	callee := calleeFunc(common)
 	if callee == nil {
-		return 0, nil, nil
+		return 0, nil
 	}
 	var kind txKind
 	for name, k := range txCallbackSymbols {
@@ -243,15 +261,14 @@ func txCallback(call ssa.CallInstruction) (txKind, *ssa.Function, []ssa.Value) {
 		kind = restated(callee)
 	}
 	if kind == 0 {
-		return 0, nil, nil
+		return 0, nil
 	}
 	for i := len(common.Args) - 1; i >= 0; i-- {
 		if sig, ok := common.Args[i].Type().Underlying().(*types.Signature); ok && sig.Params().Len() > 0 && isContext(sig.Params().At(0).Type()) {
-			fn, bindings := funcValue(common.Args[i])
-			return kind, fn, bindings
+			return kind, resolveFuncValues(common.Args[i])
 		}
 	}
-	return kind, nil, nil
+	return kind, nil
 }
 
 // restated returns how f relates to the transaction when it is an interface method with the name and signature of transaction.Transactor.Within, inbox.Inbox.Within or inbox.Inbox.JoinTx, and 0 otherwise.
@@ -305,15 +322,18 @@ func originOf(v ssa.Value, tx map[ssa.Value]bool) ctxOrigin {
 	return ctxOther
 }
 
-// ctxTrace follows a context value back to where it was made; busy holds the values on the current trace, so a value met again through a loop adds ctxNone.
+// ctxTrace follows a context value back to where it was made: tx maps a value to true when it carries the transaction and to false when transaction.Detach cut it from one; busy holds the values on the current trace, so a value met again through a loop adds ctxNone.
 type ctxTrace struct {
 	tx   map[ssa.Value]bool
 	busy map[ssa.Value]bool
 }
 
 func (t ctxTrace) origin(v ssa.Value) ctxOrigin {
-	if t.tx[v] {
-		return ctxTx
+	if on, ok := t.tx[v]; ok {
+		if on {
+			return ctxTx
+		}
+		return ctxDetached
 	}
 	if t.busy[v] {
 		return ctxNone

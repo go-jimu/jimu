@@ -11,14 +11,17 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/go-jimu/jimu/internal/project"
 )
 
 type hasher struct {
-	memo map[string]string
+	model *project.Model
+	memo  map[string]string
 }
 
-func newHasher() *hasher {
-	return &hasher{memo: map[string]string{}}
+func newHasher(m *project.Model) *hasher {
+	return &hasher{model: m, memo: map[string]string{}}
 }
 
 func (h *hasher) pkg(p *packages.Package) (string, error) {
@@ -30,12 +33,25 @@ func (h *hasher) pkg(p *packages.Package) (string, error) {
 	if err := h.source(w, p); err != nil {
 		return "", err
 	}
+	if h.model != nil {
+		if c, ok := h.model.Contract(p.PkgPath); ok {
+			fmt.Fprintf(w, "contract %+v\n", c)
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(p.Imports)) {
 		dep, err := h.pkg(p.Imports[path])
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(w, "import %s %s\n", path, dep)
+		if h.model != nil {
+			if mod := h.model.ModuleOf(path); mod != "" {
+				fmt.Fprintf(w, "dep-module %s %s\n", path, mod)
+			}
+			if c, ok := h.model.Contract(path); ok {
+				fmt.Fprintf(w, "dep-contract %s %+v\n", path, c)
+			}
+		}
 	}
 	sum := hex.EncodeToString(w.Sum(nil))
 	h.memo[p.ID] = sum

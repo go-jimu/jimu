@@ -84,6 +84,11 @@ func check(index int, e Exemption, hits int, now time.Time, changes *Changes) (P
 			Design: "An exemption covers exactly the diagnostics the team accepted",
 			Change: "Fix the new diagnostics in the scope, or raise count with a reason that covers them",
 		})
+	case hits < e.Count:
+		p.Message = rules.Message(fmt.Sprintf("%s covers %d diagnostics and its count is %d", subject, hits, e.Count), rules.Guidance{
+			Design: "An exemption covers exactly the diagnostics the team accepted",
+			Change: fmt.Sprintf("Lower count to %d in %s", hits, ExemptionFileName),
+		})
 	case e.expired(now):
 		touched := changes != nil && e.scope.touchedBy(changes.Files)
 		found := fmt.Sprintf("%s expired on %s", subject, e.Until)

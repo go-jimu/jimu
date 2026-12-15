@@ -1,0 +1,25 @@
+want: inbox\.Inbox\.JoinTx runs outside a transaction callback
+
+diff --git a/internal/business/order/application/inbox_outside.go b/internal/business/order/application/inbox_outside.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/business/order/application/inbox_outside.go
+@@ -0,0 +1,17 @@
++package application
++
++import (
++	"context"
++
++	"github.com/go-jimu/components/message/inbox"
++
++	"example.com/acme/shop/internal/business/order/domain"
++)
++
++// HandleWithoutTx calls JoinTx without an enclosing transaction.
++func (a *Application) HandleWithoutTx(ctx context.Context, ib *inbox.Inbox, messageID string, order *domain.Order) error {
++	_, err := ib.JoinTx(ctx, "order.outside", messageID, func(ctx context.Context) error {
++		return a.repository.Save(ctx, order)
++	})
++	return err
++}

@@ -1,5 +1,71 @@
 # Change log
 
+## v0.7.0
+
+Deepens `jimu lint`'s static analysis engine with unified intra-package SSA
+dataflow primitives, local indirect-call resolution, topological cross-package
+`go/analysis` `ObjectFact` summaries, static `fx` wiring graph evaluation,
+narrower per-package cache fingerprints, exemption count ratcheting, and eight
+high-value contract and design rules (go-jimu/jimu#65).
+
+- Added: `tx/no-goroutine-tx-ctx` flags `go` statements, `errgroup.Group.Go`
+  and `sync.WaitGroup.Go` callbacks inside a transaction callback that capture
+  or pass the transaction's `ctx` without `transaction.Detach(ctx)`.
+- Added: `outbox/dispatch-recorded-events` reports saving an aggregate value
+  after an event-recording method or factory ran on it, found through
+  cross-package `RecordsEvents` summaries, while that value's events stay
+  undrained. Draining the events and returning them hands them to the
+  caller; returning the aggregate does so no longer.
+- Added: `tx/no-within-in-loop` reports a transaction an application
+  function opens in a loop, directly or through a function that opens one on
+  the ctx it is given, in the package or in another. A retry written as a
+  loop is reported: the attempt moves into the callback of `retry.Do` or
+  `retry.DoValue` with `retry.WithErrors`, which counts once. A loop over
+  items that each commit alone moves to the transport handler or task
+  handler that calls the use case, or becomes one Domain Event for each item.
+- Added: `idempotency/no-local-write-in-do` reports local Repository `Save`
+  calls inside `idempotency.Do` or `idempotency.Guard.Execute` callbacks,
+  those in a transaction the callback opens included.
+- Added: `inbox/join-tx-inside-tx` ensures `inbox.JoinTx` runs inside a
+  transaction callback and guards subsequent writes behind the `duplicate`
+  result.
+- Added: `wiring/no-bare-goroutine-in-business` keeps unsupervised `go`
+  statements out of business `domain` and `application` production code.
+- Added: `lifecycle/contract-shape` ensures lifecycle components implement
+  `lifecycle.Service` or `lifecycle.Runner` exclusively and leave goroutine
+  startup out of `New*` constructors.
+- Added: `obs/no-manual-span-in-business` keeps `go.opentelemetry.io/otel/*`
+  imports out of `application` and `transport` (completing the planned rule).
+- Changed: `internal/lint` now schedules packages in topological waves,
+  supports standard `go/analysis` `ObjectFact` and `PackageFact` propagation
+  (cached in JSON per package under `jimu-lint-cache-v2`), and excludes
+  non-Go artifacts (`README.md`, `defaults.yml`, `schema.sql`, patches,
+  `.proto`) and unrelated imports from per-package cache keys.
+- Changed: `jimu.lint.json` enforces count ratcheting in full runs (`hits <
+  count` fails and asks to lower `count`) and rejects duplicate or overlapping
+  scopes for the same rule.
+- Changed: `ddd/no-stale-aggregate-reuse` tracks `*ssa.Store` redefinitions on
+  closure-captured `*ssa.Alloc` cells and cross-package mutating helpers;
+  `ddd/convert-copy-mutable-fields` uses flow-sensitive SSA taint analysis so
+  reassignments with `slices.Clone`/`maps.Clone`/`bytes.Clone` pass cleanly;
+  `outbox/dispatch-inside-tx` checks `Save` runs before `DispatchAll`;
+  `tx/no-nested-within` reports nested opens through a function of another
+  package and follows `transaction.Detach(ctx)` into the function that opens
+  the transaction; `log/no-log-and-return-or-silent-drop`
+  traces multi-hop wrapped error returns; `tx/*`, `outbox/*` and
+  `ddd/handler-single-delegation` resolve local function values, unexported
+  same-package interfaces and cross-package function summaries.
+- Changed: a function summary is the result of the analysis that follows
+  same-package calls, so code moved between a package and a package it
+  imports keeps its diagnostics: the Saves of a summary count one execution
+  path, and a helper that saves on either branch saves once.
+- Changed: `jimu lint <packages>` runs the fact analyzers on the service's
+  packages the named ones import, so a package linted alone reads the facts
+  a full run reads, and its cache entries serve a full run.
+- Changed: `wiring/handlers-bound-in-module` evaluates `fx.Annotate`/`fx.As`,
+  `fx.Out`/`fx.In` structs, `fx.Decorate` and same-package registration
+  helpers; `wiring/lifecycle-last` flattens nested `fx.Options`.
+
 ## v0.6.1
 
 Follows go-jimu/template's MySQL migration from xorm to `database/sql`,

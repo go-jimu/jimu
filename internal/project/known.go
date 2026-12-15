@@ -44,6 +44,7 @@ const (
 	CapTasks       Capability = "tasks"
 	CapRetry       Capability = "retry"
 	CapFSM         Capability = "fsm"
+	CapLifecycle   Capability = "lifecycle"
 	CapXorm        Capability = "xorm"
 )
 
@@ -118,6 +119,7 @@ var capabilityIndex = []struct {
 	{CapTasks, []string{components + "/task"}},
 	{CapRetry, []string{components + "/retry"}},
 	{CapFSM, []string{components + "/fsm"}},
+	{CapLifecycle, []string{components + "/lifecycle"}},
 	{CapXorm, []string{"xorm.io/xorm", contrib + "/transaction/xorm"}},
 }
 
@@ -155,6 +157,7 @@ var symbolIndex = map[string]Symbol{
 	"transaction.Manager.Within":            {components + "/transaction", "Manager.Within"},
 	"transaction.Manager.WithinOrJoin":      {components + "/transaction", "Manager.WithinOrJoin"},
 	"transaction.ErrOutcomeUnknown":         {components + "/transaction", "ErrOutcomeUnknown"},
+	"idempotency.Guard.Execute":             {components + "/idempotency", "Guard.Execute"},
 	"idempotency.Guard.ExecuteWithin":       {components + "/idempotency", "Guard.ExecuteWithin"},
 	"idempotency.ErrOutcomeUnknown":         {components + "/idempotency", "ErrOutcomeUnknown"},
 	"inbox.Inbox.Within":                    {components + "/message/inbox", "Inbox.Within"},
@@ -162,7 +165,11 @@ var symbolIndex = map[string]Symbol{
 	"event.Dispatcher.Dispatch":             {components + "/event", "Dispatcher.Dispatch"},
 	"event.Dispatcher.DispatchAll":          {components + "/event", "Dispatcher.DispatchAll"},
 	"event.Events":                          {components + "/event", "Events"},
+	"event.Events.Add":                      {components + "/event", "Events.Add"},
+	"event.Events.Drain":                    {components + "/event", "Events.Drain"},
 	"event.Collection":                      {components + "/event", "Collection"},
+	"event.Collection.Add":                  {components + "/event", "Collection.Add"},
+	"event.Collection.Drain":                {components + "/event", "Collection.Drain"},
 	"event.Bind":                            {components + "/event", "Bind"},
 	"publish.Outgoing":                      {components + "/event/outbox/publish", "Outgoing"},
 	"message.Publisher.Publish":             {components + "/message", "Publisher.Publish"},
@@ -248,6 +255,10 @@ var symbolIndex = map[string]Symbol{
 	"message.Handler":                       {components + "/message", "Handler"},
 	"task.Handler":                          {components + "/task", "Handler"},
 	"loader.Load":                           {components + "/config/loader", "Load"},
+	"lifecycle.Service":                     {components + "/lifecycle", "Service"},
+	"lifecycle.Runner":                      {components + "/lifecycle", "Runner"},
+	"errgroup.Group.Go":                     {"golang.org/x/sync/errgroup", "Group.Go"},
+	"sync.WaitGroup.Go":                     {"sync", "WaitGroup.Go"},
 	"kafka.NewConsumer":                     {contrib + "/message/kafka", "NewConsumer"},
 }
 

@@ -35,3 +35,41 @@ func TestParseExemptionsReportsEveryIssue(t *testing.T) {
 		})
 	}
 }
+
+func TestParseExemptionsRejectsOverlappingScopes(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries string
+		want    string
+	}{
+		{
+			"package and file overlap",
+			`{"rule":"arch/layer-direction","scope":"internal/business/order/application","count":1,"reason":"r"},{"rule":"arch/layer-direction","scope":"internal/business/order/application/a.go","count":1,"reason":"r"}`,
+			"overlaps exemptions[0]",
+		},
+		{
+			"file and symbol overlap",
+			`{"rule":"arch/layer-direction","scope":"a/b.go","count":1,"reason":"r"},{"rule":"arch/layer-direction","scope":"a/b.go:T.M","count":1,"reason":"r"}`,
+			"overlaps exemptions[0]",
+		},
+		{
+			"duplicate table overlap",
+			`{"rule":"schema/table-owner","scope":"table:orders","count":1,"reason":"r"},{"rule":"schema/table-owner","scope":"table:orders","count":1,"reason":"r"}`,
+			"overlaps exemptions[0]",
+		},
+		{
+			"different rules may share a scope",
+			`{"rule":"arch/layer-direction","scope":"a/b.go","count":1,"reason":"r"},{"rule":"arch/domain-denylist","scope":"a/b.go","count":1,"reason":"r"}`,
+			"",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, issues := lint.ParseExemptions([]byte(`{"exemptions":[`+tt.entries+`]}`), rules.All())
+			got := strings.Join(issues, "\n")
+			if tt.want == "" && got != "" || !strings.Contains(got, tt.want) {
+				t.Errorf("issues = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

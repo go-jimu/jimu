@@ -59,6 +59,37 @@ err := a.transactor.Within(transaction.Detach(ctx), func(ctx context.Context) er
 })
 ```
 
+## tx/no-within-in-loop
+
+A `Within` in a loop of an application function commits once for each turn.
+Is the loop a retry, or a batch? An attempt that runs again on a conflict is
+the callback of `retry.Do`, which reads the aggregate and opens the
+transaction on each attempt and names the errors it retries on:
+
+```go
+err := retry.Do(ctx, func(ctx context.Context) error {
+	order, err := a.repository.Get(ctx, cmd.ID)
+	if err != nil {
+		return err
+	}
+	if err := order.Pay(); err != nil {
+		return err
+	}
+	return a.transactor.Within(ctx, func(ctx context.Context) error {
+		if err := a.repository.Save(ctx, order); err != nil {
+			return err
+		}
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain())
+	})
+}, retry.WithErrors(transaction.ErrConflict))
+```
+
+In a batch each item is a use case of its own. The loop belongs to the
+caller: a transport handler or task handler calls the use case once for
+each item and decides what a failed item means for the rest. When the items
+follow from one change, the change dispatches a Domain Event for each and a
+must-run Event Handler commits each one.
+
 ## tx/single-aggregate-per-within
 
 Two Repository `Save` calls on one execution path of the callback, or a

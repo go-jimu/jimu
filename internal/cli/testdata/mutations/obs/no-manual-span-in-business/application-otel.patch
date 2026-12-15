@@ -1,0 +1,14 @@
+want: internal/business/order/application imports go\.opentelemetry\.io/otel/trace
+
+diff --git a/internal/business/order/application/trace.go b/internal/business/order/application/trace.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/business/order/application/trace.go
+@@ -0,0 +1,6 @@
++package application
++
++import "go.opentelemetry.io/otel/trace"
++
++// noopTracer keeps the trace import referenced.
++var noopTracer trace.Tracer

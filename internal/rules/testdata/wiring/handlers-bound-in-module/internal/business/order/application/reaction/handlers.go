@@ -30,3 +30,23 @@ func (*Shipping) Name() string { return "order.shipping" }
 
 // Handle handles the event.
 func (h *Shipping) Handle(ctx context.Context, placed domain.OrderPlaced) error { return nil }
+
+// Receipts handles events when wrapped into a binding adapter.
+type Receipts struct{}
+
+// NewReceipts creates the underlying handler.
+func NewReceipts() *Receipts { return &Receipts{} }
+
+// Handle handles the event.
+func (h *Receipts) Handle(ctx context.Context, placed domain.OrderPlaced) error { return nil }
+
+// ReceiptAdapter wraps Receipts for outbox binding.
+type ReceiptAdapter struct{ inner *Receipts }
+
+// NewReceiptAdapter wraps Receipts.
+func NewReceiptAdapter(inner *Receipts) *ReceiptAdapter { return &ReceiptAdapter{inner: inner} }
+
+// Handle delegates to the wrapped handler.
+func (a *ReceiptAdapter) Handle(ctx context.Context, placed domain.OrderPlaced) error {
+	return a.inner.Handle(ctx, placed)
+}

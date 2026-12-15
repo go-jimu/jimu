@@ -7,6 +7,7 @@ import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 
+	"example.com/svc/internal/business/order/application/mutate"
 	"example.com/svc/internal/business/order/domain"
 )
 
@@ -144,5 +145,40 @@ func (a *Application) PayTwice(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// PayRetryInWithin reloads an outer variable captured by Within on each retry turn.
+func (a *Application) PayRetryInWithin(ctx context.Context, id string) error {
+	var order *domain.Order
+	var err error
+	for range 3 {
+		order, err = a.orders.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := order.Pay(); err != nil { // allowed: reloaded into the outer variable before each attempt
+			return err
+		}
+		err = a.tx.Within(ctx, func(ctx context.Context) error {
+			return a.orders.Save(ctx, order) // allowed
+		})
+		if err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// PayMutateThroughHelper mutates a saved order through a cross-package helper.
+func (a *Application) PayMutateThroughHelper(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := a.orders.Save(ctx, order); err != nil {
+		return err
+	}
+	mutate.RenameOrder(order) // want `mutate.RenameOrder changes domain.Order after Save`
 	return nil
 }

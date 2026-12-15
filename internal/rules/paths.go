@@ -11,7 +11,7 @@ import "golang.org/x/tools/go/ssa"
 // call, and results that depend on such an entry stay out of the memo.
 type pathCounter struct {
 	counted func(ssa.CallInstruction) bool
-	inline  func(ssa.Instruction) *ssa.Function
+	inline  func(ssa.Instruction) []*ssa.Function
 	memo    map[pathEntry]bool
 	busy    map[pathEntry]int
 	low     int
@@ -27,7 +27,7 @@ type pathEntry struct {
 	looped bool
 }
 
-func newPathCounter(counted func(ssa.CallInstruction) bool, inline func(ssa.Instruction) *ssa.Function) *pathCounter {
+func newPathCounter(counted func(ssa.CallInstruction) bool, inline func(ssa.Instruction) []*ssa.Function) *pathCounter {
 	return &pathCounter{
 		counted: counted,
 		inline:  inline,
@@ -36,6 +36,12 @@ func newPathCounter(counted func(ssa.CallInstruction) bool, inline func(ssa.Inst
 		looping: map[*ssa.BasicBlock]bool{},
 		repeats: map[ssa.CallInstruction]bool{},
 	}
+}
+
+// Reaches reports whether some path from fn's entry to a return runs a counted call.
+func (p *pathCounter) Reaches(fn *ssa.Function) bool {
+	p.low = len(p.busy) + 1
+	return p.run(fn, false)
 }
 
 // Repeats returns the counted calls reached from fn's entry with a counted call already behind them, in source order.
@@ -113,11 +119,17 @@ func (p *pathCounter) block(blk *ssa.BasicBlock, seen bool) bool {
 			seen = true
 			continue
 		}
-		if fn := p.inline(instr); fn != nil {
+		if fns := p.inline(instr); len(fns) > 0 {
 			if looped {
 				p.loops++
 			}
-			seen = p.run(fn, seen)
+			next := seen
+			for _, fn := range fns {
+				if p.run(fn, seen) {
+					next = true
+				}
+			}
+			seen = next
 			if looped {
 				p.loops--
 			}

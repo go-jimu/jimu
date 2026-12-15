@@ -192,6 +192,7 @@ func TestExemptionProblems(t *testing.T) {
 		kept     string
 	}{
 		{"count overflow fails and reports the hits", "overflow.json", nil, rules.SeverityError, "covers 2 diagnostics", "arch/context-isolation internal/business/order/application/billing.go"},
+		{"count underflow fails and asks to lower count", "underflow.json", nil, rules.SeverityError, "Lower count to 2", ""},
 		{"stale entry fails", "stale.json", nil, rules.SeverityError, "matches no diagnostic", ""},
 		{"expired entry fails a change touching its scope", "expired.json", []string{"internal/business/order/domain/order.go"}, rules.SeverityError, "expired on 2020-01-31", ""},
 		{"expired entry warns other changes", "expired.json", []string{"README.md"}, rules.SeverityWarning, "expired on 2020-01-31", ""},

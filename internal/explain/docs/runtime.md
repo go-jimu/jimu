@@ -18,3 +18,22 @@ that starts nothing is a library: a component moves to `internal/pkg`
 beside the runtime and a client of another system to
 `internal/pkg/clients/<system>`, each with a constructor that a runtime
 module provides; a business concept moves to its context.
+
+## obs/no-manual-span-in-business
+
+Tracing SDK imports inside `application` or `transport` tie use cases and
+handlers to a telemetry backend and duplicate the spans that interceptors,
+repositories and runtime hooks already open. Does this span belong to an
+infrastructure adapter or to runtime instrumentation? Leave `go.opentelemetry.io/otel/*`
+to `infrastructure` and `internal/pkg/runtime`, and record business context
+through structured logs (`log/slog`) and `observe.Observer`.
+
+## wiring/no-bare-goroutine-in-business
+
+A bare `go` statement inside `domain` or `application` runs outside
+`lifecycle.Group`, so shutdown drops in-flight work, panics crash the process
+and retries vanish. Is this work a reaction to a committed event, a deferred
+job, an I/O stream adapter or a process-wide background loop? Move event
+reactions to `event`/`outbox`, deferred work to `task`, protocol stream pumps
+to `infrastructure` and supervised loops to a `lifecycle.Runner` or
+`lifecycle.Service` under `internal/pkg/runtime`.

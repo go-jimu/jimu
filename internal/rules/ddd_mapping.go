@@ -2,10 +2,12 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/go-jimu/jimu/internal/project"
 )
@@ -223,120 +225,134 @@ func isDomainType(m *project.Model, t types.Type, context string) bool {
 var convertCopyMutableFields = Rule{
 	ID:        "ddd/convert-copy-mutable-fields",
 	Kind:      KindDesign,
-	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies the `[]byte`, slices and maps it reads from its input into its result; a value the mapping builds or decodes, and one it places in a value it encodes, share nothing",
+	Checks:    "a mapping between a domain type and a data object (as `ddd/pure-mapping` defines it) copies the `[]byte`, slices and maps it reads from its input into its result; a value the mapping builds, clones or decodes, and one it places in a value it encodes, share nothing",
 	Severity:  SeverityWarning,
 	Mechanism: MechCustom,
-	Cost:      CostTypes,
+	Cost:      CostSSA,
 	Scope:     ScopePackage,
-	Analyzer:  customRule("ddd/convert-copy-mutable-fields", "Mappings between models copy shared storage.", checkConvertCopies),
+	Analyzer:  ssaRule("ddd/convert-copy-mutable-fields", "Mappings between models copy shared storage.", checkConvertCopies),
 }
 
-// inputStorage reports whether an expression of decl reads storage its inputs hold: a parameter or the receiver, a variable assigned or ranged from one, and what a selector, index, slice or dereference of them reaches.
-func inputStorage(pass *analysis.Pass, decl *ast.FuncDecl) func(ast.Expr) bool {
-	inputs := map[types.Object]bool{}
-	fields := append([]*ast.Field(nil), decl.Type.Params.List...)
-	if decl.Recv != nil {
-		fields = append(fields, decl.Recv.List...)
-	}
-	for _, f := range fields {
-		for _, name := range f.Names {
-			inputs[pass.TypesInfo.Defs[name]] = true
-		}
-	}
-	var reads func(ast.Expr) bool
-	reads = func(e ast.Expr) bool {
-		switch e := ast.Unparen(e).(type) {
-		case *ast.Ident:
-			return inputs[pass.TypesInfo.ObjectOf(e)]
-		case *ast.SelectorExpr:
-			return reads(e.X)
-		case *ast.IndexExpr:
-			return reads(e.X)
-		case *ast.SliceExpr:
-			return reads(e.X)
-		case *ast.StarExpr:
-			return reads(e.X)
-		}
-		return false
-	}
-	derive := func(lhs ast.Expr) {
-		if id, ok := lhs.(*ast.Ident); ok && id.Name != "_" {
-			inputs[pass.TypesInfo.ObjectOf(id)] = true
-		}
-	}
+type fieldStoreKey struct {
+	line  int
+	field string
+}
+
+func storedValueExprs(pass *analysis.Pass, decl *ast.FuncDecl, kept map[*types.Named]bool) map[fieldStoreKey]ast.Expr {
+	out := map[fieldStoreKey]ast.Expr{}
 	ast.Inspect(decl, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.RangeStmt:
-			if reads(n.X) && n.Value != nil {
-				derive(n.Value)
+		case *ast.CompositeLit:
+			if !kept[namedTypeOf(pass.TypesInfo.TypeOf(n))] {
+				return true
+			}
+			for _, elt := range n.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				key, ok := kv.Key.(*ast.Ident)
+				if !ok {
+					continue
+				}
+				out[fieldStoreKey{pass.Fset.Position(kv.Pos()).Line, key.Name}] = kv.Value
+				out[fieldStoreKey{pass.Fset.Position(kv.Value.Pos()).Line, key.Name}] = kv.Value
 			}
 		case *ast.AssignStmt:
 			for i, rhs := range n.Rhs {
-				if i < len(n.Lhs) && len(n.Lhs) == len(n.Rhs) && reads(rhs) {
-					derive(n.Lhs[i])
+				if i >= len(n.Lhs) {
+					continue
 				}
+				sel, ok := n.Lhs[i].(*ast.SelectorExpr)
+				if !ok || !kept[namedTypeOf(pass.TypesInfo.TypeOf(sel.X))] {
+					continue
+				}
+				out[fieldStoreKey{pass.Fset.Position(n.TokPos).Line, sel.Sel.Name}] = rhs
+				out[fieldStoreKey{pass.Fset.Position(rhs.Pos()).Line, sel.Sel.Name}] = rhs
 			}
 		}
 		return true
 	})
-	return reads
+	return out
 }
 
 func checkConvertCopies(pass *analysis.Pass, m *project.Model, role project.Role) {
-	if role.Layer != project.LayerInfrastructure {
+	s := ssaOf(pass)
+	if s == nil || role.Layer != project.LayerInfrastructure {
 		return
 	}
+	rep := newReporter(pass)
 	for _, mp := range mappings(pass, m, role) {
+		fnObj, ok := pass.TypesInfo.Defs[mp.decl.Name].(*types.Func)
+		if !ok {
+			continue
+		}
+		ssaFn := ssaFuncOf(s, fnObj)
+		if ssaFn == nil {
+			continue
+		}
+		kept := resultTypes(pass, mp.decl)
+		tainted := paramStorageTaint(ssaFn)
+		exprs := storedValueExprs(pass, mp.decl, kept)
 		name := mp.decl.Name.Name
-		shared := inputStorage(pass, mp.decl)
-		check := func(value ast.Expr) {
-			switch ast.Unparen(value).(type) {
-			case *ast.SelectorExpr, *ast.Ident:
-			default:
-				return
-			}
-			if !shared(value) {
-				return
-			}
-			t := pass.TypesInfo.TypeOf(value)
-			if t == nil {
-				return
-			}
-			switch t.Underlying().(type) {
-			case *types.Slice, *types.Map:
-				reportAt(pass, value.Pos(), name+" shares "+types.ExprString(value)+" ("+types.TypeString(t, types.RelativeTo(pass.Pkg))+") with its copy", Guidance{
+		for _, blk := range ssaFn.Blocks {
+			for _, instr := range blk.Instrs {
+				st, ok := instr.(*ssa.Store)
+				if !ok || !tainted[st.Val] || !isMutableStorage(st.Val.Type()) {
+					continue
+				}
+				fa, ok := st.Addr.(*ssa.FieldAddr)
+				if !ok || !kept[namedTypeOf(fa.X.Type())] {
+					continue
+				}
+				fieldName := structFieldName(fa)
+				pos, label := sharedFieldSource(pass, st, fa, fieldName, exprs)
+				rep.report(pos, name+" shares "+label+" ("+types.TypeString(st.Val.Type(), types.RelativeTo(pass.Pkg))+") with its copy", Guidance{
 					Design:    "The domain model and the data object share one backing store, so a change on one side leaks into the other",
 					Principle: "each model owns its state, and a mapping translates by value",
 					Change:    "Copy the value with slices.Clone, maps.Clone or bytes.Clone",
 				})
 			}
 		}
-		kept := resultTypes(pass, mp.decl)
-		ast.Inspect(mp.decl, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CompositeLit:
-				if !kept[namedTypeOf(pass.TypesInfo.TypeOf(n))] {
-					return true
-				}
-				for _, elt := range n.Elts {
-					if kv, ok := elt.(*ast.KeyValueExpr); ok {
-						if id, ok := kv.Value.(*ast.Ident); !ok || id.Name != "nil" {
-							check(kv.Value)
-						}
-					}
-				}
-			case *ast.AssignStmt:
-				for i, rhs := range n.Rhs {
-					if i < len(n.Lhs) {
-						if sel, ok := n.Lhs[i].(*ast.SelectorExpr); ok && kept[namedTypeOf(pass.TypesInfo.TypeOf(sel.X))] {
-							check(rhs)
-						}
-					}
-				}
-			}
-			return true
-		})
 	}
+}
+
+func isMutableStorage(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Underlying().(type) {
+	case *types.Slice, *types.Map:
+		return true
+	}
+	return false
+}
+
+func structFieldName(fa *ssa.FieldAddr) string {
+	ptr, ok := types.Unalias(fa.X.Type()).(*types.Pointer)
+	if !ok {
+		return ""
+	}
+	st, ok := ptr.Elem().Underlying().(*types.Struct)
+	if !ok || fa.Field < 0 || fa.Field >= st.NumFields() {
+		return ""
+	}
+	return st.Field(fa.Field).Name()
+}
+
+func sharedFieldSource(pass *analysis.Pass, st *ssa.Store, fa *ssa.FieldAddr, field string, exprs map[fieldStoreKey]ast.Expr) (token.Pos, string) {
+	for _, p := range []token.Pos{st.Pos(), st.Val.Pos(), fa.Pos()} {
+		if !p.IsValid() {
+			continue
+		}
+		if e, ok := exprs[fieldStoreKey{pass.Fset.Position(p).Line, field}]; ok {
+			return e.Pos(), types.ExprString(e)
+		}
+	}
+	if st.Val.Pos().IsValid() {
+		return st.Val.Pos(), field
+	}
+	return storePos(st, fa), field
 }
 
 // resultTypes returns the named types the result of the mapping decl holds: the result type and the types its fields reach.
