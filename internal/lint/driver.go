@@ -38,6 +38,7 @@ type unit struct {
 	results map[*analysis.Analyzer]any
 	diags   []Diagnostic
 	err     error
+	support bool
 }
 
 func newPlan(m *project.Model, active []rules.Rule) *plan {
@@ -102,7 +103,10 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 			return nil, err
 		}
 		out.errors = errs
-		var fresh []*unit
+		fresh, supportKeys, err := pl.support(ctx, l, mode, st, h, fs)
+		if err != nil {
+			return nil, err
+		}
 		for _, pkg := range parsed {
 			u := units[misses[pkg.ID]]
 			u.pkg = pkg
@@ -114,7 +118,17 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 		}
 		if st != nil {
 			for _, u := range fresh {
-				if key := keys[misses[u.pkg.ID]]; key != "" && len(u.pkg.Errors) == 0 && len(u.pkg.TypeErrors) == 0 {
+				if len(u.pkg.Errors) > 0 || len(u.pkg.TypeErrors) > 0 {
+					continue
+				}
+				if u.support {
+					if key := supportKeys[u.pkg.ID]; key != "" {
+						objs, pkgs := fs.snapshot(u.pkg.PkgPath, pl.factAnalyzers)
+						st.put(key, &entry{ObjectFacts: objs, PackageFacts: pkgs})
+					}
+					continue
+				}
+				if key := keys[misses[u.pkg.ID]]; key != "" {
 					e, err := encodeEntry(u, pl, fs)
 					if err != nil {
 						st.fail(err)
@@ -141,6 +155,36 @@ func analyze(ctx context.Context, l *project.Listing, mode project.Mode, pl *pla
 	slices.Sort(out.analysed)
 	slices.Sort(out.cached)
 	return out, nil
+}
+
+// support returns the service's packages outside the patterns that the fact analyzers still have to run on, with their cache keys, after loading the facts of those the cache holds.
+func (pl *plan) support(ctx context.Context, l *project.Listing, mode project.Mode, st *store, h *hasher, fs *factStore) ([]*unit, map[string]string, error) {
+	if len(pl.factAnalyzers) == 0 {
+		return nil, nil, nil
+	}
+	keys := map[string]string{}
+	var ids []string
+	for _, pkg := range l.Support {
+		if st != nil {
+			if sum, err := h.pkg(pkg); err == nil {
+				keys[pkg.ID] = st.factKey(pkg.ID, sum)
+				if e, ok := st.get(keys[pkg.ID]); ok {
+					fs.load(pkg.PkgPath, e.ObjectFacts, e.PackageFacts)
+					continue
+				}
+			}
+		}
+		ids = append(ids, pkg.ID)
+	}
+	parsed, err := l.ParseSupport(ctx, ids, mode)
+	if err != nil {
+		return nil, nil, err
+	}
+	units := make([]*unit, len(parsed))
+	for i, pkg := range parsed {
+		units[i] = &unit{pkg: pkg, results: map[*analysis.Analyzer]any{}, support: true}
+	}
+	return units, keys, nil
 }
 
 func (pl *plan) runAll(ctx context.Context, units []*unit, fs *factStore) error {
@@ -174,7 +218,11 @@ func (pl *plan) run(u *unit, fs *factStore) error {
 	if len(u.pkg.Syntax) == 0 {
 		return nil
 	}
-	for _, a := range pl.roots {
+	roots := pl.roots
+	if u.support {
+		roots = pl.factAnalyzers
+	}
+	for _, a := range roots {
 		if err := pl.exec(u, a, fs); err != nil {
 			return err
 		}

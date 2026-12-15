@@ -254,9 +254,9 @@ type legacyFact struct {
 
 func (*legacyFact) AFact() {}
 
-func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
-	dir, cache := cachedModule(t), t.TempDir()
-	factRule := rules.Rule{
+// objectFactRule tags functions named Legacy* with an object fact and reports the calls to tagged functions, recording the packages it runs on.
+func objectFactRule(rec *recorder) rules.Rule {
+	return rules.Rule{
 		ID:        "fake/object-facts",
 		Severity:  rules.SeverityWarning,
 		Mechanism: rules.MechCustom,
@@ -268,6 +268,7 @@ func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
 				Doc:       "Propagates legacy markers through ObjectFacts.",
 				FactTypes: []analysis.Fact{(*legacyFact)(nil)},
 				Run: func(pass *analysis.Pass) (any, error) {
+					rec.record(pass)
 					for _, f := range pass.Files {
 						for _, d := range f.Decls {
 							fd, ok := d.(*ast.FuncDecl)
@@ -301,16 +302,53 @@ func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
 			}
 		},
 	}
+}
+
+func runFacts(t *testing.T, dir, cache string, rec *recorder, patterns ...string) *lint.Result {
+	t.Helper()
+	rule := objectFactRule(rec)
+	res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: patterns, Rules: []rules.Rule{rule}, Registry: []rules.Rule{rule}, CacheDir: cache, Version: "v0.1.0"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return res
+}
+
+const taggedCall = "fake/object-facts internal/business/b/domain/b.go calls tagged LegacyA"
+
+func TestAPackageLintedAloneGetsTheDiagnosticsOfAFullRun(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
+	first := &recorder{}
+	alone := runFacts(t, dir, cache, first, "./internal/business/b/...")
+	if !slices.Equal(messages(alone), []string{taggedCall}) || !slices.Equal(alone.Analysed, []string{pkgB}) {
+		t.Fatalf("b alone: diagnostics %q, analysed %q; want the fact of a, which the patterns leave out, and b analysed", messages(alone), alone.Analysed)
+	}
+	if got := first.packages(); !slices.Equal(got, []string{pkgA, pkgB}) {
+		t.Errorf("b alone ran the fact analyzer on %q, want a for its facts and b", got)
+	}
+	writeFiles(t, dir, map[string]string{
+		"internal/business/b/domain/b.go": "package domain\n\nimport a \"" + pkgA + "\"\n\nfunc B() { a.LegacyA() }\nfunc B2() {}\n",
+	})
+	second := &recorder{}
+	again := runFacts(t, dir, cache, second, "./internal/business/b/...")
+	if got := second.packages(); !slices.Equal(got, []string{pkgB}) || !slices.Equal(messages(again), []string{taggedCall}) {
+		t.Errorf("b alone after editing b: ran on %q with %q; want b alone, with the facts of a from the cache", got, messages(again))
+	}
+	full := runFacts(t, dir, cache, &recorder{}, "./...")
+	fresh := runFacts(t, dir, t.TempDir(), &recorder{}, "./...")
+	if !slices.Equal(messages(full), messages(fresh)) || !slices.Contains(messages(full), taggedCall) {
+		t.Errorf("full run after runs on b alone reports %q, a full run on an empty cache %q; want the same", messages(full), messages(fresh))
+	}
+}
+
+func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
+	dir, cache := cachedModule(t), t.TempDir()
 	runFact := func() *lint.Result {
 		t.Helper()
-		res, err := lint.Run(t.Context(), lint.Config{Dir: dir, Patterns: []string{"./..."}, Rules: []rules.Rule{factRule}, Registry: []rules.Rule{factRule}, CacheDir: cache, Version: "v0.1.0"})
-		if err != nil {
-			t.Fatalf("Run: %v", err)
-		}
-		return res
+		return runFacts(t, dir, cache, &recorder{}, "./...")
 	}
 	cold := runFact()
-	if !slices.Contains(messages(cold), "fake/object-facts internal/business/b/domain/b.go calls tagged LegacyA") {
+	if !slices.Contains(messages(cold), taggedCall) {
 		t.Fatalf("cold run missed cross-package ObjectFact: %q", messages(cold))
 	}
 	writeFiles(t, dir, map[string]string{
@@ -320,7 +358,7 @@ func TestObjectFactsFlowAcrossPackagesAndThroughCache(t *testing.T) {
 	if !slices.Equal(warm.Cached, []string{pkgA, pkgC}) || !slices.Equal(warm.Analysed, []string{pkgB}) {
 		t.Errorf("after editing b: cached %q, analysed %q; want a,c cached and b analysed", warm.Cached, warm.Analysed)
 	}
-	if !slices.Contains(messages(warm), "fake/object-facts internal/business/b/domain/b.go calls tagged LegacyA") {
+	if !slices.Contains(messages(warm), taggedCall) {
 		t.Errorf("downstream package b missed cached ObjectFact from upstream package a: %q", messages(warm))
 	}
 }

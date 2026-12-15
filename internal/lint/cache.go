@@ -36,9 +36,10 @@ type entry struct {
 }
 
 type store struct {
-	dir  string
-	base string
-	now  time.Time
+	dir   string
+	base  string
+	facts string
+	now   time.Time
 
 	mu      sync.Mutex
 	failure error
@@ -54,7 +55,12 @@ func openStore(cfg Config, pl *plan, mode project.Mode, m *project.Model) *store
 	for _, id := range pl.ruleIDs() {
 		fmt.Fprintf(h, "rule %s\n", id)
 	}
-	s := &store{dir: filepath.Join(cfg.CacheDir, "lint"), base: hex.EncodeToString(h.Sum(nil)), now: cfg.Now}
+	f := sha256.New()
+	fmt.Fprintf(f, "%s\nfacts\nversion %s\nmode %d\ntags %v\nmodel %s\n", cacheFormat, cfg.Version, mode, project.BuildTags, model)
+	for _, a := range pl.factAnalyzers {
+		fmt.Fprintf(f, "analyzer %s\n", a.Name)
+	}
+	s := &store{dir: filepath.Join(cfg.CacheDir, "lint"), base: hex.EncodeToString(h.Sum(nil)), facts: hex.EncodeToString(f.Sum(nil)), now: cfg.Now}
 	s.trim()
 	return s
 }
@@ -82,6 +88,11 @@ func (pl *plan) ruleIDs() []string {
 
 func (s *store) key(unitID, unitHash string) string {
 	sum := sha256.Sum256([]byte(s.base + "\n" + unitID + "\n" + unitHash))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *store) factKey(unitID, unitHash string) string {
+	sum := sha256.Sum256([]byte(s.facts + "\n" + unitID + "\n" + unitHash))
 	return hex.EncodeToString(sum[:])
 }
 
