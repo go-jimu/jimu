@@ -1,4 +1,4 @@
-want: transaction\.Transactor\.Within opens a transaction inside another transaction callback
+want: application\.Application\.save opens a transaction inside another transaction callback
 
 diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
 index a94741d..b0d8ea9 100644
