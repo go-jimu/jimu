@@ -45,6 +45,10 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 			for _, extra := range paths.Repeats(root) {
 				reached := siteName(extra.Common())
 				found := name + " calls a second use case on one path, " + reached
+				change := g
+				if paths.Looped(extra) {
+					change.Change = "Call one Application method that enqueues one task for each item, or dispatches one Domain Event for each in the transaction of the change they follow from; the task handler or must-run Event Handler of one item calls the use case for it"
+				}
 				switch through, looped := !d.useCases[extra], paths.Looped(extra); {
 				case through && looped:
 					found = name + " calls a use case in a loop through " + reached
@@ -53,7 +57,7 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 				case through:
 					found = name + " calls a second use case on one path through " + reached
 				}
-				rep.report(extra.Pos(), found, g)
+				rep.report(extra.Pos(), found, change)
 			}
 		}
 	}

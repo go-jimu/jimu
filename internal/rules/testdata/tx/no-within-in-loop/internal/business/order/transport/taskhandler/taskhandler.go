@@ -12,12 +12,7 @@ type Handler struct {
 	app *application.Application
 }
 
-// CloseAll calls the use case once for each order, and each call commits alone.
-func (h *Handler) CloseAll(ctx context.Context, ids []string) error {
-	for _, id := range ids {
-		if err := h.app.Close(ctx, id); err != nil { // allowed: the loop drives the use case
-			return err
-		}
-	}
-	return nil
+// CloseOrder runs the task of one order: the use case commits it alone.
+func (h *Handler) CloseOrder(ctx context.Context, id string) error {
+	return h.app.Close(ctx, id)
 }

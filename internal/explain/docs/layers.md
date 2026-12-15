@@ -299,6 +299,11 @@ cursor's `Next(ctx)`, belong to it. The diagnostic is at the statement
 that calls again: the use case call, or the call to the helper that makes
 it, so handlers that share a helper are each reported at their own call.
 
+A handler that calls a use case once for each item of a batch moves the
+batch into one Application method, which enqueues a task for each item or
+dispatches a Domain Event for each; the handler of one item calls the use
+case for it (see `tx/no-within-in-loop`).
+
 ```go
 // reported: the handler decides the order of two use cases.
 if err := h.app.PayOrder(ctx, cmd); err != nil { ... }

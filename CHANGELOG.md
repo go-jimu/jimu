@@ -1,5 +1,19 @@
 # Change log
 
+## v0.7.2
+
+- Fixed: `tx/no-within-in-loop` and `ddd/handler-single-delegation` sent a
+  batch whose items each commit alone to each other. `docs/principles.md`
+  names the owner (Fan-out): the use case that starts the batch enqueues
+  one task for each item, or dispatches one Domain Event for each in the
+  transaction of the change they follow from, and the handler of one item
+  calls the use case that commits it. Both rules' messages and `explain`
+  say so; `tx/no-within-in-loop` no longer advises moving the loop to a
+  transport or task handler (go-jimu/jimu#69).
+- Changed: `tx/no-within-in-loop` reports a transaction a loop hands to
+  other code as a function value, such as a worker pool's `Go`, and one
+  opened in a range over an iterator function. Both passed before.
+
 ## v0.7.1
 
 - Fixed: `tx/no-nested-within`, `tx/no-within-in-loop`,

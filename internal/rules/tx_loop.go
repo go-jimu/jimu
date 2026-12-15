@@ -12,7 +12,7 @@ import (
 var noWithinInLoop = Rule{
 	ID:        "tx/no-within-in-loop",
 	Kind:      KindDesign,
-	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it or reaches it through a function that opens one on the ctx it is given, in the package or in another; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; a loop over items that each commit alone belongs to the caller of the use case, in transport, such as a task handler, or to the handlers of the events one transaction dispatches; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
+	Checks:    "an application function opens each `Within`/`DoWithin` once per call: one opened in a loop counts as many, whether the loop holds it, reaches it through a function that opens one on the ctx it is given, in the package or in another, or hands it to other code as a function value, such as a worker pool's `Go`, and a range over an iterator function is a loop; an attempt that retries on a conflict is the callback of `retry.Do` or `retry.DoValue`, which counts once; items that each commit alone are a task enqueued for each, or a Domain Event for each dispatched in one transaction, and the task handler or must-run Event Handler of one item calls the use case that commits it; a transaction opened under `transaction.Detach(ctx)` lies outside the check; the diagnostic is at the statement in the loop, the open or the call to the function that opens it, so each function that loops over one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -23,14 +23,14 @@ var noWithinInLoop = Rule{
 			return
 		}
 		rep := newReporter(pass)
-		for _, o := range repeatedOpens(pass, r) {
+		for _, o := range repeatedOpens(pass, r, true) {
 			if !o.Looped {
 				continue
 			}
 			rep.report(o.Open.Pos(), callName(calleeFunc(o.Open.Common()))+" opens a transaction in a loop in "+o.In.Name(), Guidance{
 				Design:    "The use case commits once for each turn, so it is a retry written by hand or a batch whose items are use cases of their own",
 				Principle: txPrinciple,
-				Change:    "Run an attempt that retries on a conflict as the callback of retry.Do with retry.WithErrors; move a loop over items to the transport handler or task handler that calls the use case once for each item, or dispatch one Domain Event for each item and commit each in a must-run Event Handler",
+				Change:    "Run an attempt that retries on a conflict as the callback of retry.Do with retry.WithErrors; for items that each commit alone, enqueue one task for each and commit it in the use case its task handler calls, or, when the items follow from one aggregate's change, dispatch one Domain Event for each in that transaction and commit each in a must-run Event Handler",
 			})
 		}
 	}),
@@ -44,8 +44,8 @@ type repeatedOpen struct {
 	Direct bool
 }
 
-// repeatedOpens returns, for each function of the package outside its tests, the statements in its body and its func literals that open a transaction again on a path: an open, or a call to a function of the package or of another that opens one.
-func repeatedOpens(pass *analysis.Pass, r *txRegions) []repeatedOpen {
+// repeatedOpens returns, for each function of the package outside its tests, the statements in its body and its func literals that open a transaction again on a path: an open, or a call to a function of the package or of another that opens one; with handed, a function value a call hands to other code runs at that call.
+func repeatedOpens(pass *analysis.Pass, r *txRegions, handed bool) []repeatedOpen {
 	opened := map[ssa.CallInstruction]bool{}
 	direct := map[*ssa.Function]bool{}
 	for _, region := range r.Regions {
@@ -76,6 +76,13 @@ func repeatedOpens(pass *analysis.Pass, r *txRegions) []repeatedOpen {
 		found := retryCallbacks(call)
 		for _, t := range resolveCallTargets(call, r.SSA.Pkg) {
 			found = append(found, t.Fn)
+		}
+		if handed {
+			for _, arg := range call.Common().Args {
+				for _, rf := range resolveFuncValues(arg) {
+					found = append(found, rf.Fn)
+				}
+			}
 		}
 		return found
 	}

@@ -4,12 +4,15 @@ package application
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/go-jimu/components/retry"
+	"github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 
 	"example.com/svc/internal/business/order/application/ledger"
 	"example.com/svc/internal/business/order/domain"
+	"example.com/svc/internal/pkg/workerpool"
 )
 
 var (
@@ -19,8 +22,9 @@ var (
 
 // Application runs the order use cases.
 type Application struct {
-	tx     transaction.Transactor
-	orders domain.Repository
+	tx       transaction.Transactor
+	orders   domain.Repository
+	enqueuer task.Enqueuer
 }
 
 // Close commits one order in one transaction.
@@ -36,6 +40,50 @@ func (a *Application) saveOnce(ctx context.Context, id string) error {
 	return a.tx.Within(ctx, func(ctx context.Context) error { // allowed: one transaction for each call and each attempt
 		return a.orders.Save(ctx, order)
 	})
+}
+
+// CloseEach enqueues one task for each order, and the task handler calls Close for one.
+func (a *Application) CloseEach(ctx context.Context, tasks []task.Task) error {
+	for _, t := range tasks {
+		if err := a.enqueuer.Enqueue(ctx, t); err != nil { // allowed: each task commits in a use case of its own
+			return err
+		}
+	}
+	return nil
+}
+
+// PoolEach hands a worker pool one func literal for each order, which commits once for each turn as a loop of its own does.
+func (a *Application) PoolEach(ctx context.Context, ids []string) error {
+	pool := &workerpool.Pool{}
+	for _, id := range ids {
+		pool.Go(func(ctx context.Context) error {
+			return a.saveOnce(ctx, id) // want `Application.saveOnce opens a transaction in a loop in PoolEach`
+		})
+	}
+	return pool.Wait(ctx)
+}
+
+// PoolOnce hands a worker pool one transaction.
+func (a *Application) PoolOnce(ctx context.Context, id string) error {
+	pool := &workerpool.Pool{}
+	pool.Go(func(ctx context.Context) error {
+		return a.saveOnce(ctx, id) // allowed: handed once
+	})
+	return pool.Wait(ctx)
+}
+
+// RangeEach opens a transaction for each item of an iterator function.
+func (a *Application) RangeEach(ctx context.Context, ids []string) error {
+	for id := range slices.Values(ids) {
+		order, err := domain.NewOrder(id)
+		if err != nil {
+			return err
+		}
+		if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil { // want `opens a transaction in a loop in RangeEach`
+			return err
+		}
+	}
+	return nil
 }
 
 // Batch opens a transaction on every turn of a loop.

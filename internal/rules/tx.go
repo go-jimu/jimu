@@ -99,7 +99,7 @@ var noNestedWithin = Rule{
 				}
 			}
 		}
-		for _, o := range repeatedOpens(pass, r) {
+		for _, o := range repeatedOpens(pass, r, false) {
 			if o.Looped || !o.Direct {
 				continue
 			}

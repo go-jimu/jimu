@@ -173,6 +173,23 @@ Code is placed by three questions, in this order:
   participants such as `DispatchAll`, and domain code, Ports the context's
   `domain` package implements included; every other Port runs before
   `Within` or after commit, in a must-run Event Handler.
+- **Fan-out.** A use case commits once. Work that commits once for each
+  of several items is one use case for each item, and what starts it hands
+  each item on as a durable record: a task enqueued for each item, or, when
+  the items follow from one aggregate's change, a Domain Event for each,
+  dispatched in that change's transaction. A task handler or a must-run
+  Event Handler then calls the use case for one item, so an item retries
+  alone and a failing one leaves the rest running. A loop that commits each
+  item in turn keeps no record of the items it has yet to reach: a crash
+  leaves them undone, and running the whole loop again repeats the
+  committed ones and stops at the same failing item. The loop has that
+  fault wherever it is written, so no layer takes it.
+  `tx/no-within-in-loop` reports it in application, also when each turn
+  hands the transaction to other code as a function value, such as a worker
+  pool's `Go`, and `ddd/handler-single-delegation` reports it in a handler.
+  Before this item `tx/no-within-in-loop` sent the loop to the handler,
+  where `ddd/handler-single-delegation` reported it, and the form that
+  passed both was the worker pool, which neither named (go-jimu/jimu#69).
 - **Shared components: `internal/pkg`.** It holds what the service's own
   packages reuse, which is what the name means in Go, and none of it makes
   a business decision: its names lie outside every context's ubiquitous
