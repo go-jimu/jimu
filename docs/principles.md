@@ -194,9 +194,9 @@ Code is placed by three questions, in this order:
   hand it says nothing of where its record is.
   `tx/no-within-in-loop` reports it in application: in a loop the function
   writes, in one that hands each turn's transaction to other code as a
-  function value, such as a worker pool's `Go`, and in one another function
-  holds, which takes the transaction as a function value and runs it once
-  for each item. It takes a `range` over what a call that takes the ctx
+  function value, such as a worker pool's `Go`. A loop another function
+  holds, which runs a function value it is passed once for each item, lies
+  outside the rule. It takes a `range` over what a call that takes the ctx
   returned in the same function as the items a query listed, and leaves
   that loop alone. The rule aims at the loop over items held in memory and
   goes no further: that the call reads persisted state, that the commit
