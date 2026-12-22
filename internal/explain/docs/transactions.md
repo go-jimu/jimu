@@ -157,11 +157,15 @@ holds the loop.
 
 Two Repository `Save` calls on one execution path of the callback, or a
 `Save` in a loop, mean the transaction spans two aggregates; branches that
-each save a different aggregate commit one per run. Must both change
-atomically? When they must, the aggregate is drawn too small (see
-`aggregate-boundaries`); when eventual consistency is enough, a must-run
-Event Handler saves the second aggregate after the first one's event
-commits. The check follows the callback, the package functions it calls and
+each save a different aggregate commit one per run. What would a delay
+between the two cost? When it costs only waiting, a must-run Event Handler
+saves the second aggregate after the first one's event commits. When the
+course between them can stop or be refused half way, as a transfer between
+two Wallets can, the course is an aggregate of its own that holds its
+state. When one rule binds them at every moment, the aggregate that owns
+the rule holds what it reads and writes. `aggregate-boundaries` walks
+through the three; a joint change a design makes on purpose is no
+exception. The check follows the callback, the package functions it calls and
 the func literals it calls in place; a func literal handed to another
 function, such as a range-over-func iterator's body, lies outside it. The
 diagnostic is at the statement that saves again: the `Save`, or the call
