@@ -140,7 +140,7 @@ var singleAggregatePerWithin = Rule{
 		g := Guidance{
 			Design:    "The transaction spans several aggregates, so the consistency boundary between them is missing",
 			Principle: txPrinciple + ", and other aggregates follow through Domain Events",
-			Change:    "Save the other aggregates from a must-run Event Handler reacting to the first aggregate's event, or redraw the aggregate when they must change atomically",
+			Change:    "Save the other aggregates from a must-run Event Handler reacting to the first aggregate's event; when the course between them can stop or be refused half way, make it an aggregate of its own that holds its state; when one rule binds them at every moment, give that rule one aggregate that holds what it reads and writes",
 		}
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {

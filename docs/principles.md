@@ -173,6 +173,27 @@ Code is placed by three questions, in this order:
   participants such as `DispatchAll`, and domain code, Ports the context's
   `domain` package implements included; every other Port runs before
   `Within` or after commit, in a must-run Event Handler.
+- **One aggregate per transaction.** A transaction saves one aggregate,
+  without exception. What else has to change is placed by three questions,
+  in this order:
+  - does a delay cost only waiting? The other aggregate follows from the
+    first one's Domain Event, in a must-run Event Handler;
+  - can the course between them stop or be refused half way? What remembers
+    how far it has come is an aggregate of its own, such as a Transfer
+    between two Wallets, or a reservation one of them holds. Steps that can
+    be refused come first, and the steps that finish or undo the course are
+    accepted in every state;
+  - does one rule bind them at every moment, with no state in between to
+    remember? The aggregate that owns the rule holds what the rule reads
+    and writes. It need not be the sum of the aggregates at hand, and
+    contention on it is the cost of the rule.
+
+  A form that marks a joint change as deliberate, such as a Domain Service
+  that changes the aggregates it is handed, is not recognised: it shows
+  nothing of whether the delay was weighed, and an accidental second `Save`
+  would pass once wrapped in it (go-jimu/jimu#76).
+  `tx/single-aggregate-per-within` holds the transaction; which of the
+  three applies is the design's to decide.
 - **Fan-out.** A use case commits once. Work that commits once for each
   of several items is one use case for each item, and it runs from a
   durable record of the items left, so that a run that stops part-way

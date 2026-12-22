@@ -1,5 +1,16 @@
 # Change log
 
+## v0.7.6
+
+- Changed: one aggregate per transaction holds without exception, and
+  `docs/principles.md` says why a joint change a design makes on purpose is
+  not recognised (go-jimu/jimu#76). The message of
+  `tx/single-aggregate-per-within` and `explain` name the way out they left
+  open: a course between aggregates that can stop or be refused half way is
+  an aggregate of its own, with a transfer between two Wallets as the
+  example. An atomic rule asks for the aggregate that owns it, not for the
+  aggregates at hand to be merged. What the rule reports is unchanged.
+
 ## v0.7.5
 
 - Changed: `tx/no-within-in-loop` reads the loop a function writes and

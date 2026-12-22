@@ -20,11 +20,43 @@ open orders per customer") moves into one aggregate that owns the count, or
 is checked against a read model and repaired by a compensating step,
 chosen by the cost of a rare violation. A decision that reads several
 aggregates and changes none is a Domain Service: a function of `domain`
-that the use case hands the aggregates it loaded. A second aggregate
-changes in a must-run Event Handler reacting to the first one's event.
+that the use case hands the aggregates it loaded.
 Frequent `ErrConcurrentModification` on one row means the boundary needs
 redrawing, and a use case that decides between several aggregates itself
 holds a decision of a Domain Service or of one aggregate.
+
+One transaction saves one aggregate, without exception. When a command
+seems to change several, ask in this order:
+
+1. Does a delay cost only waiting? The second aggregate changes in a
+   must-run Event Handler reacting to the first one's event.
+2. Can the course between them stop or be refused half way? Then something
+   remembers how far it has come: an aggregate of its own, or a reservation
+   one of them holds.
+3. Does one rule bind them at every moment, with no state in between to
+   remember? The aggregate that owns the rule holds what the rule reads and
+   writes. It need not be the sum of the ones at hand, and contention on it
+   is the cost of the rule.
+
+A transfer between two Wallets is the second case. The business asks after
+the transfer once it has started, so `Transfer` is an aggregate with a
+state per stage, and each step saves one aggregate and follows from the
+event of the step before:
+
+| Step | Saves | Accepted | Refused |
+|---|---|---|---|
+| request | Transfer | hold | - |
+| hold the amount | payer's Wallet | receive | Transfer fails |
+| receive the amount | payee's Wallet | take the held amount | release the hold |
+| take the held amount | payer's Wallet | Transfer completes | never |
+| release the hold | payer's Wallet | Transfer fails | never |
+
+A refusal is an event as well as a success. Steps that can be refused come
+first; the steps that finish or undo the course are accepted in every
+state, a frozen or closed Wallet included, or the money has nowhere to go.
+Event Handlers run at least once, so a Wallet applies each step of one
+Transfer once. Other orders serve too, such as debiting first and refunding
+on a refusal, when the refund is accepted in every state.
 
 ## ddd/change-through-methods
 
