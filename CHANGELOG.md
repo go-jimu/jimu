@@ -27,6 +27,13 @@
 - Fixed: the same rule missed an unbound handler in an `fx.Out` struct,
   which it knew only as the type of its fixtures: fx declares `fx.Out` as an
   alias of a dig type.
+- Changed: `tx/single-aggregate-per-within` counts a Repository write that
+  takes a slice of aggregates, such as `SaveAll(ctx, orders)`, as many. It
+  reported the loop over `Save`, and the same loop moved into the Repository
+  passed. The message of both now says what to do with a list: commit each
+  item in a use case of its own, or, when the list holds as a whole, make
+  the batch an aggregate. It asked for an Event Handler reacting to the
+  first aggregate's event, and a list has no first one.
 - Changed: `docs/principles.md` (Rule lifecycle) says what a rule is
   admitted for, how far it reads, where an error no check can tell
   precisely is taught, and what a clean run proves.

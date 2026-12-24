@@ -155,23 +155,34 @@ holds the loop.
 
 ## tx/single-aggregate-per-within
 
-Two Repository writes on one execution path of the callback, or one in a
-loop, mean the transaction spans two aggregates; branches that each write
-a different aggregate commit one per run. A write that clears what other
-aggregates hold, such as each Invoice's reference to a removed Order,
-changes them too. What would a delay between the two cost? When it costs
-only waiting, a must-run Event Handler writes the second aggregate after
-the first one's event commits. When the course between them can stop or be
-refused half way, as a transfer between two Wallets can, the course is an
-aggregate of its own that holds its state. When one rule binds them at
-every moment, the aggregate that owns the rule holds what it reads and
-writes. `aggregate-boundaries` walks through the three; a joint change a
-design makes on purpose is no exception. The check follows the callback,
-the package functions it calls and the func literals it calls in place; a
-func literal handed to another function, such as a range-over-func
-iterator's body, lies outside it. The diagnostic is at the statement that
-writes again: the write, or the call to the helper that writes, so
-transactions that share a helper are each reported at their own call.
+Two Repository writes on one execution path of the callback, one in a
+loop, or one that takes a slice of aggregates, such as
+`SaveAll(ctx, orders)`, mean the transaction spans several aggregates;
+branches that each write a different aggregate commit one per run. A write
+that clears what other aggregates hold, such as each Invoice's reference
+to a removed Order, changes them too. What would a delay between the two
+cost? When it costs only waiting, a must-run Event Handler writes the
+second aggregate after the first one's event commits. When the course
+between them can stop or be refused half way, as a transfer between two
+Wallets can, the course is an aggregate of its own that holds its state.
+When one rule binds them at every moment, the aggregate that owns the rule
+holds what it reads and writes. `aggregate-boundaries` walks through the
+three; a joint change a design makes on purpose is no exception.
+
+A list of like aggregates has no first one whose event the others could
+follow. Can one item commit while another fails? Then each is a use case
+of its own, run from what a query lists or from a task or a Domain Event
+for each, as `tx/no-within-in-loop` shows. When the list holds as a whole
+or not at all, as the seats of one Booking do, the Booking is the
+aggregate and holds them. A loop moved from the use case into the
+Repository is the same transaction.
+
+The check follows the callback, the package functions it calls and the
+func literals it calls in place; a func literal handed to another
+function, such as a range-over-func iterator's body, lies outside it. The
+diagnostic is at the statement that writes again: the write, or the call
+to the helper that writes, so transactions that share a helper are each
+reported at their own call.
 
 ## tx/no-external-io-in-within
 

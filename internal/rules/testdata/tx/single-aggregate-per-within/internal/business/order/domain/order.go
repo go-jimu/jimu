@@ -64,6 +64,7 @@ type Repository interface {
 	Save(ctx context.Context, order *Order) error
 	Discard(ctx context.Context, order *Order) error
 	RecordRefusal(ctx context.Context, refusal Refusal) error
+	RecordRefusals(ctx context.Context, refusals []Refusal) error
 }
 
 // InvoiceRepository stores invoices.

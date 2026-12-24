@@ -127,6 +127,15 @@ func isRepositoryWrite(m *project.Model, common *ssa.CallCommon) bool {
 	return false
 }
 
+// writesSeveral reports whether common is a Repository write that takes a slice of aggregates.
+func writesSeveral(m *project.Model, common *ssa.CallCommon) bool {
+	if !isRepositoryWrite(m, common) || calleeFunc(common).Signature().Params().Len() < 2 {
+		return false
+	}
+	list, ok := calleeFunc(common).Signature().Params().At(1).Type().Underlying().(*types.Slice)
+	return ok && isAggregate(m, list.Elem())
+}
+
 // hasWriteSignature reports whether f takes a ctx and then an aggregate by pointer or an ID, and returns only an error.
 func hasWriteSignature(f *types.Func) bool {
 	params, results := f.Signature().Params(), f.Signature().Results()

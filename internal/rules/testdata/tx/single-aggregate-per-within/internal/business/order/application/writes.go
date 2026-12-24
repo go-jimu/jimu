@@ -57,7 +57,24 @@ func (r *Removal) DiscardAndIssue(ctx context.Context, order *domain.Order, invo
 		if err := r.orders.Discard(ctx, order); err != nil {
 			return err
 		}
-		return r.invoices.Issue(ctx, invoices) // want `a second Repository write runs on the same path of the transaction`
+		return r.invoices.Issue(ctx, invoices) // want `domain.InvoiceRepository.Issue writes several aggregates inside the transaction`
+	})
+}
+
+// IssueAll issues a batch of invoices through one Repository write.
+func (r *Removal) IssueAll(ctx context.Context, invoices []*domain.Invoice, refusals []domain.Refusal) error {
+	return r.tx.Within(ctx, func(ctx context.Context) error {
+		if err := r.orders.RecordRefusals(ctx, refusals); err != nil { // allowed: a list of values is facts beside the aggregate
+			return err
+		}
+		return r.invoices.Issue(ctx, invoices) // want `domain.InvoiceRepository.Issue writes several aggregates inside the transaction. The transaction spans every aggregate of a list, .* Commit each item in a use case of its own`
+	})
+}
+
+// IssueAcrossPackages issues a batch of invoices through a helper of another package.
+func (r *Removal) IssueAcrossPackages(ctx context.Context, invoices []*domain.Invoice) error {
+	return r.tx.Within(ctx, func(ctx context.Context) error {
+		return persistence.IssueInvoices(ctx, r.invoices, invoices) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
 
@@ -65,7 +82,7 @@ func (r *Removal) DiscardAndIssue(ctx context.Context, order *domain.Order, invo
 func (r *Removal) DiscardAll(ctx context.Context, orders []*domain.Order) error {
 	return r.tx.Within(ctx, func(ctx context.Context) error {
 		for _, order := range orders {
-			if err := r.orders.Discard(ctx, order); err != nil { // want `a Repository write runs in a loop inside the transaction`
+			if err := r.orders.Discard(ctx, order); err != nil { // want `a Repository write runs in a loop inside the transaction. The transaction spans every aggregate of a list, `
 				return err
 			}
 		}

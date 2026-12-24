@@ -129,7 +129,7 @@ func runsBefore(a, b ssa.Instruction) bool {
 var singleAggregatePerWithin = Rule{
 	ID:        "tx/single-aggregate-per-within",
 	Kind:      KindDesign,
-	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one Repository write, and a write in a loop, or in a helper called in a loop, counts as many; a Repository write is `Save`, or a method of a Repository declared in `domain` that returns only an `error` and takes, after its ctx, the aggregate by pointer or an ID, such as `Delete(ctx, order)` or `Remove(ctx, id)`; a method that takes a value, such as `Append(ctx, entry)`, records a fact beside the aggregate and lies outside the check; the diagnostic is at the statement that writes again, the write or the call to the function that writes, so each transaction that reaches one helper is reported at its own call",
+	Checks:    "each `Within` saves one aggregate: every execution path through the callback, same-package helpers included, runs at most one Repository write, and a write in a loop, in a helper called in a loop, or of a slice of aggregates, such as `SaveAll(ctx, orders)`, counts as many; a Repository write is `Save`, or a method of a Repository declared in `domain` that returns only an `error` and takes, after its ctx, the aggregate by pointer or an ID, such as `Delete(ctx, order)` or `Remove(ctx, id)`; a method that takes a value, such as `Append(ctx, entry)`, records a fact beside the aggregate and lies outside the check; the diagnostic is at the statement that writes again, the write or the call to the function that writes, so each transaction that reaches one helper is reported at its own call",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
@@ -142,8 +142,16 @@ var singleAggregatePerWithin = Rule{
 			Principle: txPrinciple + ", and other aggregates follow through Domain Events",
 			Change:    "Change the other aggregates in a must-run Event Handler reacting to the first aggregate's event; when the course between them can stop or be refused half way, make it an aggregate of its own that holds its state; when one rule binds them at every moment, give that rule one aggregate that holds what it reads and writes",
 		}
+		list := Guidance{
+			Design:    "The transaction spans every aggregate of a list, so one that is refused or in conflict undoes the others",
+			Principle: txPrinciple + ", and " + fanOutPrinciple,
+			Change:    "Commit each item in a use case of its own, run from what a query lists when persisted state lists the items left, or from a task or a Domain Event for each; when the list holds as a whole, make the batch an aggregate that holds its items",
+		}
 		for _, region := range r.Regions {
 			for _, c := range region.Calls {
+				if writesSeveral(m, c.Site.Common()) {
+					rep.report(c.Site.Pos(), siteName(c.Site.Common())+" writes several aggregates inside the transaction", list)
+				}
 				if c.Callee != nil && c.Callee.Pkg() != r.SSA.Pkg.Pkg {
 					if sub, ok := r.Summaries.of(c.Callee); ok && sub.Writes >= 2 {
 						rep.report(c.Site.Pos(), "a second Repository write runs on the same path of the transaction", g)
@@ -154,11 +162,11 @@ var singleAggregatePerWithin = Rule{
 			for _, root := range regionRoots(region) {
 				writes := unitPaths(root, counted, follow)
 				for _, write := range writes.Repeats(root) {
-					found := "a second Repository write runs on the same path of the transaction"
 					if writes.Looped(write) {
-						found = "a Repository write runs in a loop inside the transaction"
+						rep.report(write.Pos(), "a Repository write runs in a loop inside the transaction", list)
+						continue
 					}
-					rep.report(write.Pos(), found, g)
+					rep.report(write.Pos(), "a second Repository write runs on the same path of the transaction", g)
 				}
 			}
 		}

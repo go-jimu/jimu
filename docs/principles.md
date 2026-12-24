@@ -202,9 +202,12 @@ Code is placed by three questions, in this order:
   `error` and takes, after its ctx, the aggregate by pointer or an ID, such
   as `Delete(ctx, order)` or `Remove(ctx, id)`. A service names its writes
   after the business, so the signature tells one where a list of names
-  would miss it. A method that takes a value, such as `Append(ctx, entry)`,
-  records a fact beside the aggregate, and a Repository declared in
-  `application` stores no aggregate, so neither counts.
+  would miss it. One that takes a slice of aggregates, such as
+  `SaveAll(ctx, orders)`, writes each of them: the loop has moved into the
+  Repository, and the transaction still commits them all. A method that
+  takes a value, such as `Append(ctx, entry)`, records a fact beside the
+  aggregate, and a Repository declared in `application` stores no
+  aggregate, so neither counts.
 
   `tx/single-aggregate-per-within` holds the transaction; which of the
   three applies is the design's to decide.

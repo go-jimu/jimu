@@ -169,7 +169,11 @@ func mostWrites(m *project.Model, pkg *ssa.Package, imported *funcSummaries, fn 
 		if !counted(call) {
 			return false
 		}
-		if sub, ok := imported.of(calleeFunc(call.Common())); ok && sub.Writes >= 2 && !isRepositoryWrite(m, call.Common()) {
+		if isRepositoryWrite(m, call.Common()) {
+			many = many || writesSeveral(m, call.Common())
+			return true
+		}
+		if sub, ok := imported.of(calleeFunc(call.Common())); ok && sub.Writes >= 2 {
 			many = true
 		}
 		return true

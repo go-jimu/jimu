@@ -16,6 +16,11 @@ func VoidInvoices(ctx context.Context, invoices domain.InvoiceRepository, orderI
 	return invoices.Void(ctx, orderID)
 }
 
+// IssueInvoices issues a batch of invoices.
+func IssueInvoices(ctx context.Context, invoices domain.InvoiceRepository, batch []*domain.Invoice) error {
+	return invoices.Issue(ctx, batch)
+}
+
 // SaveEither persists an order through one of two repositories.
 func SaveEither(ctx context.Context, orders, archive domain.Repository, order *domain.Order, archived bool) error {
 	if archived {
