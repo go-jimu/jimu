@@ -239,7 +239,7 @@ func TestPlanRefuses(t *testing.T) {
 			},
 		},
 		"no one database": {
-			req: add.Request{Name: "order"}, want: "go.mod requires the contrib transaction adapters of MySQL and PostgreSQL, and migrations/ holds mysql",
+			req: add.Request{Name: "order"}, want: "go.mod requires the contrib transaction adapters of MySQL and PostgreSQL, and migrations/ holds mysql; a service has one transactional database, so require one adapter, github.com/go-jimu/contrib/transaction/mysql for MySQL",
 			prepare: func(t *testing.T, dir string) {
 				appendTo(t, dir, "go.mod", "\nrequire github.com/go-jimu/contrib/transaction/pgx v1.0.0\n")
 			},

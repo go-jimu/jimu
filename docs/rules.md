@@ -37,18 +37,16 @@ them from `new` on and a jimu upgrade does not change them.
 A service has one transactional database, MySQL or PostgreSQL: the one its
 contrib transaction adapter runs on, else the one `migrations/<db>/` is named
 after (see [principles.md](principles.md#service-layout), The database).
-Rules about the model hold on both. Rules that read what xorm or MySQL
-declare apply there alone:
+Rules apply on both databases, except where this table says otherwise:
 
-| Rule | Without xorm (`database/sql` / `pgx`) or on PostgreSQL |
+| Rule | Applies |
 |---|---|
-| `xorm/do-has-table-name` | does not apply without xorm: `database/sql` and `pgx` read no table name from a Data Object |
-| `schema/table-owner-exclusive` | does not apply without xorm: it reads `TableName()`; `schema/sql-cross-owner` holds table ownership |
-| `schema/mysql-storage-and-collation` | MySQL alone; `schema/postgresql-storage` holds what PostgreSQL has in its place |
-| `schema/do-ddl-and-capability-sync` | without xorm, the Data Object columns do not apply; the contrib stores' tables do |
-| `sql/no-orm-autosync` | without xorm, the xorm calls do not apply; the contrib stores' `CreateTable` does |
-| `schema/prohibited-types-and-ddl` | applies with the database's type names |
-| every other rule | applies on both databases |
+| `xorm/do-has-table-name` | on a service that uses xorm, which reads the table name from the Data Object |
+| `schema/table-owner-exclusive` | on a service that uses xorm, whose `TableName()` it reads; `schema/sql-cross-owner` holds table ownership on every service |
+| `schema/mysql-storage-and-collation` | on MySQL; `schema/postgresql-storage` holds what PostgreSQL has in its place |
+| `schema/do-ddl-and-capability-sync` | to the contrib stores' tables on both databases; to Data Object columns where xorm maps them |
+| `sql/no-orm-autosync` | to the contrib stores' `CreateTable` on both databases; to xorm's calls where the service uses it |
+| `schema/prohibited-types-and-ddl` | on both databases, with each one's type names |
 
 A full run on a service that has a database and no
 `migrations/<db>/schema.sql` warns on stderr, naming the rules that did not

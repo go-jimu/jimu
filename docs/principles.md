@@ -376,16 +376,15 @@ Code is placed by three questions, in this order:
   for a while and exempts the rule until the move ends.
   A rule that reads what a library declares applies where that library
   is; a rule about the model holds on every database and reads the
-  evidence that database leaves. xorm declares a mapping, in tags and
-  `TableName()`, so rules read it: a Data Object's columns against its
-  table, and the tables a context maps. `database/sql` and pgx declare none:
-  the table and its columns are in SQL text, which a repository may write in
-  more than one way, and a rule that recognised one of them would pass the
-  others unseen. So without xorm jimu does not look for a Data Object's table;
-  a Data Object or a statement that drifted from its table fails the
-  context's integration test, which `add` generates, and table ownership
-  is read from SQL and `go-sqlbuilder` calls (`schema/sql-cross-owner`) on
-  both databases. `docs/rules.md` names in `When` the rules that apply on one
+  evidence that database leaves. With `database/sql` and pgx the table and
+  its columns are in SQL text, which a repository may write in more than one
+  way, and a rule that matched a Data Object to its table by one of them
+  would pass the others unseen. So a Data Object or a statement that drifted
+  from its table fails the context's integration test, which `add`
+  generates, and table ownership is read from SQL and `go-sqlbuilder` calls
+  (`schema/sql-cross-owner`) on both databases. A service that uses xorm
+  declares the mapping in tags and `TableName()`, and rules read it there
+  too. `docs/rules.md` names in `When` the rules that apply on one
   database alone (go-jimu/jimu#51).
 - **Test code.** Test code is a `_test.go` file or a test support package:
   a package whose directory name ends in `test`, such as

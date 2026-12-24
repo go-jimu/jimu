@@ -1,5 +1,14 @@
 # Change log
 
+## v0.7.7
+
+- Fixed: when `add` cannot tell the service's database, its error names
+  `contrib/transaction/mysql` as the MySQL adapter, the one its files use. It
+  named `contrib/transaction/xorm`, which v0.6.1 replaced.
+- Changed: `explain` and the docs state how rules read a service on
+  `database/sql` or pgx first, and name xorm where a rule reads it. What the
+  rules report is unchanged.
+
 ## v0.7.6
 
 - Changed: one aggregate per transaction holds without exception, and
