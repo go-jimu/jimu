@@ -35,7 +35,7 @@ func checkSingleDelegation(pass *analysis.Pass, m *project.Model, role project.R
 		if fn.Parent() != nil || fn.Signature.Recv() == nil {
 			continue
 		}
-		if role.Layer != project.LayerTransport && !isHandlerMethod(fn.Signature.Recv().Type(), fn.Name(), fn.Signature, pass.Pkg) {
+		if role.Layer != project.LayerTransport && !isHandlerMethod(m, fn.Signature.Recv().Type(), fn.Name(), fn.Signature, pass.Pkg) {
 			continue
 		}
 		d := newDelegation(m, role, s.Pkg, fn)

@@ -132,7 +132,11 @@ Code is placed by three questions, in this order:
   `event.Handler`, message and task handlers) or by the method it hands to a
   typed `Bind`: a context, then one `event.Event`, or a `message.Message`
   or `task.Task` with its payload; contracts, publishers and
-  connect servers by the layer that uses them. The one directory convention
+  connect servers by the layer that uses them. The runtime calls a handler,
+  and the application calls a Port, whose method may take an event too, to
+  tell another system of it; so the method marks a handler only on a
+  concrete type declared in `application` or `transport`, where handlers
+  live. The one directory convention
   is `application/query`, the read side that `ddd/cqrs-query-read-only`
   checks: a read service has no type of its own to recognise it by, and a
   missed renamed directory is preferred to false positives. `add` keeps

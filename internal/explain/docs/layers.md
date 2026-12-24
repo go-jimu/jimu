@@ -352,10 +352,16 @@ there, and list it in the entry's fx options, as `jimu add context` generates bo
 
 ## wiring/handlers-bound-in-module
 
-A handler type the module provides and leaves out of every `fx.Invoke`
-registration (`Register*Handler`, `Bind`, `Subscribe`) receives nothing at
-runtime. A type is a handler by the registration interface it implements
-or by a method a typed `Bind` takes, such as
-`Handle(ctx, message.Message, *Payload) error`. Which entry point should reach it? Register it with that
-function in an `fx.Invoke` of the context root package, as the generated
-handlers are bound.
+A handler type the module provides and leaves out of every registration
+(`Register*Handler`, `Bind`, `Subscribe`) receives nothing at runtime. A
+type is a handler by the registration interface it implements or, declared
+in `application` or `transport`, by a method a typed `Bind` takes, such as
+`Handle(ctx, message.Message, *Payload) error`. Which entry point should
+reach it? Register it with that function in an `fx.Invoke` of the context
+root package, as the generated handlers are bound. The check follows the
+functions the root package hands to `fx.Invoke` or to a helper of the
+service, the package's own functions they call, and a registration function
+of another package handed over by name, such as `fx.Invoke(tasks.Bind)`.
+An outbound Port that takes an event, such as
+`NotifyCreated(ctx, domain.OrderCreated) error`, is called by the
+application, so it needs no registration.

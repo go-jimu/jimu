@@ -14,6 +14,19 @@
   `outbox/dispatch-recorded-events`, `idempotency/no-local-write-in-do`,
   `inbox/join-tx-inside-tx` and `ddd/no-stale-aggregate-reuse` read the same
   writes. Their messages say "Repository write" or name the method called.
+- Fixed: `wiring/handlers-bound-in-module` took an outbound Port that
+  receives a Domain Event for an unbound handler, since its method has the
+  shape a typed `Bind` takes (go-jimu/jimu#79). The shape now marks a
+  handler only on a concrete type declared in `application` or `transport`;
+  a type that implements a registration interface is a handler wherever it
+  is declared. `ddd/handler-single-delegation` reads handlers the same way.
+- Fixed: the same rule reported a handler that is bound by a registration
+  function of another package handed over by name, such as
+  `fx.Invoke(tasks.Bind)`, or in a function handed to a helper of the
+  service, such as a message bus's `Handlers(func(...) Binding)`.
+- Fixed: the same rule missed an unbound handler in an `fx.Out` struct,
+  which it knew only as the type of its fixtures: fx declares `fx.Out` as an
+  alias of a dig type.
 - Changed: `docs/principles.md` (Rule lifecycle) says what a rule is
   admitted for, how far it reads, where an error no check can tell
   precisely is taught, and what a clean run proves.

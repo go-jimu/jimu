@@ -195,7 +195,6 @@ var symbolIndex = map[string]Symbol{
 	"otelconnect.NewServerInterceptor":      {"connectrpc.com/otelconnect", "NewServerInterceptor"},
 	"fx.Module":                             {fx, "Module"},
 	"fx.Provide":                            {fx, "Provide"},
-	"fx.Invoke":                             {fx, "Invoke"},
 	"outboxxorm.Store":                      {contrib + "/event/outbox/xorm", "Store"},
 	"outboxxorm.Store.CreateTable":          {contrib + "/event/outbox/xorm", "Store.CreateTable"},
 	"idempotencyxorm.Store":                 {contrib + "/idempotency/xorm", "Store"},

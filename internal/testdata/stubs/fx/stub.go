@@ -1,6 +1,8 @@
 // Package fx is a stub for jimu lint fixtures.
 package fx
 
+import "go.uber.org/fx/dig"
+
 // Stub keeps the package non-empty.
 const Stub = 1
 
@@ -11,11 +13,11 @@ type option struct{}
 
 func (option) apply() {}
 
-// In mirrors the fx type.
-type In struct{}
+// In mirrors the fx type, an alias of a dig type.
+type In = dig.In
 
-// Out mirrors the fx type.
-type Out struct{}
+// Out mirrors the fx type, an alias of a dig type.
+type Out = dig.Out
 
 // App mirrors the fx type.
 type App struct{}

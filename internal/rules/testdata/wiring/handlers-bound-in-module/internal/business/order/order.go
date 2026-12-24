@@ -36,4 +36,5 @@ var Module = fx.Module(
 		newBundle, // allowed: fx.Out field bound via fx.In helper
 	),
 	bindings,
+	elsewhere,
 )

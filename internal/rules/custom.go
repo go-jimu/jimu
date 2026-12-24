@@ -49,8 +49,8 @@ func ssaOf(pass *analysis.Pass) *buildssa.SSA {
 
 var handlerInterfaces = []string{"event.Handler", "outbox.Handler", "message.Handler", "task.Handler"}
 
-// isHandlerType reports whether t is a handler: it implements a registration interface, or has a method a typed Bind takes.
-func isHandlerType(t types.Type, from *types.Package) bool {
+// isHandlerType reports whether t is a handler: it implements a registration interface, or lives in a handler layer and has a method a typed Bind takes.
+func isHandlerType(m *project.Model, t types.Type, from *types.Package) bool {
 	if t == nil || isGeneratedClient(t) {
 		return false
 	}
@@ -59,7 +59,17 @@ func isHandlerType(t types.Type, from *types.Package) bool {
 			return true
 		}
 	}
-	return hasBoundMethod(t)
+	return inHandlerLayer(m, t) && hasBoundMethod(t)
+}
+
+// inHandlerLayer reports whether t is a concrete type declared in application or transport, which hold the handlers; elsewhere a method of a handler's shape is a Port's.
+func inHandlerLayer(m *project.Model, t types.Type) bool {
+	n := namedTypeOf(t)
+	if n == nil || n.Obj().Pkg() == nil || types.IsInterface(n) {
+		return false
+	}
+	layer := m.Role(n.Obj().Pkg().Path()).Layer
+	return layer == project.LayerApplication || layer == project.LayerTransport
 }
 
 // hasBoundMethod reports whether t has an exported method of a shape that event.Bind, outbox.Bind, message.Bind or task.Bind takes.
@@ -75,20 +85,20 @@ func hasBoundMethod(t types.Type) bool {
 	return false
 }
 
-// isHandlerMethod reports whether the method name of t with signature sig is a handler: a registration interface t implements declares it, or it is exported with a shape a typed Bind takes.
-func isHandlerMethod(t types.Type, name string, sig *types.Signature, from *types.Package) bool {
+// isHandlerMethod reports whether the method name of t with signature sig is a handler: a registration interface t implements declares it, or t lives in a handler layer and it is exported with a shape a typed Bind takes.
+func isHandlerMethod(m *project.Model, t types.Type, name string, sig *types.Signature, from *types.Package) bool {
 	if t == nil || isGeneratedClient(t) {
 		return false
 	}
-	if token.IsExported(name) && isBoundShape(sig) {
+	if token.IsExported(name) && isBoundShape(sig) && inHandlerLayer(m, t) {
 		return true
 	}
 	for _, iface := range registrationInterfaces(t, from) {
 		if !types.Implements(t, iface) && !types.Implements(types.NewPointer(t), iface) {
 			continue
 		}
-		for m := range iface.Methods() {
-			if m.Name() == name {
+		for method := range iface.Methods() {
+			if method.Name() == name {
 				return true
 			}
 		}
