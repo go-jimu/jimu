@@ -54,7 +54,7 @@ func (a *Application) PayLate(ctx context.Context, id string) error {
 		return err
 	}
 	order.Status = "paid"            // want `domain.Order changes a field after Save`
-	return a.orders.Save(ctx, order) // want `domain.Order is saved a second time after Save`
+	return a.orders.Save(ctx, order) // want `domain.Order is written a second time after Save`
 }
 
 // PayAfterCommit saves the order in a transaction, then changes and saves it again.
@@ -77,8 +77,19 @@ func (a *Application) PayAfterCommit(ctx context.Context, id string) error {
 	}
 	order.Status = "paid" // want `domain.Order changes a field after Save`
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.orders.Save(ctx, order) // want `domain.Order is saved a second time after Save`
+		return a.orders.Save(ctx, order) // want `domain.Order is written a second time after Save`
 	})
+}
+
+// PayRemoved changes the order after removing it, and saves it again.
+func (a *Application) PayRemoved(ctx context.Context, order *domain.Order) error {
+	if err := a.orders.Remove(ctx, order); err != nil {
+		return err
+	}
+	if err := order.Pay(); err != nil { // want `domain.Order.Pay changes the aggregate after Remove`
+		return err
+	}
+	return a.orders.Save(ctx, order) // want `domain.Order is written a second time after Remove`
 }
 
 // PayEach loads, changes and saves one order per turn of the loop.

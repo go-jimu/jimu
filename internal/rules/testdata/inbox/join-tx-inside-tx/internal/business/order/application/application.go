@@ -56,6 +56,16 @@ func (a *Application) HandleUnguarded(ctx context.Context, messageID string, ord
 	})
 }
 
+// RemoveUnguarded ignores duplicate and removes the order after JoinTx.
+func (a *Application) RemoveUnguarded(ctx context.Context, messageID, id string) error {
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		if _, err := a.inbox.JoinTx(ctx, "order.remove", messageID, func(context.Context) error { return nil }); err != nil {
+			return err
+		}
+		return a.orders.Remove(ctx, id) // want `domain.Repository.Remove runs after inbox.JoinTx without checking its duplicate result`
+	})
+}
+
 // Once forwards a caller's callback to inbox.JoinTx so callers run it inside their own Within.
 func Once(ctx context.Context, ib *inbox.Inbox, consumer, messageID string, fn func(context.Context) error) (bool, error) {
 	dup, err := ib.JoinTx(ctx, consumer, messageID, fn) // allowed: forwarding combinator

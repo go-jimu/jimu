@@ -35,13 +35,14 @@ side, when offered, comes first.
 
 ## outbox/dispatch-recorded-events
 
-Saving an aggregate after calling a domain method that records Domain Events,
-while leaving its events undrained, commits the state change and drops every
-reaction waiting on it. Does this use case emit business facts? Drain and
-dispatch the aggregate's events (`dispatcher.DispatchAll(ctx, agg.Events.Drain())`)
-inside the same `Within` callback right after `Save`. A function that leaves
-the dispatch to its caller drains the events and returns them; returning the
-aggregate hands over nothing the caller must act on.
+Saving or removing an aggregate after calling a domain method that records
+Domain Events, while leaving its events undrained, commits the state change
+and drops every reaction waiting on it. Does this use case emit business
+facts? Drain and dispatch the aggregate's events
+(`dispatcher.DispatchAll(ctx, agg.Events.Drain())`) inside the same `Within`
+callback right after the write. A function that leaves the dispatch to its
+caller drains the events and returns them; returning the aggregate hands
+over nothing the caller must act on.
 
 ## outbox/publish-pure-translation
 

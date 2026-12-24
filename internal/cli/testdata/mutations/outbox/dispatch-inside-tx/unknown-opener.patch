@@ -1,4 +1,4 @@
-want: application\.Atomic\.Atomically runs the callback that saves the aggregate or dispatches its events
+want: application\.Atomic\.Atomically runs the callback that writes the aggregate or dispatches its events
 also: ddd/no-wrapper-for-adopted-contracts only an interface the rules cannot follow hides the transaction from them, and one whose single method has the signature of Within restates the Transactor
 
 diff --git a/internal/business/order/application/application.go b/internal/business/order/application/application.go

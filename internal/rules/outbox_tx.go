@@ -10,75 +10,79 @@ import (
 var dispatchInsideTx = Rule{
 	ID:        "outbox/dispatch-inside-tx",
 	Kind:      KindDesign,
-	Checks:    "`Save` and `DispatchAll` share one `Within`/`DoWithin`, with `Save` running before `DispatchAll`, also opened through an interface restating `Transactor.Within`; an interface method with the name and signature of `event.Dispatcher`'s `Dispatch` or `DispatchAll` dispatches as they do; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
+	Checks:    "a Repository write, as `tx/single-aggregate-per-within` reads one, and `DispatchAll` share one `Within`/`DoWithin`, with the write running before `DispatchAll`, also opened through an interface restating `Transactor.Within`; an interface method with the name and signature of `event.Dispatcher`'s `Dispatch` or `DispatchAll` dispatches as they do; a func literal holding them that any other call runs is reported at that call, as a transaction that lies outside what the rules follow",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapOutbox},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("outbox/dispatch-inside-tx", "Events commit with the aggregate that raised them.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
+	Analyzer: regionRule("outbox/dispatch-inside-tx", "Events commit with the aggregate that raised them.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
-		g := Guidance{
-			Design:    "The events and the aggregate commit separately, so the outbox can disagree with the aggregate's state",
-			Principle: "a Domain Event commits with the aggregate that raised it",
-			Change:    "Call Save and then DispatchAll inside the same transaction callback",
+		apart := func(write ssa.CallInstruction) Guidance {
+			return Guidance{
+				Design:    "The events and the aggregate commit separately, so the outbox can disagree with the aggregate's state",
+				Principle: "a Domain Event commits with the aggregate that raised it",
+				Change:    "Call " + methodName(write) + " and then DispatchAll inside the same transaction callback",
+			}
 		}
-		orderGuide := Guidance{
-			Design:    "Events are dispatched before the aggregate is saved, so a failed Save or later change leaves dispatched events ahead of persistence",
-			Principle: "a Domain Event commits after the aggregate that raised it is saved",
-			Change:    "Call Save and then DispatchAll inside the same transaction callback",
+		early := func(write ssa.CallInstruction) Guidance {
+			return Guidance{
+				Design:    "Events are dispatched before the aggregate is written, so a failed " + methodName(write) + " or later change leaves dispatched events ahead of persistence",
+				Principle: "a Domain Event commits after the aggregate that raised it is written",
+				Change:    "Call " + methodName(write) + " and then DispatchAll inside the same transaction callback",
+			}
 		}
 		for _, fn := range r.SSA.SrcFuncs {
 			if fn.Parent() != nil {
 				continue
 			}
-			saves, dispatches := saveAndDispatchSites(fn)
-			if len(saves) == 0 || len(dispatches) == 0 {
+			writes, dispatches := writeAndDispatchSites(m, fn)
+			if len(writes) == 0 || len(dispatches) == 0 {
 				continue
 			}
-			saveRegions := map[*txRegion][]ssa.CallInstruction{}
-			for _, s := range saves {
-				reg := r.RegionOf(s)
-				saveRegions[reg] = append(saveRegions[reg], s)
+			writeRegions := map[*txRegion][]ssa.CallInstruction{}
+			for _, w := range writes {
+				reg := r.RegionOf(w)
+				writeRegions[reg] = append(writeRegions[reg], w)
 			}
 			unknown := map[ssa.CallInstruction]bool{}
 			for _, d := range dispatches {
-				region := r.RegionOf(d)
-				if region == nil || len(saveRegions[region]) == 0 {
-					if !reportUnknownOpener(rep, unknown, d) {
-						rep.report(d.Pos(), "DispatchAll runs outside the transaction that saves the aggregate", g)
+				together := writeRegions[r.RegionOf(d)]
+				if r.RegionOf(d) == nil || len(together) == 0 {
+					if !reportUnknownOpener(rep, unknown, d, writes[0]) {
+						rep.report(d.Pos(), "DispatchAll runs outside the transaction that writes the aggregate", apart(writes[0]))
 					}
 					continue
 				}
-				if dispatchPrecedesAllSaves(d, saveRegions[region]) {
-					rep.report(d.Pos(), "DispatchAll runs before Save in the transaction", orderGuide)
+				if dispatchPrecedesAllWrites(d, together) {
+					rep.report(d.Pos(), "DispatchAll runs before "+methodName(together[0])+" in the transaction", early(together[0]))
 				}
 			}
-			for _, s := range saves {
-				if r.RegionOf(s) == nil && !reportUnknownOpener(rep, unknown, s) {
-					rep.report(s.Pos(), "Save runs outside the transaction that dispatches the aggregate's events", g)
+			for _, w := range writes {
+				if r.RegionOf(w) == nil && !reportUnknownOpener(rep, unknown, w, w) {
+					rep.report(w.Pos(), siteName(w.Common())+" runs outside the transaction that dispatches the aggregate's events", apart(w))
 				}
 			}
 		}
 	}),
 }
 
-func dispatchPrecedesAllSaves(dispatch ssa.CallInstruction, saves []ssa.CallInstruction) bool {
+func dispatchPrecedesAllWrites(dispatch ssa.CallInstruction, writes []ssa.CallInstruction) bool {
 	anySameFn := false
-	for _, s := range saves {
-		if s.Parent() != dispatch.Parent() {
+	for _, w := range writes {
+		if w.Parent() != dispatch.Parent() {
 			continue
 		}
 		anySameFn = true
-		if runsBefore(s, dispatch) {
+		if runsBefore(w, dispatch) {
 			return false
 		}
 	}
 	if !anySameFn {
 		return false
 	}
-	for _, s := range saves {
-		if s.Parent() == dispatch.Parent() && runsBefore(dispatch, s) {
+	for _, w := range writes {
+		if w.Parent() == dispatch.Parent() && runsBefore(dispatch, w) {
 			return true
 		}
 	}
@@ -86,7 +90,7 @@ func dispatchPrecedesAllSaves(dispatch ssa.CallInstruction, saves []ssa.CallInst
 }
 
 // reportUnknownOpener reports, once for each call in seen, the call that runs site's func literal when that call is no transaction the rules know, and reports whether site lies in such a func literal.
-func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site ssa.CallInstruction) bool {
+func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site, write ssa.CallInstruction) bool {
 	for fn := site.Parent(); fn != nil; fn = fn.Parent() {
 		open := handedTo(fn)
 		if open == nil {
@@ -97,10 +101,10 @@ func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site 
 		}
 		if !seen[open] {
 			seen[open] = true
-			rep.report(open.Pos(), siteName(open.Common())+" runs the callback that saves the aggregate or dispatches its events, and is no transaction jimu lint recognises", Guidance{
+			rep.report(open.Pos(), siteName(open.Common())+" runs the callback that writes the aggregate or dispatches its events, and is no transaction jimu lint recognises", Guidance{
 				Design:    "The use case opens its transaction through its own abstraction, so nothing shows that the events and the aggregate commit together",
 				Principle: "a Domain Event commits with the aggregate that raised it, in a transaction the adopted Transactor opens",
-				Change:    "Open the transaction with transaction.Transactor.Within, or idempotency.DoWithin, and call Save and then DispatchAll inside its callback",
+				Change:    "Open the transaction with transaction.Transactor.Within, or idempotency.DoWithin, and call " + methodName(write) + " and then DispatchAll inside its callback",
 			})
 		}
 		return true
@@ -108,13 +112,13 @@ func reportUnknownOpener(rep *reporter, seen map[ssa.CallInstruction]bool, site 
 	return false
 }
 
-func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruction) {
+func writeAndDispatchSites(m *project.Model, fn *ssa.Function) (writes, dispatches []ssa.CallInstruction) {
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
 		eachCall(f, func(call ssa.CallInstruction) {
 			switch {
-			case isRepositorySave(call.Common()):
-				saves = append(saves, call)
+			case isRepositoryWrite(m, call.Common()):
+				writes = append(writes, call)
 			case isDispatch(calleeFunc(call.Common())):
 				dispatches = append(dispatches, call)
 			}
@@ -124,7 +128,7 @@ func saveAndDispatchSites(fn *ssa.Function) (saves, dispatches []ssa.CallInstruc
 		}
 	}
 	visit(fn)
-	return saves, dispatches
+	return writes, dispatches
 }
 
 var markDoneTail = Rule{

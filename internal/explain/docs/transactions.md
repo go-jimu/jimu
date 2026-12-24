@@ -155,22 +155,23 @@ holds the loop.
 
 ## tx/single-aggregate-per-within
 
-Two Repository `Save` calls on one execution path of the callback, or a
-`Save` in a loop, mean the transaction spans two aggregates; branches that
-each save a different aggregate commit one per run. What would a delay
-between the two cost? When it costs only waiting, a must-run Event Handler
-saves the second aggregate after the first one's event commits. When the
-course between them can stop or be refused half way, as a transfer between
-two Wallets can, the course is an aggregate of its own that holds its
-state. When one rule binds them at every moment, the aggregate that owns
-the rule holds what it reads and writes. `aggregate-boundaries` walks
-through the three; a joint change a design makes on purpose is no
-exception. The check follows the callback, the package functions it calls and
-the func literals it calls in place; a func literal handed to another
-function, such as a range-over-func iterator's body, lies outside it. The
-diagnostic is at the statement that saves again: the `Save`, or the call
-to the helper that saves, so transactions that share a helper are each
-reported at their own call.
+Two Repository writes on one execution path of the callback, or one in a
+loop, mean the transaction spans two aggregates; branches that each write
+a different aggregate commit one per run. A write that clears what other
+aggregates hold, such as each Invoice's reference to a removed Order,
+changes them too. What would a delay between the two cost? When it costs
+only waiting, a must-run Event Handler writes the second aggregate after
+the first one's event commits. When the course between them can stop or be
+refused half way, as a transfer between two Wallets can, the course is an
+aggregate of its own that holds its state. When one rule binds them at
+every moment, the aggregate that owns the rule holds what it reads and
+writes. `aggregate-boundaries` walks through the three; a joint change a
+design makes on purpose is no exception. The check follows the callback,
+the package functions it calls and the func literals it calls in place; a
+func literal handed to another function, such as a range-over-func
+iterator's body, lies outside it. The diagnostic is at the statement that
+writes again: the write, or the call to the helper that writes, so
+transactions that share a helper are each reported at their own call.
 
 ## tx/no-external-io-in-within
 
@@ -213,11 +214,12 @@ func (h *NotifyWarehouse) Handle(ctx context.Context, e domain.OrderPaid) error 
 
 ## outbox/dispatch-inside-tx
 
-`Save` and `DispatchAll` in different transactions let the outbox disagree
-with the aggregate; the generated use case runs both in one callback, so
-follow it. A callback holding them that some other call runs, such as a
-port wrapping the Transactor under its own method name, is reported at that
-call: open the transaction with `transaction.Transactor.Within`.
+A Repository write and `DispatchAll` in different transactions let the
+outbox disagree with the aggregate; the generated use case runs `Save` and
+`DispatchAll` in one callback, so follow it. A callback holding them that
+some other call runs, such as a port wrapping the Transactor under its own
+method name, is reported at that call: open the transaction with
+`transaction.Transactor.Within`.
 
 ## tx/outcome-unknown-before-cancel
 

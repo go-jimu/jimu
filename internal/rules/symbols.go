@@ -98,6 +98,10 @@ func siteRecv(common *ssa.CallCommon) types.Type {
 	return nil
 }
 
+func methodName(call ssa.CallInstruction) string {
+	return calleeFunc(call.Common()).Name()
+}
+
 func siteName(common *ssa.CallCommon) string {
 	f := calleeFunc(common)
 	if n := namedTypeOf(siteRecv(common)); f != nil && n != nil && n.Obj().Pkg() != nil {
@@ -106,9 +110,39 @@ func siteName(common *ssa.CallCommon) string {
 	return callName(f)
 }
 
-func isRepositorySave(common *ssa.CallCommon) bool {
+// isRepositoryWrite reports whether common changes what a Repository stores: Save, or a method of a Repository declared in domain that has the signature of a write.
+func isRepositoryWrite(m *project.Model, common *ssa.CallCommon) bool {
 	f := calleeFunc(common)
-	return f != nil && f.Name() == "Save" && (isRepositoryType(siteRecv(common)) || isRepositoryType(recvType(f)))
+	if f == nil {
+		return false
+	}
+	for _, t := range []types.Type{siteRecv(common), recvType(f)} {
+		if !isRepositoryType(t) {
+			continue
+		}
+		if _, ok := domainRepository(m, namedTypeOf(t).Obj()); f.Name() == "Save" || ok && hasWriteSignature(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasWriteSignature reports whether f takes a ctx and then an aggregate by pointer or an ID, and returns only an error.
+func hasWriteSignature(f *types.Func) bool {
+	params, results := f.Signature().Params(), f.Signature().Results()
+	return params.Len() > 1 && isContext(params.At(0).Type()) && isPointerOrID(params.At(1).Type()) &&
+		results.Len() == 1 && isErrorType(results.At(0).Type())
+}
+
+// isPointerOrID reports whether t is a pointer or a basic type, or a slice of those.
+func isPointerOrID(t types.Type) bool {
+	switch t := t.Underlying().(type) {
+	case *types.Pointer, *types.Basic:
+		return true
+	case *types.Slice:
+		return isPointerOrID(t.Elem())
+	}
+	return false
 }
 
 func isDispatch(f *types.Func) bool {

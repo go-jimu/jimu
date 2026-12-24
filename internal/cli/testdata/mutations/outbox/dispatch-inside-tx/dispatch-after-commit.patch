@@ -1,4 +1,4 @@
-want: DispatchAll runs outside the transaction that saves the aggregate
+want: DispatchAll runs outside the transaction that writes the aggregate
 
 diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
 index a94741d..fa52404 100644

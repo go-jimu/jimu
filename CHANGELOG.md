@@ -1,5 +1,23 @@
 # Change log
 
+## v0.7.8
+
+- Changed: the rules that follow a Repository write tell one by its
+  signature, where they knew only a method named `Save`. A write is `Save`,
+  or a method of a Repository declared in `domain` that returns only an
+  `error` and takes, after its ctx, the aggregate by pointer or an ID, such
+  as `Delete(ctx, order)` or `Remove(ctx, id)`. A method that takes a value
+  records a fact beside the aggregate, and a Repository declared in
+  `application` stores no aggregate, so neither counts.
+  `tx/single-aggregate-per-within` now reports a transaction that saves one
+  aggregate and deletes another; `outbox/dispatch-inside-tx`,
+  `outbox/dispatch-recorded-events`, `idempotency/no-local-write-in-do`,
+  `inbox/join-tx-inside-tx` and `ddd/no-stale-aggregate-reuse` read the same
+  writes. Their messages say "Repository write" or name the method called.
+- Changed: `docs/principles.md` (Rule lifecycle) says what a rule is
+  admitted for, how far it reads, where an error no check can tell
+  precisely is taught, and what a clean run proves.
+
 ## v0.7.7
 
 - Fixed: when `add` cannot tell the service's database, its error names

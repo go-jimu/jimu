@@ -355,7 +355,7 @@ that every go doc target exists in the known-symbol index. jimu has no
   computed once per package and shared.
 - A function summary is what the rules that follow a call into a
   same-package function find in its body, kept for the callers in other
-  packages: the most Repository Saves one path runs, from the path counter
+  packages: the most Repository writes one path runs, from the path counter
   `tx/single-aggregate-per-within` uses; the effects `outbox/markdone-tail`
   looks for; the calls `tx/no-external-io-in-within` reports; the context
   parameters a transaction opens on, a context `transaction.Detach` cut

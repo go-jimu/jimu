@@ -46,7 +46,7 @@ func (a *Application) Place(ctx context.Context, id string) error {
 	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
 		return err
 	}
-	return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+	return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that writes the aggregate`
 }
 
 // Cancel saves before the transaction that dispatches.
@@ -55,11 +55,21 @@ func (a *Application) Cancel(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.orders.Save(ctx, order); err != nil { // want `Save runs outside the transaction that dispatches the aggregate's events`
+	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Repository.Save runs outside the transaction that dispatches the aggregate's events`
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that writes the aggregate`
+	})
+}
+
+// Discard removes the order by its ID before the transaction that dispatches.
+func (a *Application) Discard(ctx context.Context, order *domain.Order) error {
+	if err := a.orders.Remove(ctx, order.ID); err != nil { // want `domain.Repository.Remove runs outside the transaction that dispatches the aggregate's events`
+		return err
+	}
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.dispatcher.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that writes the aggregate`
 	})
 }
 
@@ -103,7 +113,7 @@ func (a *Application) Ship(ctx context.Context, work UnitOfWork, order *domain.O
 
 // Return saves and dispatches in a callback whose caller the rules cannot recognise.
 func (a *Application) Return(ctx context.Context, atomic Atomic, order *domain.Order) error {
-	return atomic.Atomically(ctx, func(ctx context.Context) error { // want `application.Atomic.Atomically runs the callback that saves the aggregate or dispatches its events, and is no transaction jimu lint recognises`
+	return atomic.Atomically(ctx, func(ctx context.Context) error { // want `application.Atomic.Atomically runs the callback that writes the aggregate or dispatches its events, and is no transaction jimu lint recognises`
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}
@@ -121,7 +131,7 @@ func (a *Application) Reopen(ctx context.Context, events Events, order *domain.O
 	if err := a.tx.Within(ctx, func(ctx context.Context) error { return a.orders.Save(ctx, order) }); err != nil {
 		return err
 	}
-	return events.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that saves the aggregate`
+	return events.DispatchAll(ctx, order.Events.Drain()) // want `DispatchAll runs outside the transaction that writes the aggregate`
 }
 
 // DispatchBeforeSave dispatches events before saving the aggregate inside the same transaction.

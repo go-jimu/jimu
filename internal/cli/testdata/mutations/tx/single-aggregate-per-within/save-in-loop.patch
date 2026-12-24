@@ -1,4 +1,4 @@
-want: Repository Save runs in a loop inside the transaction
+want: a Repository write runs in a loop inside the transaction
 
 diff --git a/internal/business/order/application/create_batch.go b/internal/business/order/application/create_batch.go
 new file mode 100644

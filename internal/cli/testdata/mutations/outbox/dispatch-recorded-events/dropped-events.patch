@@ -1,4 +1,4 @@
-want: domain\.Order is saved after recording Domain Events without dispatching them
+want: domain\.Order is handed to Save after recording Domain Events without dispatching them
 
 diff --git a/internal/business/order/application/create.go b/internal/business/order/application/create.go
 index a94741d..fa52404 100644

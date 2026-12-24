@@ -43,7 +43,7 @@ func (a *Application) SaveTwiceAcrossPackages(ctx context.Context, id string) er
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return persistence.SaveTwice(ctx, a.orders, a.orders, order) // want `a second Repository Save runs on the same path of the transaction`
+		return persistence.SaveTwice(ctx, a.orders, a.orders, order) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
 
@@ -62,5 +62,5 @@ func (a *Application) saveTwice(ctx context.Context, order *domain.Order) error 
 	if err := a.orders.Save(ctx, order); err != nil {
 		return err
 	}
-	return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+	return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 }
