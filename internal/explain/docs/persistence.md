@@ -50,19 +50,17 @@ above `CREATE TABLE`.
 
 ## schema/table-owner-exclusive
 
-An xorm DO mapping another context's table shares one persistence model across a
-boundary. Does this context need its own copy of the facts, or the owner's
-answer? A copy is a projection table fed by the owner's events; an answer
-comes through the owner's contract from a Port adapter. When this context
-alone maps the table, the `-- Owner:` moves to it.
+An xorm DO whose `TableName()` is another context's table crosses the boundary
+that `schema/sql-cross-owner` reads in SQL, and is answered the same way.
 
 ## schema/sql-cross-owner
 
 Constant SQL or a `go-sqlbuilder` table call in a context or runtime package
-naming another owner's table reads across the boundary
-`schema/table-owner-exclusive` guards for xorm DOs, and is answered the same
-way; without xorm (`database/sql` on MySQL and `pgx` on PostgreSQL), where SQL
-alone names tables, it holds table ownership by itself. The scan reads the table
+naming another owner's table shares one persistence model across a boundary.
+Does this context need its own copy of the facts, or the owner's answer? A
+copy is a projection table fed by the owner's events; an answer comes through
+the owner's contract from a Port adapter. When this context alone reads and
+writes the table, the `-- Owner:` moves to it. The scan reads the table
 after `FROM`, `JOIN`, `INTO` and `UPDATE` in constant strings and the table
 arguments of `go-sqlbuilder` calls, so prose such as "data from invoice" can
 match: record such a finding as an exemption.

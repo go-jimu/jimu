@@ -19,8 +19,8 @@ deduplication of `inbox.JoinTx`, the row lock of `SELECT ... FOR UPDATE`.
   --context <ctx>` prints this shape as code.
 
 Repositories reach the database through the transaction adapter's `DB`
-(`*jimumysql.DB`, `*jimupgx.DB`, `*jimuxorm.DB`) and `db.Session(ctx)`, which joins the transaction the callback's `ctx`
-carries. A repository whose aggregate spans several tables saves and loads
+(`*jimumysql.DB` or `*jimupgx.DB`) and `db.Session(ctx)`, which joins the
+transaction the callback's `ctx` carries. A repository whose aggregate spans several tables saves and loads
 it in `db.Manager().WithinOrJoin`, so the rows commit and are read
 together with or without a use-case transaction.
 

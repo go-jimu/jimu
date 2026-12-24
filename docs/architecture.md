@@ -399,7 +399,7 @@ that every go doc target exists in the known-symbol index. jimu has no
   needs one of and, after "and", each it needs besides. A schema is read as
   its directory's database quotes: in `migrations/postgresql/`, `"name"`
   is an identifier and `$tag$` opens text. A rule that reads what xorm
-  declares stays inactive on PostgreSQL, and the reason is in
+  declares activates where the service uses xorm, and the reason is in
   `docs/principles.md` (The database).
 - Packages load with the `integration` build tag too; unknown build tags warn.
 - A rule group that artifacts activate is silent when jimu finds none, and
