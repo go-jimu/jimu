@@ -32,19 +32,14 @@ func buildFxGraph(pass *analysis.Pass, m *project.Model, files []*ast.File) *fxG
 				return true
 			}
 			callee := calleeOf(pass.TypesInfo, call)
-			switch {
-			case isSymbol(callee, "fx.Provide"):
-				for _, arg := range call.Args {
+			for _, arg := range call.Args {
+				switch {
+				case isSymbol(callee, "fx.Provide"):
 					g.provided = append(g.provided, extractProvidedHandlers(pass, m, arg)...)
-				}
-			case isFxCall(callee, "Decorate"):
-				for _, arg := range call.Args {
+				case isFxSymbol(callee, "Decorate"):
 					recordDecoration(pass, arg, g.decorated)
 				}
-			case isSymbol(callee, "fx.Invoke"):
-				for _, arg := range call.Args {
-					g.bound = append(g.bound, extractBoundTypes(pass, files, arg, map[*types.Func]bool{})...)
-				}
+				g.bound = append(g.bound, extractBoundTypes(pass, files, arg, map[*types.Func]bool{})...)
 			}
 			return true
 		})
@@ -68,8 +63,8 @@ func (g *fxGraph) isBound(p providedHandler) bool {
 	return false
 }
 
-func isFxCall(callee types.Object, name string) bool {
-	return callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == fxPath && callee.Name() == name
+func isFxSymbol(obj types.Object, name string) bool {
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == fxPath && obj.Name() == name
 }
 
 func extractProvidedHandlers(pass *analysis.Pass, m *project.Model, arg ast.Expr) []providedHandler {
@@ -86,13 +81,13 @@ func extractProvidedHandlers(pass *analysis.Pass, m *project.Model, arg ast.Expr
 		}
 		if embedsFxStruct(res, "Out") {
 			for _, fieldType := range fxStructFields(res) {
-				if isHandlerType(fieldType, pass.Pkg) {
+				if isHandlerType(m, fieldType, pass.Pkg) {
 					out = append(out, providedHandler{arg: arg, name: name, result: fieldType, rawResult: fieldType})
 				}
 			}
 			continue
 		}
-		if !isHandlerType(res, pass.Pkg) {
+		if !isHandlerType(m, res, pass.Pkg) {
 			continue
 		}
 		if len(asTypes) > 0 {
@@ -111,13 +106,13 @@ func unwrapAnnotate(info *types.Info, expr ast.Expr) (ast.Expr, []types.Type) {
 	if !ok || len(call.Args) == 0 {
 		return expr, nil
 	}
-	if !isFxCall(calleeOf(info, call), "Annotate") {
+	if !isFxSymbol(calleeOf(info, call), "Annotate") {
 		return expr, nil
 	}
 	var asTypes []types.Type
 	for _, ann := range call.Args[1:] {
 		ac, ok := ast.Unparen(ann).(*ast.CallExpr)
-		if !ok || !isFxCall(calleeOf(info, ac), "As") {
+		if !ok || !isFxSymbol(calleeOf(info, ac), "As") {
 			continue
 		}
 		for _, a := range ac.Args {
@@ -134,7 +129,7 @@ func unwrapAnnotate(info *types.Info, expr ast.Expr) (ast.Expr, []types.Type) {
 
 func isFxSelfCall(info *types.Info, expr ast.Expr) bool {
 	call, ok := ast.Unparen(expr).(*ast.CallExpr)
-	return ok && isFxCall(calleeOf(info, call), "Self")
+	return ok && isFxSymbol(calleeOf(info, call), "Self")
 }
 
 func fxAsTargetType(info *types.Info, expr ast.Expr) types.Type {
@@ -172,18 +167,22 @@ func embedsFxStruct(t types.Type, name string) bool {
 		return false
 	}
 	for f := range st.Fields() {
-		if !f.Embedded() {
-			continue
-		}
-		n := namedTypeOf(f.Type())
-		if n != nil && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == fxPath && n.Obj().Name() == name {
-			return true
-		}
-		if embedsFxStruct(f.Type(), name) {
+		if f.Embedded() && (isFxSymbol(writtenName(f.Type()), name) || embedsFxStruct(f.Type(), name)) {
 			return true
 		}
 	}
 	return false
+}
+
+// writtenName returns the type name t is written with: an alias's own, as fx.In and fx.Out are aliases of dig's types.
+func writtenName(t types.Type) types.Object {
+	switch t := t.(type) {
+	case *types.Alias:
+		return t.Obj()
+	case *types.Named:
+		return t.Obj()
+	}
+	return nil
 }
 
 func fxStructFields(t types.Type) []types.Type {
@@ -198,10 +197,6 @@ func fxStructFields(t types.Type) []types.Type {
 	var out []types.Type
 	for f := range st.Fields() {
 		if f.Embedded() {
-			n := namedTypeOf(f.Type())
-			if n != nil && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == fxPath && (n.Obj().Name() == "Out" || n.Obj().Name() == "In") {
-				continue
-			}
 			out = append(out, fxStructFields(f.Type())...)
 			continue
 		}
@@ -234,15 +229,18 @@ func recordDecoration(pass *analysis.Pass, arg ast.Expr, dst map[types.Type][]ty
 	}
 }
 
+// extractBoundTypes returns the types that the function handed over as arg passes to a registration function or, when it is itself one of another package, the types it takes.
 func extractBoundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr, seen map[*types.Func]bool) []types.Type {
-	target, _ := unwrapAnnotate(pass.TypesInfo, arg)
 	var body *ast.BlockStmt
-	switch e := ast.Unparen(target).(type) {
+	switch e := ast.Unparen(arg).(type) {
 	case *ast.FuncLit:
 		body = e.Body
 	default:
 		if fn, ok := referencedFunc(pass.TypesInfo, e); ok {
 			orig := fn.Origin()
+			if orig.Pkg() != pass.Pkg && handlerRegistration.MatchString(orig.Name()) {
+				return takenTypes(orig.Signature())
+			}
 			if !seen[orig] {
 				seen[orig] = true
 				body = localFuncBody(pass, files, orig)
@@ -280,6 +278,18 @@ func extractBoundTypes(pass *analysis.Pass, files []*ast.File, arg ast.Expr, see
 		}
 		return true
 	})
+	return out
+}
+
+// takenTypes returns the types a function with signature sig takes, the fields of an fx.In struct included.
+func takenTypes(sig *types.Signature) []types.Type {
+	var out []types.Type
+	for v := range sig.Params().Variables() {
+		out = append(out, v.Type())
+		if embedsFxStruct(v.Type(), "In") {
+			out = append(out, fxStructFields(v.Type())...)
+		}
+	}
 	return out
 }
 

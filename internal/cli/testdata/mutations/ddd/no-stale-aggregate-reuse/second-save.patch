@@ -1,4 +1,4 @@
-want: domain\.Order is saved a second time after Save
+want: domain\.Order is written a second time after Save
 
 diff --git a/internal/business/order/application/rename.go b/internal/business/order/application/rename.go
 new file mode 100644

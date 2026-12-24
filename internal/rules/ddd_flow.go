@@ -14,7 +14,7 @@ import (
 var noStaleAggregateReuse = Rule{
 	ID:        "ddd/no-stale-aggregate-reuse",
 	Kind:      KindDesign,
-	Checks:    "a function saves an aggregate after its last change: once `repo.Save(ctx, agg)` runs, or the call that runs a callback saving it such as `transactor.Within`, `agg` is only read, assembled or drained, until the function loads or takes another aggregate into it, as each turn of a loop over aggregates and a retry that reads the aggregate again do; a change is a field assignment or a call of a pointer-receiver method returning nothing or only an `error`, the invariant check `Validate()` excepted",
+	Checks:    "a function saves an aggregate after its last change: once `agg` goes through a Repository write, as `tx/single-aggregate-per-within` reads one, such as `repo.Save(ctx, agg)`, or through the call that runs a callback with that write, such as `transactor.Within`, it is only read, assembled or drained, until the function loads or takes another aggregate into it, as each turn of a loop over aggregates and a retry that reads the aggregate again do; a change is a field assignment or a call of a pointer-receiver method returning nothing or only an `error`, the invariant check `Validate()` excepted",
 	Severity:  SeverityError,
 	Mechanism: MechCustom,
 	Cost:      CostSSA,
@@ -32,61 +32,62 @@ func checkStaleAggregates(pass *analysis.Pass, m *project.Model, _ project.Role)
 	g := Guidance{
 		Design:    "The aggregate changes after its state was committed, so the change belongs to a later unit of work",
 		Principle: "a use case runs one command on one aggregate and saves it as its last step",
-		Change:    "Make every change before Save, or give the later change its own use case that loads the aggregate again",
+		Change:    "Make every change before the aggregate is written, or give the later change its own use case that loads the aggregate again",
 	}
-	sites := saveSites(m, s.SrcFuncs)
-	runs := map[ssa.Instruction][]saveSite{}
+	sites := writeSites(m, s.SrcFuncs)
+	runs := map[ssa.Instruction][]writeSite{}
 	for _, st := range sites {
-		if st.at != st.save {
+		if st.at != st.write {
 			runs[st.at] = append(runs[st.at], st)
 		}
 	}
 	for _, st := range sites {
-		name := typeName(st.save.Common().Args[st.arg].Type())
+		name := typeName(st.write.Common().Args[st.arg].Type())
+		after := " after " + methodName(st.write)
 		forwardReach(st.at, reachOption{kill: redefines(st.agg)}, func(instr ssa.Instruction) {
 			switch instr := instr.(type) {
 			case ssa.CallInstruction:
 				callee := calleeFunc(instr.Common())
 				switch {
-				case isRepositorySave(instr.Common()) && aggregateArg(m, instr.Common()) == st.agg:
-					rep.report(instr.Pos(), name+" is saved a second time after Save", g)
+				case isRepositoryWrite(m, instr.Common()) && aggregateArg(m, instr.Common()) == st.agg:
+					rep.report(instr.Pos(), name+" is written a second time"+after, g)
 				case mutatesReceiver(m, callee) && receiverOf(instr.Common()) == st.agg:
-					rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate after Save", g)
+					rep.report(instr.Pos(), name+"."+callee.Name()+" changes the aggregate"+after, g)
 				case mutatesArgViaSummary(summaries, instr.Common(), callee, st.agg):
-					rep.report(instr.Pos(), callName(callee)+" changes "+name+" after Save", g)
+					rep.report(instr.Pos(), callName(callee)+" changes "+name+after, g)
 				}
 				for _, later := range runs[instr] {
 					if later.agg == st.agg {
-						rep.report(later.save.Pos(), name+" is saved a second time after Save", g)
+						rep.report(later.write.Pos(), name+" is written a second time"+after, g)
 					}
 				}
 			case *ssa.Store:
 				if fa, ok := instr.Addr.(*ssa.FieldAddr); ok && canonical(fa.X) == st.agg {
-					rep.report(storePos(instr, fa), name+" changes a field after Save", g)
+					rep.report(storePos(instr, fa), name+" changes a field"+after, g)
 				}
 			}
 		})
 	}
 }
 
-// saveSite is a point after which an aggregate counts as saved: the Save call itself, or a call in an enclosing function that runs the closure making that Save.
-type saveSite struct {
-	save ssa.CallInstruction
-	arg  int
-	at   ssa.Instruction
-	agg  ssa.Value
+// writeSite is a point after which an aggregate counts as written: the Repository write itself, or a call in an enclosing function that runs the closure making that write.
+type writeSite struct {
+	write ssa.CallInstruction
+	arg   int
+	at    ssa.Instruction
+	agg   ssa.Value
 }
 
-func saveSites(m *project.Model, funcs []*ssa.Function) []saveSite {
-	var out []saveSite
+func writeSites(m *project.Model, funcs []*ssa.Function) []writeSite {
+	var out []writeSite
 	for _, fn := range funcs {
-		eachCall(fn, func(save ssa.CallInstruction) {
-			if !isRepositorySave(save.Common()) {
+		eachCall(fn, func(write ssa.CallInstruction) {
+			if !isRepositoryWrite(m, write.Common()) {
 				return
 			}
-			for i, arg := range save.Common().Args {
+			for i, arg := range write.Common().Args {
 				if isAggregate(m, arg.Type()) {
-					out = liftSave(out, saveSite{save: save, arg: i, at: save, agg: canonical(arg)})
+					out = liftWrite(out, writeSite{write: write, arg: i, at: write, agg: canonical(arg)})
 					return
 				}
 			}
@@ -95,8 +96,8 @@ func saveSites(m *project.Model, funcs []*ssa.Function) []saveSite {
 	return out
 }
 
-// liftSave appends st and, when st's aggregate is a variable its closure captures, the site of each call in the enclosing function that runs the closure.
-func liftSave(out []saveSite, st saveSite) []saveSite {
+// liftWrite appends st and, when st's aggregate is a variable its closure captures, the site of each call in the enclosing function that runs the closure.
+func liftWrite(out []writeSite, st writeSite) []writeSite {
 	out = append(out, st)
 	fv, ok := st.agg.(*ssa.FreeVar)
 	if !ok {
@@ -115,7 +116,7 @@ func liftSave(out []saveSite, st saveSite) []saveSite {
 			}
 			for _, ref := range *mc.Referrers() {
 				if call, ok := ref.(ssa.CallInstruction); ok {
-					out = liftSave(out, saveSite{save: st.save, arg: st.arg, at: call, agg: canonical(mc.Bindings[i])})
+					out = liftWrite(out, writeSite{write: st.write, arg: st.arg, at: call, agg: canonical(mc.Bindings[i])})
 				}
 			}
 		}

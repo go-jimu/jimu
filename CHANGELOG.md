@@ -1,5 +1,43 @@
 # Change log
 
+## v0.7.8
+
+- Changed: the rules that follow a Repository write tell one by its
+  signature, where they knew only a method named `Save`. A write is `Save`,
+  or a method of a Repository declared in `domain` that returns only an
+  `error` and takes, after its ctx, the aggregate by pointer or an ID, such
+  as `Delete(ctx, order)` or `Remove(ctx, id)`. A method that takes a value
+  records a fact beside the aggregate, and a Repository declared in
+  `application` stores no aggregate, so neither counts.
+  `tx/single-aggregate-per-within` now reports a transaction that saves one
+  aggregate and deletes another; `outbox/dispatch-inside-tx`,
+  `outbox/dispatch-recorded-events`, `idempotency/no-local-write-in-do`,
+  `inbox/join-tx-inside-tx` and `ddd/no-stale-aggregate-reuse` read the same
+  writes. Their messages say "Repository write" or name the method called.
+- Fixed: `wiring/handlers-bound-in-module` took an outbound Port that
+  receives a Domain Event for an unbound handler, since its method has the
+  shape a typed `Bind` takes (go-jimu/jimu#79). The shape now marks a
+  handler only on a concrete type declared in `application` or `transport`;
+  a type that implements a registration interface is a handler wherever it
+  is declared. `ddd/handler-single-delegation` reads handlers the same way.
+- Fixed: the same rule reported a handler that is bound by a registration
+  function of another package handed over by name, such as
+  `fx.Invoke(tasks.Bind)`, or in a function handed to a helper of the
+  service, such as a message bus's `Handlers(func(...) Binding)`.
+- Fixed: the same rule missed an unbound handler in an `fx.Out` struct,
+  which it knew only as the type of its fixtures: fx declares `fx.Out` as an
+  alias of a dig type.
+- Changed: `tx/single-aggregate-per-within` counts a Repository write that
+  takes a slice of aggregates, such as `SaveAll(ctx, orders)`, as many. It
+  reported the loop over `Save`, and the same loop moved into the Repository
+  passed. The message of both now says what to do with a list: commit each
+  item in a use case of its own, or, when the list holds as a whole, make
+  the batch an aggregate. It asked for an Event Handler reacting to the
+  first aggregate's event, and a list has no first one.
+- Changed: `docs/principles.md` (Rule lifecycle) says what a rule is
+  admitted for, how far it reads, where an error no check can tell
+  precisely is taught, and what a clean run proves.
+
 ## v0.7.7
 
 - Fixed: when `add` cannot tell the service's database, its error names

@@ -132,7 +132,11 @@ Code is placed by three questions, in this order:
   `event.Handler`, message and task handlers) or by the method it hands to a
   typed `Bind`: a context, then one `event.Event`, or a `message.Message`
   or `task.Task` with its payload; contracts, publishers and
-  connect servers by the layer that uses them. The one directory convention
+  connect servers by the layer that uses them. The runtime calls a handler,
+  and the application calls a Port, whose method may take an event too, to
+  tell another system of it; so the method marks a handler only on a
+  concrete type declared in `application` or `transport`, where handlers
+  live. The one directory convention
   is `application/query`, the read side that `ddd/cqrs-query-read-only`
   checks: a read service has no type of its own to recognise it by, and a
   missed renamed directory is preferred to false positives. `add` keeps
@@ -192,6 +196,19 @@ Code is placed by three questions, in this order:
   that changes the aggregates it is handed, is not recognised: it shows
   nothing of whether the delay was weighed, and an accidental second `Save`
   would pass once wrapped in it (go-jimu/jimu#76).
+
+  What a transaction saves is read from its Repository writes: `Save`, and
+  any method of a Repository declared in `domain` that returns only an
+  `error` and takes, after its ctx, the aggregate by pointer or an ID, such
+  as `Delete(ctx, order)` or `Remove(ctx, id)`. A service names its writes
+  after the business, so the signature tells one where a list of names
+  would miss it. One that takes a slice of aggregates, such as
+  `SaveAll(ctx, orders)`, writes each of them: the loop has moved into the
+  Repository, and the transaction still commits them all. A method that
+  takes a value, such as `Append(ctx, entry)`, records a fact beside the
+  aggregate, and a Repository declared in `application` stores no
+  aggregate, so neither counts.
+
   `tx/single-aggregate-per-within` holds the transaction; which of the
   three applies is the design's to decide.
 - **Fan-out.** A use case commits once. Work that commits once for each
@@ -410,9 +427,25 @@ Code is placed by three questions, in this order:
 ## Rule lifecycle
 
 - `jimu lint` reviews code that AI agents write. A new rule, a new clause of
-  a rule and a fix to one are admitted for an error an agent would write; an
-  error an agent would not produce, such as one that only a person makes or
-  a deliberate way around a rule, stays out.
+  a rule and a fix to one are admitted for an error agents have written,
+  which a service they wrote shows or an issue reports
+  ([architecture.md](architecture.md#feedback)). A probe written to get past
+  a rule shows what Go allows and nothing of what agents write, so it
+  admits nothing; an error that only a person makes and a deliberate way
+  around a rule stay out too.
+- A rule ships with the forms of the error it can tell precisely. The forms
+  it would have to guess at neither hold it back nor call for more
+  analysis: its `Checks` says where it stops, and a form that turns up in a
+  service is a new clause.
+- An error no check can tell precisely is taught. `explain` states the
+  design that avoids it, and the code `new` and `add` generate, the guide
+  `add` prints or `explain workflow` names that topic where the decision
+  comes up. No finding leads an agent there, so it reads the topic only
+  when something on its way points to it.
+- A clean run says that the rules found none of the forms they read, and
+  proves nothing about the rest. What a rule's `Checks` leaves outside is
+  held by the review of the design and the code, which skips no part of a
+  principle because lint passed.
 - Severity is fixed per rule and is the only dimension: `error` fails lint,
   `warning` informs. An `error` rule ships once its false positives are
   fixed; a `warning` rule may be a heuristic whose known false positives
@@ -421,10 +454,11 @@ Code is placed by three questions, in this order:
   as exemptions with a reason and `until`.
 - A rule judges only what it recognises, so a recogniser reads what code
   does, such as the shape of a method or the signature of a call, before
-  the name it carries: a handler is one by the method a `Bind` takes, and a
-  transaction is one also behind an interface restating `Within`, and a
-  dispatch is one also as an interface method with the name and signature
-  of `event.Dispatcher`'s. To restate is to repeat the name and the
+  the name it carries: a handler is one by the method a `Bind` takes, a
+  Repository write by what its method takes and returns, and a transaction
+  is one also behind an interface restating `Within`, and a dispatch is one
+  also as an interface method with the name and signature of
+  `event.Dispatcher`'s. To restate is to repeat the name and the
   signature; a method that takes its values another way, such as a variadic
   `Dispatch`, is a method of its own. Code a
   recogniser cannot place is reported as that, never as the opposite of

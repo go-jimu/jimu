@@ -60,4 +60,5 @@ type InvoiceRepository interface {
 type Repository interface {
 	Get(ctx context.Context, id string) (*Order, error)
 	Save(ctx context.Context, order *Order) error
+	Remove(ctx context.Context, order *Order) error
 }

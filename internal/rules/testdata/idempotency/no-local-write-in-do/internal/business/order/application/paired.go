@@ -30,7 +30,7 @@ func (a *Committing) CreateInOwnTx(ctx context.Context, order *domain.Order) err
 // CreateInOwnTxAcrossPackages saves in a transaction another package opens inside idempotency.Do.
 func (a *Committing) CreateInOwnTxAcrossPackages(ctx context.Context, order *domain.Order) error {
 	_, _, err := idempotency.Do(ctx, a.guard, idempotency.Request{Scope: "order.create-own-tx-across", Key: order.ID}, func(ctx context.Context) (string, error) {
-		return order.ID, persistence.SaveInOwnTx(ctx, a.tx, a.orders, order) // want `persistence.SaveInOwnTx saves an aggregate inside an idempotency.Do callback`
+		return order.ID, persistence.SaveInOwnTx(ctx, a.tx, a.orders, order) // want `persistence.SaveInOwnTx writes an aggregate inside an idempotency.Do callback`
 	})
 	return err
 }

@@ -61,6 +61,7 @@ func NewInvoice(id string) *Invoice { return &Invoice{ID: id} }
 type Repository interface {
 	Get(ctx context.Context, id string) (*Order, error)
 	Save(ctx context.Context, order *Order) error
+	Remove(ctx context.Context, order *Order) error
 }
 
 // InvoiceRepository stores invoices.

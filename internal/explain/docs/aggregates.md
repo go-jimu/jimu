@@ -67,13 +67,13 @@ type that checks the invariant and records the event, and call that method.
 
 ## ddd/no-stale-aggregate-reuse
 
-The aggregate changes after `Save`, so the returned state drifts from the
-stored row and its `version`. Is the later change part of the same
-operation, or a reaction to it? Run the whole command before `Save`, or
-raise an event that a handler applies in its own transaction.
-A `Save` inside a callback counts at the call that runs it, such as
-`Within`. The method bodies sit in domain, so a change is read from the
-call: a pointer-receiver method returning nothing or only an `error`,
+The aggregate changes after a Repository write such as `Save` took it, so
+the returned state drifts from the stored row and its `version`. Is the
+later change part of the same operation, or a reaction to it? Run the whole
+command before the write, or raise an event that a handler applies in its
+own transaction. A write inside a callback counts at the call that runs it,
+such as `Within`. The method bodies sit in domain, so a change is read from
+the call: a pointer-receiver method returning nothing or only an `error`,
 except `Validate()`, which checks the invariants.
 
 ## ddd/create-through-factory

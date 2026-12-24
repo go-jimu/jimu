@@ -16,15 +16,15 @@ import (
 
 // funcSummary is what a function does, as the rules that follow a call into its body would find it.
 //
-// Saves is the most Repository Saves one execution path runs, 2 standing
+// Writes is the most Repository writes one execution path runs, 2 standing
 // for many. OpensTxParams, TxCtxParams and MutatesParams hold one bit for
 // each parameter after the receiver: the context a transaction opens on,
 // the context a transaction participant gets, and the value the function
-// changes or saves.
+// changes or hands to a Repository write.
 type funcSummary struct {
 	OpensTxParams     uint64 `json:"opens_tx_params,omitempty"`
 	JoinsTx           bool   `json:"joins_tx,omitempty"`
-	Saves             int    `json:"saves,omitempty"`
+	Writes            int    `json:"writes,omitempty"`
 	Dispatches        bool   `json:"dispatches,omitempty"`
 	MarksDone         bool   `json:"marks_done,omitempty"`
 	HasExternalEffect bool   `json:"has_external_effect,omitempty"`
@@ -96,15 +96,15 @@ func runFuncSummaries(pass *analysis.Pass, m *project.Model) *funcSummaries {
 		}
 	}
 	fx := &effects{m: m, pkg: s.Pkg, summaries: b.imported, memo: map[*ssa.Function]bool{}}
-	saves := anySave(s, b.imported)
+	writes := anyWrite(m, s, b.imported)
 	for _, fn := range s.SrcFuncs {
 		obj, ok := fn.Object().(*types.Func)
 		if !ok || fn.Parent() != nil || strings.HasSuffix(pass.Fset.Position(fn.Pos()).Filename, "_test.go") {
 			continue
 		}
 		sum := b.local[fn]
-		if saves {
-			sum.Saves = mostSaves(s.Pkg, b.imported, fn)
+		if writes {
+			sum.Writes = mostWrites(m, s.Pkg, b.imported, fn)
 		}
 		sum.HasExternalEffect = fx.holds(fn)
 		out.byFunc[obj.Origin()] = sum
@@ -136,10 +136,10 @@ func importExternalSummaries(pass *analysis.Pass, s *buildssa.SSA, dst map[*type
 	}
 }
 
-// savesCounted returns the predicate of the calls that count as one Repository Save on a path: a Save, or a call into another package whose summary saves.
-func savesCounted(pkg *types.Package, summaries *funcSummaries) func(ssa.CallInstruction) bool {
+// writesCounted returns the predicate of the calls that count as one Repository write on a path: a write, or a call into another package whose summary writes.
+func writesCounted(m *project.Model, pkg *types.Package, summaries *funcSummaries) func(ssa.CallInstruction) bool {
 	return func(call ssa.CallInstruction) bool {
-		if isRepositorySave(call.Common()) {
+		if isRepositoryWrite(m, call.Common()) {
 			return true
 		}
 		callee := calleeFunc(call.Common())
@@ -147,13 +147,13 @@ func savesCounted(pkg *types.Package, summaries *funcSummaries) func(ssa.CallIns
 			return false
 		}
 		sub, ok := summaries.of(callee)
-		return ok && sub.Saves >= 1
+		return ok && sub.Writes >= 1
 	}
 }
 
-// anySave reports whether a function of the package makes a call that counts as a Repository Save.
-func anySave(s *buildssa.SSA, imported *funcSummaries) bool {
-	counted := savesCounted(s.Pkg.Pkg, imported)
+// anyWrite reports whether a function of the package makes a call that counts as a Repository write.
+func anyWrite(m *project.Model, s *buildssa.SSA, imported *funcSummaries) bool {
+	counted := writesCounted(m, s.Pkg.Pkg, imported)
 	found := false
 	for _, fn := range s.SrcFuncs {
 		eachCall(fn, func(call ssa.CallInstruction) { found = found || counted(call) })
@@ -161,21 +161,25 @@ func anySave(s *buildssa.SSA, imported *funcSummaries) bool {
 	return found
 }
 
-// mostSaves returns the most Repository Saves one path through fn runs, transaction callbacks and same-package functions included: 0, 1, or 2 for many.
-func mostSaves(pkg *ssa.Package, imported *funcSummaries, fn *ssa.Function) int {
-	counted := savesCounted(pkg.Pkg, imported)
+// mostWrites returns the most Repository writes one path through fn runs, transaction callbacks and same-package functions included: 0, 1, or 2 for many.
+func mostWrites(m *project.Model, pkg *ssa.Package, imported *funcSummaries, fn *ssa.Function) int {
+	counted := writesCounted(m, pkg.Pkg, imported)
 	many := false
-	saves := newPathCounter(func(call ssa.CallInstruction) bool {
+	writes := newPathCounter(func(call ssa.CallInstruction) bool {
 		if !counted(call) {
 			return false
 		}
-		if sub, ok := imported.of(calleeFunc(call.Common())); ok && sub.Saves >= 2 && !isRepositorySave(call.Common()) {
+		if isRepositoryWrite(m, call.Common()) {
+			many = many || writesSeveral(m, call.Common())
+			return true
+		}
+		if sub, ok := imported.of(calleeFunc(call.Common())); ok && sub.Writes >= 2 {
 			many = true
 		}
 		return true
 	}, regionInline(pkg))
-	switch reached := saves.Reaches(fn); {
-	case many || len(saves.Repeats(fn)) > 0:
+	switch reached := writes.Reaches(fn); {
+	case many || len(writes.Repeats(fn)) > 0:
 		return 2
 	case reached:
 		return 1
@@ -255,7 +259,7 @@ func (b *summaryBuilder) call(call ssa.CallInstruction, sum *funcSummary, inputs
 			sum.DrainsEvents = sum.DrainsEvents || sub.DrainsEvents
 		}
 	}
-	if isRepositorySave(common) {
+	if isRepositoryWrite(b.m, common) {
 		for _, arg := range common.Args {
 			if idx, ok := inputs[canonical(arg)]; ok {
 				sum.MutatesParams |= 1 << idx

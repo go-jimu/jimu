@@ -51,15 +51,27 @@ type Invoice struct {
 // NewInvoice creates an invoice.
 func NewInvoice(id string) *Invoice { return &Invoice{ID: id} }
 
+// Refusal is the fact that an order's payment was refused.
+type Refusal struct {
+	OrderID string
+	Reason  string
+}
+
 // Repository stores orders.
 type Repository interface {
 	Get(ctx context.Context, id string) (*Order, error)
+	Claim(ctx context.Context, id string) (bool, error)
 	Save(ctx context.Context, order *Order) error
+	Discard(ctx context.Context, order *Order) error
+	RecordRefusal(ctx context.Context, refusal Refusal) error
+	RecordRefusals(ctx context.Context, refusals []Refusal) error
 }
 
 // InvoiceRepository stores invoices.
 type InvoiceRepository interface {
 	Save(ctx context.Context, invoice *Invoice) error
+	Void(ctx context.Context, orderID string) error
+	Issue(ctx context.Context, invoices []*Invoice) error
 }
 
 // Saver writes an order.

@@ -142,16 +142,16 @@ var noLocalWriteInDo = Rule{
 	ID:        "idempotency/no-local-write-in-do",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/idempotency", Symbol: "Do"},
-	Checks:    "`idempotency.Do` and `idempotency.Guard.Execute` wrap non-transactional external calls; local aggregate `Save` writes, those in a transaction the callback opens included, run inside `idempotency.DoWithin` or `idempotency.Guard.ExecuteWithin`",
+	Checks:    "`idempotency.Do` and `idempotency.Guard.Execute` wrap non-transactional external calls; Repository writes, as `tx/single-aggregate-per-within` reads them, those in a transaction the callback opens included, run inside `idempotency.DoWithin` or `idempotency.Guard.ExecuteWithin`",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapIdempotency},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("idempotency/no-local-write-in-do", "Local aggregate writes use idempotency.DoWithin.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
+	Analyzer: regionRule("idempotency/no-local-write-in-do", "Local aggregate writes use idempotency.DoWithin.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
 		g := Guidance{
-			Design: "Calling idempotency.Do detaches from the database transaction, so a Repository Save inside its callback commits separately from the idempotency completion record",
+			Design: "Calling idempotency.Do detaches from the database transaction, so a Repository write inside its callback commits separately from the idempotency completion record",
 			Change: "Switch to idempotency.DoWithin or idempotency.Guard.ExecuteWithin so the aggregate write and completion snapshot commit atomically",
 		}
 		for _, fn := range r.SSA.SrcFuncs {
@@ -162,7 +162,7 @@ var noLocalWriteInDo = Rule{
 				}
 				for _, arg := range call.Common().Args {
 					for _, cb := range resolveFuncValues(arg) {
-						reportSavesInDo(rep, r.SSA.Pkg, r.Summaries, cb.Fn, map[*ssa.Function]bool{}, g)
+						reportWritesInDo(rep, m, r.SSA.Pkg, r.Summaries, cb.Fn, map[*ssa.Function]bool{}, g)
 					}
 				}
 			})
@@ -170,32 +170,32 @@ var noLocalWriteInDo = Rule{
 	}),
 }
 
-func reportSavesInDo(rep *reporter, pkg *ssa.Package, summaries *funcSummaries, fn *ssa.Function, seen map[*ssa.Function]bool, g Guidance) {
+func reportWritesInDo(rep *reporter, m *project.Model, pkg *ssa.Package, summaries *funcSummaries, fn *ssa.Function, seen map[*ssa.Function]bool, g Guidance) {
 	if fn == nil || seen[fn] || !followsIn(pkg, fn) {
 		return
 	}
 	seen[fn] = true
 	eachCall(fn, func(call ssa.CallInstruction) {
 		common := call.Common()
-		if isRepositorySave(common) {
+		if isRepositoryWrite(m, common) {
 			rep.report(call.Pos(), siteName(common)+" runs inside an idempotency.Do callback", g)
 			return
 		}
 		callee := calleeFunc(common)
 		if callee != nil && callee.Pkg() != pkg.Pkg {
-			if sub, ok := summaries.of(callee); ok && sub.Saves > 0 {
-				rep.report(call.Pos(), callName(callee)+" saves an aggregate inside an idempotency.Do callback", g)
+			if sub, ok := summaries.of(callee); ok && sub.Writes > 0 {
+				rep.report(call.Pos(), callName(callee)+" writes an aggregate inside an idempotency.Do callback", g)
 				return
 			}
 		}
 		if kind, cbs := txCallbacks(call); kind != 0 {
 			for _, cb := range cbs {
-				reportSavesInDo(rep, pkg, summaries, cb.Fn, seen, g)
+				reportWritesInDo(rep, m, pkg, summaries, cb.Fn, seen, g)
 			}
 			return
 		}
 		for _, target := range resolveCallTargets(call, pkg) {
-			reportSavesInDo(rep, pkg, summaries, target.Fn, seen, g)
+			reportWritesInDo(rep, m, pkg, summaries, target.Fn, seen, g)
 		}
 	})
 }
@@ -204,13 +204,13 @@ var joinTxInsideTx = Rule{
 	ID:        "inbox/join-tx-inside-tx",
 	Kind:      KindContract,
 	GoDoc:     GoDoc{Package: project.ComponentsModule + "/message/inbox", Symbol: "Inbox.JoinTx"},
-	Checks:    "`inbox.JoinTx` runs inside a transaction callback, and any write (`Save`, `Dispatch`, `DispatchAll` or `outbox.MarkDone`) that follows `JoinTx` in the enclosing callback runs behind a guard on the `duplicate` result",
+	Checks:    "`inbox.JoinTx` runs inside a transaction callback, and any write (a Repository write as `tx/single-aggregate-per-within` reads one, `Dispatch`, `DispatchAll` or `outbox.MarkDone`) that follows `JoinTx` in the enclosing callback runs behind a guard on the `duplicate` result",
 	Severity:  SeverityError,
 	Mechanism: MechTx,
 	Cost:      CostSSA,
 	When:      []project.Capability{project.CapInbox},
 	Scope:     ScopePackage,
-	Analyzer: regionRule("inbox/join-tx-inside-tx", "inbox.JoinTx joins an enclosing transaction and guards subsequent writes.", func(pass *analysis.Pass, _ *project.Model, r *txRegions) {
+	Analyzer: regionRule("inbox/join-tx-inside-tx", "inbox.JoinTx joins an enclosing transaction and guards subsequent writes.", func(pass *analysis.Pass, m *project.Model, r *txRegions) {
 		rep := newReporter(pass)
 		for _, fn := range r.SSA.SrcFuncs {
 			eachCall(fn, func(call ssa.CallInstruction) {
@@ -228,7 +228,7 @@ var joinTxInsideTx = Rule{
 					})
 					return
 				}
-				checkGuardedWritesAfterJoinTx(rep, call, r.Summaries)
+				checkGuardedWritesAfterJoinTx(rep, m, call, r.Summaries)
 			})
 		}
 	}),
@@ -248,7 +248,7 @@ func forwardsCallbackParam(common *ssa.CallCommon) bool {
 	return false
 }
 
-func checkGuardedWritesAfterJoinTx(rep *reporter, call ssa.CallInstruction, summaries *funcSummaries) {
+func checkGuardedWritesAfterJoinTx(rep *reporter, m *project.Model, call ssa.CallInstruction, summaries *funcSummaries) {
 	dup := extractAt(call.Value(), 0)
 	guardBranches := duplicateGuardBranches(dup)
 	forwardReach(call, reachOption{
@@ -261,7 +261,7 @@ func checkGuardedWritesAfterJoinTx(rep *reporter, call ssa.CallInstruction, summ
 		if !ok {
 			return
 		}
-		if !isTxWriteCall(c.Common(), summaries) {
+		if !isTxWriteCall(m, c.Common(), summaries) {
 			return
 		}
 		rep.report(c.Pos(), siteName(c.Common())+" runs after inbox.JoinTx without checking its duplicate result", Guidance{
@@ -311,8 +311,8 @@ func duplicateGuardBranches(dup ssa.Value) map[ssa.Instruction]bool {
 	return out
 }
 
-func isTxWriteCall(common *ssa.CallCommon, summaries *funcSummaries) bool {
-	if isRepositorySave(common) {
+func isTxWriteCall(m *project.Model, common *ssa.CallCommon, summaries *funcSummaries) bool {
+	if isRepositoryWrite(m, common) {
 		return true
 	}
 	callee := calleeFunc(common)
@@ -320,7 +320,7 @@ func isTxWriteCall(common *ssa.CallCommon, summaries *funcSummaries) bool {
 		return true
 	}
 	if callee != nil {
-		if sub, ok := summaries.of(callee); ok && (sub.Saves > 0 || sub.Dispatches || sub.MarksDone) {
+		if sub, ok := summaries.of(callee); ok && (sub.Writes > 0 || sub.Dispatches || sub.MarksDone) {
 			return true
 		}
 	}

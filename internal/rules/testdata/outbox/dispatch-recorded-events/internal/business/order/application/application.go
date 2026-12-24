@@ -53,7 +53,7 @@ func (a *Application) PlaceDropped(ctx context.Context, id string) error {
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.orders.Save(ctx, order) // want `domain.Order is saved after recording Domain Events without dispatching them`
+		return a.orders.Save(ctx, order) // want `domain.Order is handed to Save after recording Domain Events without dispatching them`
 	})
 }
 
@@ -75,7 +75,7 @@ func (a *Application) CreateReturningOrder(ctx context.Context, id string) (*dom
 	if err != nil {
 		return nil, err
 	}
-	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is handed to Save after recording Domain Events without dispatching them`
 		return nil, err
 	}
 	return order, nil
@@ -89,7 +89,19 @@ func (a *Application) PayDropped(ctx context.Context, id string) error {
 	}
 	order.Pay()
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.orders.Save(ctx, order) // want `domain.Order is saved after recording Domain Events without dispatching them`
+		return a.orders.Save(ctx, order) // want `domain.Order is handed to Save after recording Domain Events without dispatching them`
+	})
+}
+
+// CancelDropped removes an order after a method recorded an event on it.
+func (a *Application) CancelDropped(ctx context.Context, id string) error {
+	order, err := a.orders.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	order.Pay()
+	return a.tx.Within(ctx, func(ctx context.Context) error {
+		return a.orders.Remove(ctx, order) // want `domain.Order is handed to Remove after recording Domain Events without dispatching them`
 	})
 }
 
@@ -104,7 +116,7 @@ func (a *Application) PlaceDrainingAnother(ctx context.Context, id, other string
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+		if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is handed to Save after recording Domain Events without dispatching them`
 			return err
 		}
 		return a.dispatcher.DispatchAll(ctx, previous.Events.Drain())
@@ -149,7 +161,7 @@ func (a *Application) BillDropped(ctx context.Context, id string) error {
 		return err
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
-		return a.invoices.Save(ctx, invoice) // want `domain.Invoice is saved after recording Domain Events without dispatching them`
+		return a.invoices.Save(ctx, invoice) // want `domain.Invoice is handed to Save after recording Domain Events without dispatching them`
 	})
 }
 
@@ -159,7 +171,7 @@ func (a *Application) PlaceReturningOtherEvents(ctx context.Context, id string) 
 	if err != nil {
 		return nil, err
 	}
-	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is saved after recording Domain Events without dispatching them`
+	if err := a.orders.Save(ctx, order); err != nil { // want `domain.Order is handed to Save after recording Domain Events without dispatching them`
 		return nil, err
 	}
 	return []event.Event{domain.OrderPlaced{OrderID: id}}, nil

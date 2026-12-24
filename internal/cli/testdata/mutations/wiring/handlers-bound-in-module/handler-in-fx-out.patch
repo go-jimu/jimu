@@ -1,0 +1,34 @@
+want: billing\.newHandlers is provided, and no fx\.Invoke passes its handler
+
+diff --git a/internal/business/billing/billing.go b/internal/business/billing/billing.go
+index b28094c..44440db 100644
+--- a/internal/business/billing/billing.go
++++ b/internal/business/billing/billing.go
+@@ -6,7 +6,6 @@ import (
+ 	"example.com/acme/shop/internal/business/billing/application/query"
+ 	"example.com/acme/shop/internal/business/billing/infrastructure"
+ 	billingconnectrpc "example.com/acme/shop/internal/business/billing/transport/connectrpc"
+-	sharedconnectrpc "example.com/acme/shop/internal/pkg/runtime/connectrpc"
+ 	"example.com/idl/gen/billing/v1/billingv1connect"
+ 	"go.uber.org/fx"
+ )
+@@ -20,9 +19,15 @@ var Module = fx.Module(
+ 		infrastructure.NewBillingQueryRepository,
+ 		application.NewApplication,
+ 		query.NewBillings,
+-		billingconnectrpc.NewHandler,
++		newHandlers,
+ 	),
+-	fx.Invoke(func(handler billingv1connect.InvoiceServiceHandler, server sharedconnectrpc.Server) {
+-		billingv1connect.RegisterInvoiceServiceHandler(server.Registry(), handler)
+-	}),
+ )
++
++type handlersOut struct {
++	fx.Out
++	Handler billingv1connect.InvoiceServiceHandler
++}
++
++func newHandlers(app *application.Application, queries *query.Billings) handlersOut {
++	return handlersOut{Handler: billingconnectrpc.NewHandler(app, queries)}
++}

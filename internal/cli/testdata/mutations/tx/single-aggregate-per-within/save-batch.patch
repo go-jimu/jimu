@@ -1,0 +1,100 @@
+want: domain\.Repository\.SaveAll writes several aggregates inside the transaction
+
+diff --git a/internal/business/order/application/application_test.go b/internal/business/order/application/application_test.go
+index fb5a094..3a32f86 100644
+--- a/internal/business/order/application/application_test.go
++++ b/internal/business/order/application/application_test.go
+@@ -34,6 +34,15 @@ func (r *repositoryFake) Save(ctx context.Context, order *domain.Order) error {
+ 	return nil
+ }
+ 
++func (r *repositoryFake) SaveAll(ctx context.Context, orders []*domain.Order) error {
++	for _, order := range orders {
++		if err := r.Save(ctx, order); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
+ type dispatcherFake struct {
+ 	err           error
+ 	events        []event.Event
+diff --git a/internal/business/order/application/create_batch.go b/internal/business/order/application/create_batch.go
+new file mode 100644
+index 0000000..194940f
+--- /dev/null
++++ b/internal/business/order/application/create_batch.go
+@@ -0,0 +1,43 @@
++package application
++
++import (
++	"context"
++
++	"example.com/acme/shop/internal/business/order/domain"
++	"github.com/go-jimu/components/event"
++)
++
++// CreateOrders is the command of Application.CreateOrders.
++type CreateOrders struct {
++	Names []string
++}
++
++// CreateOrders creates an Order Aggregate for each name, saving them as one batch and dispatching their OrderCreated in one transaction.
++func (a *Application) CreateOrders(ctx context.Context, cmd CreateOrders) ([]*Order, error) {
++	orders := make([]*domain.Order, 0, len(cmd.Names))
++	for _, name := range cmd.Names {
++		order, err := domain.NewOrder(name)
++		if err != nil {
++			return nil, err
++		}
++		orders = append(orders, order)
++	}
++	err := a.transactor.Within(ctx, func(ctx context.Context) error {
++		if err := a.repository.SaveAll(ctx, orders); err != nil {
++			return err
++		}
++		var events []event.Event
++		for _, order := range orders {
++			events = append(events, order.Events.Drain()...)
++		}
++		return a.dispatcher.DispatchAll(ctx, events)
++	})
++	if err != nil {
++		return nil, err
++	}
++	results := make([]*Order, 0, len(orders))
++	for _, order := range orders {
++		results = append(results, AssembleOrder(order))
++	}
++	return results, nil
++}
+diff --git a/internal/business/order/domain/repository.go b/internal/business/order/domain/repository.go
+index 642e948..f33584e 100644
+--- a/internal/business/order/domain/repository.go
++++ b/internal/business/order/domain/repository.go
+@@ -8,4 +8,6 @@ type Repository interface {
+ 	Get(context.Context, string) (*Order, error)
+ 	// Save inserts an Aggregate whose Version is 0 or updates one whose Version matches the stored row, else returns ErrConcurrentModification, and leaves the instance's Version as it was, so a further change starts from a fresh Get.
+ 	Save(context.Context, *Order) error
++	// SaveAll saves the Orders of a batch.
++	SaveAll(context.Context, []*Order) error
+ }
+diff --git a/internal/business/order/infrastructure/repository.go b/internal/business/order/infrastructure/repository.go
+index 78b74ec..506c50d 100644
+--- a/internal/business/order/infrastructure/repository.go
++++ b/internal/business/order/infrastructure/repository.go
+@@ -101,3 +101,13 @@ func (r *orderRepository) Save(ctx context.Context, order *domain.Order) error {
+ 	}
+ 	return nil
+ }
++
++// SaveAll saves each Order of the batch.
++func (r *orderRepository) SaveAll(ctx context.Context, orders []*domain.Order) error {
++	for _, order := range orders {
++		if err := r.Save(ctx, order); err != nil {
++			return err
++		}
++	}
++	return nil
++}

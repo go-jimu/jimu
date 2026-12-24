@@ -51,7 +51,7 @@ func (a *Application) PayAndInvoice(ctx context.Context, id string) error {
 		if err := a.orders.Save(ctx, order); err != nil {
 			return err
 		}
-		return a.invoice(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
+		return a.invoice(ctx, invoice) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
 
@@ -62,7 +62,7 @@ func (a *Application) ArchiveAndInvoice(ctx context.Context, order *domain.Order
 		if err := a.archive.Save(ctx, order); err != nil {
 			return err
 		}
-		return a.invoice(ctx, invoice) // want `a second Repository Save runs on the same path of the transaction`
+		return a.invoice(ctx, invoice) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
 
@@ -81,7 +81,7 @@ func (a *Application) archiveAndSave(ctx context.Context, order *domain.Order) e
 	if err := a.archive.Save(ctx, order); err != nil {
 		return err
 	}
-	return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+	return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 }
 
 // Settle saves the order when it is paid and an invoice otherwise, one aggregate per run.
@@ -113,7 +113,7 @@ func (a *Application) PayAll(ctx context.Context, ids []string) error {
 	}
 	return a.tx.Within(ctx, func(ctx context.Context) error {
 		for _, order := range orders {
-			if err := a.orders.Save(ctx, order); err != nil { // want `Repository Save runs in a loop inside the transaction`
+			if err := a.orders.Save(ctx, order); err != nil { // want `a Repository write runs in a loop inside the transaction`
 				return err
 			}
 		}
@@ -131,7 +131,7 @@ func (a *Application) PayAndArchive(ctx context.Context, id string) error {
 		if err := a.archive.Save(ctx, order); err != nil {
 			return err
 		}
-		return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+		return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
 
@@ -139,7 +139,7 @@ func (a *Application) PayAndArchive(ctx context.Context, id string) error {
 func (a *Application) InvoiceAll(ctx context.Context, ids []string) error {
 	return a.tx.Within(ctx, func(ctx context.Context) error {
 		for _, id := range ids {
-			if err := a.saveInvoice(ctx, domain.NewInvoice(id)); err != nil { // want `Repository Save runs in a loop inside the transaction`
+			if err := a.saveInvoice(ctx, domain.NewInvoice(id)); err != nil { // want `a Repository write runs in a loop inside the transaction`
 				return err
 			}
 		}
@@ -162,7 +162,7 @@ func (a *Application) Split(ctx context.Context, id string, whole bool) error {
 			if err := a.splitOrder(ctx, order); err != nil {
 				return err
 			}
-			return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+			return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 		}
 		return a.splitLines(ctx, order)
 	})
@@ -206,7 +206,7 @@ func (a *Application) PayThroughIndirectCallback(ctx context.Context, id string)
 		if err := saver.save(ctx, order); err != nil {
 			return err
 		}
-		return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+		return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 	}
 	return a.tx.Within(ctx, cb)
 }
@@ -221,6 +221,6 @@ func (a *Application) PayThroughCrossPackageHelper(ctx context.Context, id strin
 		if err := persistence.SaveOrder(ctx, a.orders, order); err != nil {
 			return err
 		}
-		return a.orders.Save(ctx, order) // want `a second Repository Save runs on the same path of the transaction`
+		return a.orders.Save(ctx, order) // want `a second Repository write runs on the same path of the transaction`
 	})
 }
